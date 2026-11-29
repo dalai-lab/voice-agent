@@ -314,7 +314,42 @@ class SarvamSTTService(BaseSarvamSTTService):
         self._debug_speech_stop_time = None
 
     async def _handle_message(self, message):
-        if hasattr(message, "type"):
+        msg_type = type(message).__name__
+        if msg_type.startswith("Realtime"):
+            if msg_type == "RealtimeVadSpeechStart":
+                self._debug_speech_start_time = time.monotonic()
+                logger.info("[DEBUG-TRACE: STT] Realtime User STARTED speaking (VAD)")
+            elif msg_type == "RealtimeVadSpeechEnd":
+                self._debug_speech_stop_time = time.monotonic()
+                dur = (
+                    ((self._debug_speech_stop_time - self._debug_speech_start_time) * 1000)
+                    if self._debug_speech_start_time
+                    else 0
+                )
+                logger.info(
+                    f"[DEBUG-TRACE: STT] Realtime User STOPPED speaking (VAD, duration={dur:.1f}ms)"
+                )
+            elif msg_type == "RealtimeTranscriptFinal":
+                transcript = getattr(message, "text", "")
+                lang = getattr(message, "language", "")
+                since_stop = (
+                    ((time.monotonic() - self._debug_speech_stop_time) * 1000)
+                    if self._debug_speech_stop_time
+                    else None
+                )
+                since_str = (
+                    f" [transcript received {since_stop:.1f}ms after speech stop]"
+                    if since_stop is not None
+                    else ""
+                )
+                logger.info(
+                    f"[DEBUG-TRACE: STT] Realtime Final transcript received{since_str}: '{transcript}' (lang={lang})"
+                )
+            elif msg_type == "RealtimeTranscriptPartial":
+                transcript = getattr(message, "text", "")
+                if transcript and transcript.strip():
+                    logger.debug(f"[DEBUG-TRACE: STT] Realtime Partial: '{transcript}'")
+        elif hasattr(message, "type"):
             if message.type == "events" and hasattr(message, "data"):
                 signal = getattr(message.data, "signal_type", None)
                 occured_at = getattr(message.data, "occured_at", None)
@@ -882,7 +917,13 @@ def create_stt_service(
             pipecat_language = language
 
         stt_model = user_config.stt.model
-        is_vad_supported = stt_model in {"saaras:v4", "saaras:v3"}
+        is_vad_supported = stt_model in {
+            "saaras:v4",
+            "saaras:v4-legacy",
+            "saaras:v4-realtime",
+            "saaras:v3-realtime",
+            "saaras:v3",
+        }
         mode = getattr(user_config.stt, "mode", None) or "transcribe"
 
         # Process custom keywords and merge with affirmation keyterms for saaras:v4
@@ -917,7 +958,10 @@ def create_stt_service(
         if is_vad_supported:
             settings_kwargs["mode"] = mode
 
-        if stt_model == "saaras:v4" and final_sarvam_terms:
+        if (
+            stt_model in {"saaras:v4", "saaras:v4-legacy", "saaras:v4-realtime", "saaras:v3-realtime"}
+            and final_sarvam_terms
+        ):
             settings_kwargs["keyterms"] = final_sarvam_terms
 
         # Guard fine-grained VAD parameters to prevent ValueError on models like saarika:v2.5

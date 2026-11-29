@@ -1797,6 +1797,7 @@ class SarvamSTTConfiguration(BaseSTTConfiguration):
             "examples": SARVAM_STT_LANGUAGES_V25,
             "model_options": {
                 "saaras:v4": SARVAM_STT_LANGUAGES_V4,
+                "saaras:v4-legacy": SARVAM_STT_LANGUAGES_V4,
                 "saaras:v3": SARVAM_STT_LANGUAGES_V3,
                 "saarika:v2.5": SARVAM_STT_LANGUAGES_V25,
             },
@@ -1809,6 +1810,7 @@ class SarvamSTTConfiguration(BaseSTTConfiguration):
             "examples": SARVAM_STT_MODES,
             "model_options": {
                 "saaras:v4": SARVAM_STT_MODES,
+                "saaras:v4-legacy": SARVAM_STT_MODES,
                 "saaras:v3": SARVAM_STT_MODES,
                 "saarika:v2.5": ["transcribe"],
             },

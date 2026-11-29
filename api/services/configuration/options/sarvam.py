@@ -339,7 +339,7 @@ SARVAM_LANGUAGES = (
     "as-IN",
 )
 
-SARVAM_STT_MODELS = ("saaras:v4", "saaras:v3", "saarika:v2.5")
+SARVAM_STT_MODELS = ("saaras:v4", "saaras:v4-legacy", "saaras:v3", "saarika:v2.5")
 
 # saarika:v2.5 language codes (unknown = auto-detect)
 SARVAM_STT_LANGUAGES_V25 = (

@@ -115,6 +115,28 @@ class TestSarvamSTTServiceFactory:
         kwargs = mock_service.call_args.kwargs
         assert kwargs["settings"].language == expected_language
 
+    def test_stt_min_speech_duration_ms_forwarding(self):
+        user_config = SimpleNamespace(
+            stt=SimpleNamespace(
+                provider=ServiceProviders.SARVAM.value,
+                model="saaras:v4",
+                api_key="test-key",
+                language="hi-IN",
+                min_speech_duration_ms=120,
+            )
+        )
+        audio_config = AudioConfig(
+            transport_in_sample_rate=16000, transport_out_sample_rate=16000
+        )
+
+        with patch(
+            "api.services.pipecat.service_factory.SarvamSTTService"
+        ) as mock_service:
+            create_stt_service(user_config, audio_config)
+
+        kwargs = mock_service.call_args.kwargs
+        assert kwargs["settings"].min_speech_duration_ms == 120
+
 
 class TestSarvamTTSServiceFactory:
     def test_sarvam_tts_configuration_defaults(self):

@@ -978,6 +978,10 @@ def create_stt_service(
             if min_frames is not None:
                 settings_kwargs["min_speech_frames"] = int(min_frames)
 
+            min_dur = getattr(user_config.stt, "min_speech_duration_ms", None)
+            if min_dur is not None:
+                settings_kwargs["min_speech_duration_ms"] = int(min_dur)
+
         return SarvamSTTService(
             api_key=user_config.stt.api_key,
             settings=SarvamSTTSettings(**settings_kwargs),

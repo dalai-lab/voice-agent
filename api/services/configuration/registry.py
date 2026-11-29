@@ -1842,6 +1842,12 @@ class SarvamSTTConfiguration(BaseSTTConfiguration):
         le=20,
         description="Minimum consecutive speech frames needed to start speech recognition (ignores clicks/coughs).",
     )
+    min_speech_duration_ms: int | None = Field(
+        default=None,
+        ge=50,
+        le=2000,
+        description="Minimum speech duration in milliseconds for saaras:v4 realtime STT (e.g. 100-150ms for short greetings).",
+    )
 
 
 @register_stt

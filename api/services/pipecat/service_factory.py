@@ -959,7 +959,7 @@ def create_stt_service(
             settings_kwargs["mode"] = mode
 
         if (
-            stt_model in {"saaras:v4", "saaras:v4-legacy", "saaras:v4-realtime", "saaras:v3-realtime"}
+            stt_model in {"saaras:v4", "saaras:v4-legacy", "saaras:v4-realtime"}
             and final_sarvam_terms
         ):
             settings_kwargs["keyterms"] = final_sarvam_terms

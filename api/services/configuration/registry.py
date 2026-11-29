@@ -1840,13 +1840,25 @@ class SarvamSTTConfiguration(BaseSTTConfiguration):
         default=3,
         ge=1,
         le=20,
-        description="Minimum consecutive speech frames needed to start speech recognition (ignores clicks/coughs).",
+        description="[Legacy] Minimum consecutive speech frames (1 frame = 30ms) needed to start speech recognition (set to 1 for fast greetings). Auto-converts to ms on Realtime if min_speech_duration_ms is unset.",
+    )
+    first_turn_min_speech_frames: int | None = Field(
+        default=None,
+        ge=1,
+        le=20,
+        description="[Legacy] Minimum consecutive speech frames required for the first turn greeting (defaults to min_speech_frames).",
     )
     min_speech_duration_ms: int | None = Field(
         default=None,
         ge=50,
         le=2000,
-        description="Minimum speech duration in milliseconds for saaras:v4 realtime STT (e.g. 100-150ms for short greetings).",
+        description="[Realtime] Minimum speech duration in milliseconds for saaras:v4 realtime STT (e.g. 100-120ms). Auto-derives from min_speech_frames if unset.",
+    )
+    silence_duration_ms: int | None = Field(
+        default=None,
+        ge=100,
+        le=2000,
+        description="[Realtime] Silence duration in milliseconds after speech before finalizing the turn (recommended: 250ms). Eliminates Realtime turn latency. Ignored by Legacy.",
     )
 
 

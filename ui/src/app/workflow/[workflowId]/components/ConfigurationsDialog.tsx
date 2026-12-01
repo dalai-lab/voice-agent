@@ -100,6 +100,18 @@ export const ConfigurationsDialog = ({
     const [dynamicNoiseFloor, setDynamicNoiseFloor] = useState<boolean>(
         resolvedWorkflowConfigurations.dynamic_noise_floor ?? false
     );
+    const [enableAsymmetricVad, setEnableAsymmetricVad] = useState<boolean>(
+        resolvedWorkflowConfigurations.enable_asymmetric_vad ?? false
+    );
+    const [asymmetricVolumeBoost, setAsymmetricVolumeBoost] = useState<number>(
+        resolvedWorkflowConfigurations.asymmetric_speaking_volume_boost ?? 0.15
+    );
+    const [asymmetricStartSecs, setAsymmetricStartSecs] = useState<number>(
+        resolvedWorkflowConfigurations.asymmetric_speaking_start_secs ?? 0.28
+    );
+    const [asymmetricConfidenceBoost, setAsymmetricConfidenceBoost] = useState<number>(
+        resolvedWorkflowConfigurations.asymmetric_speaking_confidence_boost ?? 0.12
+    );
     const [advancedAcousticsOpen, setAdvancedAcousticsOpen] = useState(false);
     const [sensitivityPreset, setSensitivityPreset] = useState<VoiceSensitivityPreset>(() =>
         detectVoiceSensitivityPreset(
@@ -152,6 +164,10 @@ export const ConfigurationsDialog = ({
                 boost_affirmations: boostAffirmations,
                 allow_transcription_fallback: allowTranscriptionFallback,
                 dynamic_noise_floor: dynamicNoiseFloor,
+                enable_asymmetric_vad: enableAsymmetricVad,
+                asymmetric_speaking_volume_boost: asymmetricVolumeBoost,
+                asymmetric_speaking_start_secs: asymmetricStartSecs,
+                asymmetric_speaking_confidence_boost: asymmetricConfidenceBoost,
                 transcript_configuration: resolvedWorkflowConfigurations.transcript_configuration,
                 context_compaction_enabled: contextCompactionEnabled,
                 cross_node_variable_injection_enabled: crossNodeVariableInjectionEnabled,
@@ -185,7 +201,12 @@ export const ConfigurationsDialog = ({
             setUserTurnStopTimeout(nextWorkflowConfigurations.user_turn_stop_timeout);
             setTurnSilenceTimeoutSecs(nextWorkflowConfigurations.turn_silence_timeout_secs);
             setBoostAffirmations(nextWorkflowConfigurations.boost_affirmations);
+            setAllowTranscriptionFallback(nextWorkflowConfigurations.allow_transcription_fallback ?? true);
             setDynamicNoiseFloor(nextWorkflowConfigurations.dynamic_noise_floor ?? false);
+            setEnableAsymmetricVad(nextWorkflowConfigurations.enable_asymmetric_vad ?? false);
+            setAsymmetricVolumeBoost(nextWorkflowConfigurations.asymmetric_speaking_volume_boost ?? 0.15);
+            setAsymmetricStartSecs(nextWorkflowConfigurations.asymmetric_speaking_start_secs ?? 0.28);
+            setAsymmetricConfidenceBoost(nextWorkflowConfigurations.asymmetric_speaking_confidence_boost ?? 0.12);
             setSensitivityPreset(
                 detectVoiceSensitivityPreset(
                     nextWorkflowConfigurations.vad_min_volume,
@@ -523,6 +544,81 @@ export const ConfigurationsDialog = ({
                             />
                         </div>
 
+                        <div className="p-3 border rounded-lg bg-card space-y-2.5">
+                            <div className="flex items-center justify-between">
+                                <div className="space-y-0.5 max-w-[80%]">
+                                    <div className="flex items-center gap-2">
+                                        <Label htmlFor="dialog_enable_asymmetric_vad" className="text-xs font-medium cursor-pointer">
+                                            Smart Asymmetric Interruption Protection
+                                        </Label>
+                                        <Badge variant="outline" className="text-[10px] font-normal text-blue-600 border-blue-500/30">
+                                            Opt-In
+                                        </Badge>
+                                    </div>
+                                    <p className="text-[11px] text-muted-foreground">
+                                        Elevates interruption thresholds while agent is speaking without muting soft turns.
+                                    </p>
+                                </div>
+                                <Switch
+                                    id="dialog_enable_asymmetric_vad"
+                                    checked={enableAsymmetricVad}
+                                    onCheckedChange={setEnableAsymmetricVad}
+                                />
+                            </div>
+                            {enableAsymmetricVad && (
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t">
+                                    <div className="space-y-1">
+                                        <div className="flex justify-between text-[11px]">
+                                            <Label htmlFor="dialog_asym_vol">Vol Boost</Label>
+                                            <span className="font-mono text-primary">+{asymmetricVolumeBoost.toFixed(2)}</span>
+                                        </div>
+                                        <input
+                                            id="dialog_asym_vol"
+                                            type="range"
+                                            step="0.01"
+                                            min="0.05"
+                                            max="0.35"
+                                            value={asymmetricVolumeBoost}
+                                            onChange={(e) => setAsymmetricVolumeBoost(parseFloat(e.target.value))}
+                                            className="w-full accent-primary h-1.5 bg-muted rounded-lg cursor-pointer"
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <div className="flex justify-between text-[11px]">
+                                            <Label htmlFor="dialog_asym_start">Start Secs</Label>
+                                            <span className="font-mono text-primary">{asymmetricStartSecs.toFixed(2)}s</span>
+                                        </div>
+                                        <input
+                                            id="dialog_asym_start"
+                                            type="range"
+                                            step="0.01"
+                                            min="0.18"
+                                            max="0.45"
+                                            value={asymmetricStartSecs}
+                                            onChange={(e) => setAsymmetricStartSecs(parseFloat(e.target.value))}
+                                            className="w-full accent-primary h-1.5 bg-muted rounded-lg cursor-pointer"
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <div className="flex justify-between text-[11px]">
+                                            <Label htmlFor="dialog_asym_conf">Conf Boost</Label>
+                                            <span className="font-mono text-primary">+{asymmetricConfidenceBoost.toFixed(2)}</span>
+                                        </div>
+                                        <input
+                                            id="dialog_asym_conf"
+                                            type="range"
+                                            step="0.01"
+                                            min="0.02"
+                                            max="0.25"
+                                            value={asymmetricConfidenceBoost}
+                                            onChange={(e) => setAsymmetricConfidenceBoost(parseFloat(e.target.value))}
+                                            className="w-full accent-primary h-1.5 bg-muted rounded-lg cursor-pointer"
+                                        />
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
                         {/* Collapsible Advanced Acoustic Controls */}
                         <Collapsible open={advancedAcousticsOpen} onOpenChange={setAdvancedAcousticsOpen} className="border rounded-lg p-3 bg-muted/10 space-y-3">
                             <CollapsibleTrigger asChild>
@@ -545,6 +641,10 @@ export const ConfigurationsDialog = ({
                                     vadMinVolume={vadMinVolume}
                                     vadConfidence={vadConfidence}
                                     dynamicNoiseFloor={dynamicNoiseFloor}
+                                    enableAsymmetricVad={enableAsymmetricVad}
+                                    asymmetricSpeakingVolumeBoost={asymmetricVolumeBoost}
+                                    asymmetricSpeakingStartSecs={asymmetricStartSecs}
+                                    asymmetricSpeakingConfidenceBoost={asymmetricConfidenceBoost}
                                     sampleRate={8000}
                                 />
 

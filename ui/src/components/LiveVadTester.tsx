@@ -13,6 +13,10 @@ interface LiveVadTesterProps {
     dynamicNoiseFloorMargin?: number;
     dynamicNoiseFloorMin?: number;
     dynamicNoiseFloorMax?: number;
+    enableAsymmetricVad?: boolean;
+    asymmetricSpeakingVolumeBoost?: number;
+    asymmetricSpeakingStartSecs?: number;
+    asymmetricSpeakingConfidenceBoost?: number;
 }
 
 export const LiveVadTester: React.FC<LiveVadTesterProps> = ({
@@ -23,6 +27,10 @@ export const LiveVadTester: React.FC<LiveVadTesterProps> = ({
     dynamicNoiseFloorMargin,
     dynamicNoiseFloorMin,
     dynamicNoiseFloorMax,
+    enableAsymmetricVad = false,
+    asymmetricSpeakingVolumeBoost,
+    asymmetricSpeakingStartSecs,
+    asymmetricSpeakingConfidenceBoost,
 }) => {
     const [isTesting, setIsTesting] = useState(false);
     const [isSpeaking, setIsSpeaking] = useState(false);
@@ -51,6 +59,10 @@ export const LiveVadTester: React.FC<LiveVadTesterProps> = ({
                     dynamic_noise_floor_margin: dynamicNoiseFloorMargin,
                     dynamic_noise_floor_min: dynamicNoiseFloorMin,
                     dynamic_noise_floor_max: dynamicNoiseFloorMax,
+                    enable_asymmetric_vad: enableAsymmetricVad,
+                    asymmetric_speaking_volume_boost: asymmetricSpeakingVolumeBoost,
+                    asymmetric_speaking_start_secs: asymmetricSpeakingStartSecs,
+                    asymmetric_speaking_confidence_boost: asymmetricSpeakingConfidenceBoost,
                 })
             );
         }
@@ -62,6 +74,10 @@ export const LiveVadTester: React.FC<LiveVadTesterProps> = ({
         dynamicNoiseFloorMargin,
         dynamicNoiseFloorMin,
         dynamicNoiseFloorMax,
+        enableAsymmetricVad,
+        asymmetricSpeakingVolumeBoost,
+        asymmetricSpeakingStartSecs,
+        asymmetricSpeakingConfidenceBoost,
     ]);
 
     const stopTesting = useCallback(() => {
@@ -119,6 +135,10 @@ export const LiveVadTester: React.FC<LiveVadTesterProps> = ({
                         dynamic_noise_floor_margin: dynamicNoiseFloorMargin,
                         dynamic_noise_floor_min: dynamicNoiseFloorMin,
                         dynamic_noise_floor_max: dynamicNoiseFloorMax,
+                        enable_asymmetric_vad: enableAsymmetricVad,
+                        asymmetric_speaking_volume_boost: asymmetricSpeakingVolumeBoost,
+                        asymmetric_speaking_start_secs: asymmetricSpeakingStartSecs,
+                        asymmetric_speaking_confidence_boost: asymmetricSpeakingConfidenceBoost,
                     })
                 );
             };

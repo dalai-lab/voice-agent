@@ -21,12 +21,21 @@ def _to_float(val: Any) -> float:
 class DynamicNoiseFloorConfig:
     enabled: bool = False
     static_threshold: float = 0.35
+    static_confidence: float = 0.65
+    normal_start_secs: float = 0.20
     margin: float = 0.15
     min_bound: float = 0.15
     max_bound: float = 0.55
     alpha_up: float = 0.003
     alpha_down: float = 0.05
     bot_tail_hold_secs: float = 0.25
+    # Asymmetric VAD Parameters
+    asymmetric_enabled: bool = False
+    speaking_volume_boost: float = 0.15
+    speaking_start_secs: float = 0.28
+    speaking_confidence_boost: float = 0.12
+    max_confidence_clamp: float = 0.90
+    min_confidence_clamp: float = 0.55
 
 
 class DynamicNoiseFloorTracker:
@@ -41,7 +50,7 @@ class DynamicNoiseFloorTracker:
         self._user_turn_active: bool = False
         self._dtmf_active: bool = False
         self._warmup_frames_remaining: int = 10  # ~300ms initial sniff
-        self._last_frame_time: float = time.time()
+        self._last_frame_time: float = time.monotonic()
         self._last_log_time: float = 0.0
         self._last_logged_floor: float = self._noise_floor
         self._speech_logged: bool = False
@@ -50,6 +59,12 @@ class DynamicNoiseFloorTracker:
             logger.info(
                 f"[Dynamic Noise Floor] Initialized: static_threshold={config.static_threshold:.2f}, "
                 f"margin={config.margin:.2f}, bounds=[{config.min_bound:.2f}, {config.max_bound:.2f}]"
+            )
+        if self.config.asymmetric_enabled:
+            logger.info(
+                f"[Asymmetric VAD] Initialized: vol_boost=+{config.speaking_volume_boost:.2f}, "
+                f"speaking_start_secs={config.speaking_start_secs:.2f}s, "
+                f"conf_boost=+{config.speaking_confidence_boost:.2f}"
             )
 
     def attach_turn_tracking_observer(self, observer: "TurnTrackingObserver") -> None:
@@ -76,7 +91,7 @@ class DynamicNoiseFloorTracker:
         self._bot_speaking = speaking
         if not speaking:
             # Egress buffer drain hold: hold freeze for 250ms after bot audio finishes
-            self._bot_tail_until = time.time() + self.config.bot_tail_hold_secs
+            self._bot_tail_until = time.monotonic() + self.config.bot_tail_hold_secs
             if self.config.enabled:
                 logger.debug(
                     f"[Dynamic Noise Floor] Bot stopped speaking -> baseline hold armed for {self.config.bot_tail_hold_secs}s"
@@ -116,7 +131,7 @@ class DynamicNoiseFloorTracker:
         if not self.config.enabled:
             return self.config.static_threshold
 
-        now = time.time()
+        now = time.monotonic()
         elapsed = now - self._last_frame_time
         self._last_frame_time = now
 
@@ -187,6 +202,62 @@ class DynamicNoiseFloorTracker:
                 self._last_logged_floor = self._noise_floor
 
         return threshold
+
+    def get_effective_parameters(
+        self,
+        smoothed_volume: float,
+        confidence: float,
+        vad_state_quiet: bool,
+        vad_state_speaking: bool = False,
+    ) -> tuple[float, float, float]:
+        """Calculate dynamic volume floor, speech onset duration, and neural confidence.
+
+        Returns:
+            (effective_volume_threshold, effective_start_secs, effective_confidence_threshold)
+        """
+        smoothed_volume = _to_float(smoothed_volume)
+        confidence = _to_float(confidence)
+
+        base_volume = self.update_and_get_threshold(smoothed_volume, confidence, vad_state_quiet)
+        base_confidence = self.config.static_confidence
+        base_start_secs = self.config.normal_start_secs
+
+        if not self.config.asymmetric_enabled:
+            return base_volume, base_start_secs, base_confidence
+
+        if self.config.enabled:
+            noise_confidence_scaling = max(0.0, min(0.10, (self._noise_floor - 0.15) * 0.40))
+        else:
+            noise_confidence_scaling = 0.0
+        ambient_confidence = base_confidence + noise_confidence_scaling
+
+        now = time.monotonic()
+        is_interruption_zone = (
+            (not vad_state_speaking)
+            and (self._bot_speaking or (now < self._bot_tail_until))
+        )
+
+        if is_interruption_zone:
+            volume_upper_cap = max(self.config.max_bound, base_volume)
+            effective_volume = min(
+                volume_upper_cap,
+                base_volume + self.config.speaking_volume_boost,
+            )
+            effective_start_secs = self.config.speaking_start_secs
+
+            raw_confidence = ambient_confidence + self.config.speaking_confidence_boost
+            effective_confidence = min(
+                self.config.max_confidence_clamp,
+                max(base_confidence, raw_confidence),
+            )
+            return effective_volume, effective_start_secs, effective_confidence
+
+        silent_upper_cap = max(0.75, base_confidence)
+        effective_confidence = max(
+            self.config.min_confidence_clamp,
+            min(silent_upper_cap, ambient_confidence),
+        )
+        return base_volume, base_start_secs, effective_confidence
 
     def _calculate_clamped_threshold(self) -> float:
         """Calculates floating threshold with dynamic margin compression and hard clamps."""

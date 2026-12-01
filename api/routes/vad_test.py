@@ -56,6 +56,11 @@ async def vad_test_websocket(websocket: WebSocket):
     vad_min_volume = 0.20
     vad_confidence = 0.50
     dynamic_noise_floor = False
+    enable_asymmetric_vad = False
+    asymmetric_speaking_volume_boost = 0.15
+    asymmetric_speaking_start_secs = 0.28
+    asymmetric_speaking_confidence_boost = 0.12
+    simulate_bot_speaking = False
     dynamic_tracker: DynamicNoiseFloorTracker | None = None
     is_speaking = False
 
@@ -77,16 +82,33 @@ async def vad_test_websocket(websocket: WebSocket):
                         vad_min_volume = float(payload.get("vad_min_volume", vad_min_volume))
                         vad_confidence = float(payload.get("vad_confidence", vad_confidence))
                         dynamic_noise_floor = bool(payload.get("dynamic_noise_floor", dynamic_noise_floor))
-                        if dynamic_noise_floor:
+                        enable_asymmetric_vad = bool(payload.get("enable_asymmetric_vad", enable_asymmetric_vad))
+                        asymmetric_speaking_volume_boost = float(
+                            payload.get("asymmetric_speaking_volume_boost", asymmetric_speaking_volume_boost)
+                        )
+                        asymmetric_speaking_start_secs = float(
+                            payload.get("asymmetric_speaking_start_secs", asymmetric_speaking_start_secs)
+                        )
+                        asymmetric_speaking_confidence_boost = float(
+                            payload.get("asymmetric_speaking_confidence_boost", asymmetric_speaking_confidence_boost)
+                        )
+                        simulate_bot_speaking = bool(payload.get("simulate_bot_speaking", simulate_bot_speaking))
+                        if dynamic_noise_floor or enable_asymmetric_vad:
                             dynamic_tracker = DynamicNoiseFloorTracker(
                                 DynamicNoiseFloorConfig(
-                                    enabled=True,
+                                    enabled=dynamic_noise_floor,
                                     static_threshold=vad_min_volume,
+                                    static_confidence=vad_confidence,
                                     margin=float(payload.get("dynamic_noise_floor_margin", 0.15)),
                                     min_bound=float(payload.get("dynamic_noise_floor_min", 0.15)),
                                     max_bound=float(payload.get("dynamic_noise_floor_max", 0.55)),
+                                    asymmetric_enabled=enable_asymmetric_vad,
+                                    speaking_volume_boost=asymmetric_speaking_volume_boost,
+                                    speaking_start_secs=asymmetric_speaking_start_secs,
+                                    speaking_confidence_boost=asymmetric_speaking_confidence_boost,
                                 )
                             )
+                            dynamic_tracker.set_bot_speaking(simulate_bot_speaking)
                         else:
                             dynamic_tracker = None
                         model.reset_states()
@@ -96,6 +118,7 @@ async def vad_test_websocket(websocket: WebSocket):
                             "vad_min_volume": vad_min_volume,
                             "vad_confidence": vad_confidence,
                             "dynamic_noise_floor": dynamic_noise_floor,
+                            "enable_asymmetric_vad": enable_asymmetric_vad,
                         })
                 except Exception as parse_err:
                     logger.warning(f"Error parsing VAD test config: {parse_err}")
@@ -135,19 +158,28 @@ async def vad_test_websocket(websocket: WebSocket):
                         speech_prob = 0.0
 
                 # Determine if speech is detected based on active user parameters
-                if dynamic_tracker and dynamic_tracker.config.enabled:
-                    effective_min_volume = dynamic_tracker.update_and_get_threshold(
-                        smoothed_volume=smoothed_volume,
-                        confidence=speech_prob,
-                        vad_state_quiet=not is_speaking,
+                if dynamic_tracker and (dynamic_tracker.config.enabled or dynamic_tracker.config.asymmetric_enabled):
+                    effective_min_volume, effective_start_secs, effective_confidence = (
+                        dynamic_tracker.get_effective_parameters(
+                            smoothed_volume=smoothed_volume,
+                            confidence=speech_prob,
+                            vad_state_quiet=not is_speaking,
+                            vad_state_speaking=is_speaking,
+                        )
                     )
-                    noise_floor_val = dynamic_tracker.current_noise_floor
+                    noise_floor_val = (
+                        dynamic_tracker.current_noise_floor
+                        if dynamic_tracker.config.enabled
+                        else None
+                    )
                 else:
                     effective_min_volume = vad_min_volume
+                    effective_confidence = vad_confidence
+                    effective_start_secs = 0.20
                     noise_floor_val = None
 
                 is_speaking = bool(
-                    (smoothed_volume >= effective_min_volume) and (speech_prob >= vad_confidence)
+                    (smoothed_volume >= effective_min_volume) and (speech_prob >= effective_confidence)
                 )
 
                 await websocket.send_json({
@@ -157,8 +189,11 @@ async def vad_test_websocket(websocket: WebSocket):
                     "smoothed_volume": round(smoothed_volume, 4),
                     "is_speaking": is_speaking,
                     "effective_threshold": round(effective_min_volume, 4),
+                    "effective_confidence": round(effective_confidence, 4),
+                    "effective_start_secs": round(effective_start_secs, 3),
                     "noise_floor": round(noise_floor_val, 4) if noise_floor_val is not None else None,
                     "dynamic_noise_floor": dynamic_noise_floor,
+                    "enable_asymmetric_vad": enable_asymmetric_vad,
                 })
 
     except WebSocketDisconnect:

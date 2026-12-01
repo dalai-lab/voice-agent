@@ -284,3 +284,31 @@ def test_dynamic_noise_floor_defaults_and_bounds():
     assert custom.dynamic_noise_floor_margin == 0.20
     assert custom.dynamic_noise_floor_min == 0.10
     assert custom.dynamic_noise_floor_max == 0.60
+
+
+def test_asymmetric_vad_defaults_and_bounds():
+    config = WorkflowConfigurationDefaults()
+    assert config.enable_asymmetric_vad is False
+    assert config.asymmetric_speaking_volume_boost == 0.15
+    assert config.asymmetric_speaking_start_secs == 0.28
+    assert config.asymmetric_speaking_confidence_boost == 0.12
+
+    custom = WorkflowConfigurationDefaults(
+        enable_asymmetric_vad=True,
+        asymmetric_speaking_volume_boost=0.25,
+        asymmetric_speaking_start_secs=0.35,
+        asymmetric_speaking_confidence_boost=0.18,
+    )
+    assert custom.enable_asymmetric_vad is True
+    assert custom.asymmetric_speaking_volume_boost == 0.25
+    assert custom.asymmetric_speaking_start_secs == 0.35
+    assert custom.asymmetric_speaking_confidence_boost == 0.18
+
+    with pytest.raises(ValidationError):
+        WorkflowConfigurationDefaults(asymmetric_speaking_volume_boost=0.50)
+
+    with pytest.raises(ValidationError):
+        WorkflowConfigurationDefaults(asymmetric_speaking_start_secs=0.10)
+
+    with pytest.raises(ValidationError):
+        WorkflowConfigurationDefaults(asymmetric_speaking_confidence_boost=0.30)

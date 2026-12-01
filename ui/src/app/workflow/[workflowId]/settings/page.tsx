@@ -338,6 +338,18 @@ function GeneralSection({
     const [dynamicNoiseFloor, setDynamicNoiseFloor] = useState<boolean>(
         workflowConfigurations.dynamic_noise_floor ?? false
     );
+    const [enableAsymmetricVad, setEnableAsymmetricVad] = useState<boolean>(
+        workflowConfigurations.enable_asymmetric_vad ?? false
+    );
+    const [asymmetricVolumeBoost, setAsymmetricVolumeBoost] = useState<number>(
+        workflowConfigurations.asymmetric_speaking_volume_boost ?? 0.15
+    );
+    const [asymmetricStartSecs, setAsymmetricStartSecs] = useState<number>(
+        workflowConfigurations.asymmetric_speaking_start_secs ?? 0.28
+    );
+    const [asymmetricConfidenceBoost, setAsymmetricConfidenceBoost] = useState<number>(
+        workflowConfigurations.asymmetric_speaking_confidence_boost ?? 0.12
+    );
     const [advancedAcousticsOpen, setAdvancedAcousticsOpen] = useState(false);
     const [contextCompactionEnabled, setContextCompactionEnabled] = useState(
         workflowConfigurations.context_compaction_enabled,
@@ -388,6 +400,10 @@ function GeneralSection({
             boostAffirmations !== workflowConfigurations.boost_affirmations ||
             allowTranscriptionFallback !== (workflowConfigurations.allow_transcription_fallback ?? true) ||
             dynamicNoiseFloor !== (workflowConfigurations.dynamic_noise_floor ?? false) ||
+            enableAsymmetricVad !== (workflowConfigurations.enable_asymmetric_vad ?? false) ||
+            asymmetricVolumeBoost !== (workflowConfigurations.asymmetric_speaking_volume_boost ?? 0.15) ||
+            asymmetricStartSecs !== (workflowConfigurations.asymmetric_speaking_start_secs ?? 0.28) ||
+            asymmetricConfidenceBoost !== (workflowConfigurations.asymmetric_speaking_confidence_boost ?? 0.12) ||
             contextCompactionEnabled !== workflowConfigurations.context_compaction_enabled ||
             crossNodeVariableInjectionEnabled !== workflowConfigurations.cross_node_variable_injection_enabled ||
             llmConnectionWarmupEnabled !== workflowConfigurations.llm_connection_warmup_enabled ||
@@ -416,6 +432,10 @@ function GeneralSection({
         boostAffirmations,
         allowTranscriptionFallback,
         dynamicNoiseFloor,
+        enableAsymmetricVad,
+        asymmetricVolumeBoost,
+        asymmetricStartSecs,
+        asymmetricConfidenceBoost,
         contextCompactionEnabled,
         crossNodeVariableInjectionEnabled,
         llmConnectionWarmupEnabled,
@@ -508,6 +528,10 @@ function GeneralSection({
                     boost_affirmations: boostAffirmations,
                     allow_transcription_fallback: allowTranscriptionFallback,
                     dynamic_noise_floor: dynamicNoiseFloor,
+                    enable_asymmetric_vad: enableAsymmetricVad,
+                    asymmetric_speaking_volume_boost: asymmetricVolumeBoost,
+                    asymmetric_speaking_start_secs: asymmetricStartSecs,
+                    asymmetric_speaking_confidence_boost: asymmetricConfidenceBoost,
                     context_compaction_enabled: contextCompactionEnabled,
                     cross_node_variable_injection_enabled: crossNodeVariableInjectionEnabled,
                     llm_connection_warmup_enabled: llmConnectionWarmupEnabled,
@@ -842,6 +866,87 @@ function GeneralSection({
                         />
                     </div>
 
+                    {/* Smart Asymmetric Interruption Protection Card */}
+                    <div className="p-4 border rounded-lg bg-card space-y-3">
+                        <div className="flex items-center justify-between">
+                            <div className="space-y-0.5 max-w-[80%]">
+                                <div className="flex items-center gap-2">
+                                    <Label htmlFor="enable_asymmetric_vad" className="text-sm font-medium cursor-pointer">
+                                        Smart Asymmetric Interruption Protection
+                                    </Label>
+                                    <Badge variant="outline" className="text-xs font-normal text-blue-600 border-blue-500/30">
+                                        Opt-In
+                                    </Badge>
+                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                    Prevents background murmurs from cutting off the agent while keeping 1-word instant barge-in for the caller.
+                                </p>
+                            </div>
+                            <Switch
+                                id="enable_asymmetric_vad"
+                                checked={enableAsymmetricVad}
+                                onCheckedChange={setEnableAsymmetricVad}
+                            />
+                        </div>
+                        {enableAsymmetricVad && (
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t">
+                                <div className="space-y-1">
+                                    <div className="flex justify-between text-xs">
+                                        <Label htmlFor="asymmetric_volume_boost">Interruption Vol Boost</Label>
+                                        <span className="font-mono text-primary">+{asymmetricVolumeBoost.toFixed(2)}</span>
+                                    </div>
+                                    <input
+                                        id="asymmetric_volume_boost"
+                                        type="range"
+                                        step="0.01"
+                                        min="0.05"
+                                        max="0.35"
+                                        value={asymmetricVolumeBoost}
+                                        onChange={(e) => setAsymmetricVolumeBoost(parseFloat(e.target.value))}
+                                        className="w-full accent-primary h-2 bg-muted rounded-lg cursor-pointer"
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <div className="flex justify-between text-xs">
+                                        <Label htmlFor="asymmetric_start_secs">Interruption Duration</Label>
+                                        <span className="font-mono text-primary">{asymmetricStartSecs.toFixed(2)}s</span>
+                                    </div>
+                                    <input
+                                        id="asymmetric_start_secs"
+                                        type="range"
+                                        step="0.01"
+                                        min="0.18"
+                                        max="0.45"
+                                        value={asymmetricStartSecs}
+                                        onChange={(e) => setAsymmetricStartSecs(parseFloat(e.target.value))}
+                                        className="w-full accent-primary h-2 bg-muted rounded-lg cursor-pointer"
+                                    />
+                                </div>
+                                <div className="space-y-1">
+                                    <div className="flex justify-between text-xs">
+                                        <Label htmlFor="asymmetric_confidence_boost">Confidence Boost</Label>
+                                        <span className="font-mono text-primary">+{asymmetricConfidenceBoost.toFixed(2)}</span>
+                                    </div>
+                                    <input
+                                        id="asymmetric_confidence_boost"
+                                        type="range"
+                                        step="0.01"
+                                        min="0.02"
+                                        max="0.25"
+                                        value={asymmetricConfidenceBoost}
+                                        onChange={(e) => setAsymmetricConfidenceBoost(parseFloat(e.target.value))}
+                                        className="w-full accent-primary h-2 bg-muted rounded-lg cursor-pointer"
+                                    />
+                                </div>
+                                {allowTranscriptionFallback && (
+                                    <p className="sm:col-span-3 text-[11px] text-amber-600 dark:text-amber-400">
+                                        Recommended: Turn off &ldquo;Allow Transcription Fallback&rdquo; in noisy environments so STT murmurs cannot bypass acoustic gating.
+                                    </p>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
                     {/* Collapsible Advanced Acoustic Controls */}
                     <Collapsible open={advancedAcousticsOpen} onOpenChange={setAdvancedAcousticsOpen} className="border rounded-lg p-3 bg-muted/10 space-y-3">
                         <CollapsibleTrigger asChild>
@@ -900,6 +1005,10 @@ function GeneralSection({
                                     vadMinVolume={vadMinVolume}
                                     vadConfidence={vadConfidence}
                                     dynamicNoiseFloor={dynamicNoiseFloor}
+                                    enableAsymmetricVad={enableAsymmetricVad}
+                                    asymmetricSpeakingVolumeBoost={asymmetricVolumeBoost}
+                                    asymmetricSpeakingStartSecs={asymmetricStartSecs}
+                                    asymmetricSpeakingConfidenceBoost={asymmetricConfidenceBoost}
                                     sampleRate={8000}
                                 />
                             </div>

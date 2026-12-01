@@ -21,6 +21,10 @@ from api.schemas.workflow_configurations import (
     DEFAULT_DYNAMIC_NOISE_FLOOR_MARGIN,
     DEFAULT_DYNAMIC_NOISE_FLOOR_MIN,
     DEFAULT_DYNAMIC_NOISE_FLOOR_MAX,
+    DEFAULT_ENABLE_ASYMMETRIC_VAD,
+    DEFAULT_ASYMMETRIC_VAD_SPEAKING_VOLUME_BOOST,
+    DEFAULT_ASYMMETRIC_VAD_SPEAKING_START_SECS,
+    DEFAULT_ASYMMETRIC_VAD_SPEAKING_CONFIDENCE_BOOST,
 )
 from api.services.pipecat.dynamic_noise_floor import (
     DynamicNoiseFloorConfig,
@@ -188,18 +192,45 @@ def _resolve_vad_params(run_configs: dict) -> VADParams:
 
 
 def _resolve_dynamic_noise_floor_tracker(run_configs: dict) -> DynamicNoiseFloorTracker:
+    vad_params = _resolve_vad_params(run_configs)
     config = DynamicNoiseFloorConfig(
         enabled=bool(run_configs.get("dynamic_noise_floor", DEFAULT_DYNAMIC_NOISE_FLOOR)),
-        static_threshold=float(run_configs.get("vad_min_volume", DEFAULT_VAD_MIN_VOLUME)),
+        static_threshold=vad_params.min_volume,
+        static_confidence=vad_params.confidence,
+        normal_start_secs=vad_params.start_secs,
         margin=float(run_configs.get("dynamic_noise_floor_margin", DEFAULT_DYNAMIC_NOISE_FLOOR_MARGIN)),
         min_bound=float(run_configs.get("dynamic_noise_floor_min", DEFAULT_DYNAMIC_NOISE_FLOOR_MIN)),
         max_bound=float(run_configs.get("dynamic_noise_floor_max", DEFAULT_DYNAMIC_NOISE_FLOOR_MAX)),
+        asymmetric_enabled=bool(run_configs.get("enable_asymmetric_vad", DEFAULT_ENABLE_ASYMMETRIC_VAD)),
+        speaking_volume_boost=float(
+            run_configs.get(
+                "asymmetric_speaking_volume_boost",
+                DEFAULT_ASYMMETRIC_VAD_SPEAKING_VOLUME_BOOST,
+            )
+        ),
+        speaking_start_secs=float(
+            run_configs.get(
+                "asymmetric_speaking_start_secs",
+                DEFAULT_ASYMMETRIC_VAD_SPEAKING_START_SECS,
+            )
+        ),
+        speaking_confidence_boost=float(
+            run_configs.get(
+                "asymmetric_speaking_confidence_boost",
+                DEFAULT_ASYMMETRIC_VAD_SPEAKING_CONFIDENCE_BOOST,
+            )
+        ),
     )
     tracker = DynamicNoiseFloorTracker(config)
     if config.enabled:
         logger.info(
             f"[Pipeline] Dynamic Noise Floor tracker ACTIVE (static={config.static_threshold:.2f}, "
             f"margin={config.margin:.2f}, bounds=[{config.min_bound:.2f}, {config.max_bound:.2f}])"
+        )
+    if config.asymmetric_enabled:
+        logger.info(
+            f"[Pipeline] Smart Asymmetric VAD ACTIVE (vol_boost=+{config.speaking_volume_boost:.2f}, "
+            f"start_secs={config.speaking_start_secs:.2f}s, conf_boost=+{config.speaking_confidence_boost:.2f})"
         )
     return tracker
 

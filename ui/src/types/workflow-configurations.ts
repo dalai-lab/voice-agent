@@ -34,6 +34,11 @@ export const DEFAULT_DYNAMIC_NOISE_FLOOR_MARGIN = 0.15;
 export const DEFAULT_DYNAMIC_NOISE_FLOOR_MIN = 0.15;
 export const DEFAULT_DYNAMIC_NOISE_FLOOR_MAX = 0.55;
 
+export const DEFAULT_ENABLE_ASYMMETRIC_VAD = false;
+export const DEFAULT_ASYMMETRIC_VAD_SPEAKING_VOLUME_BOOST = 0.15;
+export const DEFAULT_ASYMMETRIC_VAD_SPEAKING_START_SECS = 0.28;
+export const DEFAULT_ASYMMETRIC_VAD_SPEAKING_CONFIDENCE_BOOST = 0.12;
+
 export type VoiceSensitivityPreset = "sensitive" | "balanced" | "noisy" | "custom";
 
 export interface VoiceSensitivityPresetConfig {
@@ -241,6 +246,10 @@ type WorkflowConfigurationBase = Omit<
     | "dynamic_noise_floor_margin"
     | "dynamic_noise_floor_min"
     | "dynamic_noise_floor_max"
+    | "enable_asymmetric_vad"
+    | "asymmetric_speaking_volume_boost"
+    | "asymmetric_speaking_start_secs"
+    | "asymmetric_speaking_confidence_boost"
 >;
 
 export type WorkflowConfigurations = WorkflowConfigurationBase & {
@@ -273,6 +282,10 @@ export type WorkflowConfigurations = WorkflowConfigurationBase & {
     dynamic_noise_floor_margin?: number; // Margin above ambient noise floor (0.05 to 0.40)
     dynamic_noise_floor_min?: number;    // Absolute minimum threshold clamp (0.05 to 0.40)
     dynamic_noise_floor_max?: number;    // Absolute maximum threshold clamp (0.30 to 0.80)
+    enable_asymmetric_vad?: boolean;     // Elevate volume/duration/confidence while bot is speaking
+    asymmetric_speaking_volume_boost?: number;     // Boost added to volume threshold during bot speech
+    asymmetric_speaking_start_secs?: number;       // Continuous speech duration needed during bot speech
+    asymmetric_speaking_confidence_boost?: number; // Boost added to neural confidence during bot speech
     [key: string]: unknown;  // Allow additional properties for future configurations
 };
 
@@ -305,6 +318,10 @@ const FALLBACK_WORKFLOW_CONFIGURATIONS: WorkflowConfigurations = {
     dynamic_noise_floor_margin: DEFAULT_DYNAMIC_NOISE_FLOOR_MARGIN,
     dynamic_noise_floor_min: DEFAULT_DYNAMIC_NOISE_FLOOR_MIN,
     dynamic_noise_floor_max: DEFAULT_DYNAMIC_NOISE_FLOOR_MAX,
+    enable_asymmetric_vad: DEFAULT_ENABLE_ASYMMETRIC_VAD,
+    asymmetric_speaking_volume_boost: DEFAULT_ASYMMETRIC_VAD_SPEAKING_VOLUME_BOOST,
+    asymmetric_speaking_start_secs: DEFAULT_ASYMMETRIC_VAD_SPEAKING_START_SECS,
+    asymmetric_speaking_confidence_boost: DEFAULT_ASYMMETRIC_VAD_SPEAKING_CONFIDENCE_BOOST,
 };
 
 export function resolveWorkflowConfigurations(
@@ -411,6 +428,22 @@ export function resolveWorkflowConfigurations(
             configurations?.dynamic_noise_floor_max
             ?? (defaults as any)?.dynamic_noise_floor_max
             ?? FALLBACK_WORKFLOW_CONFIGURATIONS.dynamic_noise_floor_max,
+        enable_asymmetric_vad:
+            configurations?.enable_asymmetric_vad
+            ?? (defaults as any)?.enable_asymmetric_vad
+            ?? FALLBACK_WORKFLOW_CONFIGURATIONS.enable_asymmetric_vad,
+        asymmetric_speaking_volume_boost:
+            configurations?.asymmetric_speaking_volume_boost
+            ?? (defaults as any)?.asymmetric_speaking_volume_boost
+            ?? FALLBACK_WORKFLOW_CONFIGURATIONS.asymmetric_speaking_volume_boost,
+        asymmetric_speaking_start_secs:
+            configurations?.asymmetric_speaking_start_secs
+            ?? (defaults as any)?.asymmetric_speaking_start_secs
+            ?? FALLBACK_WORKFLOW_CONFIGURATIONS.asymmetric_speaking_start_secs,
+        asymmetric_speaking_confidence_boost:
+            configurations?.asymmetric_speaking_confidence_boost
+            ?? (defaults as any)?.asymmetric_speaking_confidence_boost
+            ?? FALLBACK_WORKFLOW_CONFIGURATIONS.asymmetric_speaking_confidence_boost,
         transcript_configuration: {
             ...DEFAULT_TRANSCRIPT_CONFIGURATION,
             ...(defaults?.transcript_configuration as Partial<TranscriptConfiguration> | undefined),

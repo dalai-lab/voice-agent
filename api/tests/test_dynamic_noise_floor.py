@@ -166,7 +166,7 @@ def test_bot_tail_hold():
     assert tracker.current_noise_floor == 0.10
 
     # Fast forward past tail hold
-    now = time.time()
+    now = time.monotonic()
     tracker._bot_tail_until = now - 1.0
     tracker._last_frame_time = now - 0.02
 
@@ -246,7 +246,7 @@ async def test_observer_lifecycle_attachment():
 
     await handlers["on_bot_stopped_speaking"](mock_obs, 1, None)
     assert tracker._bot_speaking is False
-    assert tracker._bot_tail_until > time.time()
+    assert tracker._bot_tail_until > time.monotonic()
 
     # Test turn events
     await handlers["on_turn_started"](mock_obs, 2)
@@ -282,4 +282,184 @@ def test_numpy_array_and_tensor_inputs():
         vad_state_quiet=True,
     )
     assert thresh_0d > 0.0
+
+
+def test_asymmetric_vad_disabled_zero_regression():
+    """When asymmetric_enabled is False, get_effective_parameters returns exact base params."""
+    config = DynamicNoiseFloorConfig(
+        enabled=False,
+        static_threshold=0.35,
+        static_confidence=0.70,
+        normal_start_secs=0.20,
+        asymmetric_enabled=False,
+    )
+    tracker = DynamicNoiseFloorTracker(config)
+    tracker.set_bot_speaking(True)
+
+    vol, start_secs, conf = tracker.get_effective_parameters(
+        smoothed_volume=0.20,
+        confidence=0.60,
+        vad_state_quiet=True,
+    )
+    assert vol == pytest.approx(0.35)
+    assert start_secs == pytest.approx(0.20)
+    assert conf == pytest.approx(0.70)
+
+
+def test_asymmetric_vad_silent_vs_speaking_and_clamps():
+    """Asymmetric VAD boosts volume, duration, and confidence while bot speaks, obeying safety clamps."""
+    config = DynamicNoiseFloorConfig(
+        enabled=True,
+        static_threshold=0.35,
+        static_confidence=0.65,
+        normal_start_secs=0.20,
+        margin=0.15,
+        min_bound=0.15,
+        max_bound=0.55,
+        asymmetric_enabled=True,
+        speaking_volume_boost=0.15,
+        speaking_start_secs=0.28,
+        speaking_confidence_boost=0.12,
+        max_confidence_clamp=0.90,
+        min_confidence_clamp=0.55,
+    )
+    tracker = DynamicNoiseFloorTracker(config)
+    tracker._warmup_frames_remaining = 0
+    tracker._noise_floor = 0.10
+
+    # 1. Bot silent -> sensitive volume (0.25), normal start_secs (0.20), normal conf (0.65)
+    vol_s, start_s, conf_s = tracker.get_effective_parameters(
+        smoothed_volume=0.10,
+        confidence=0.05,
+        vad_state_quiet=True,
+        vad_state_speaking=False,
+    )
+    assert vol_s == pytest.approx(0.25, 0.01)
+    assert start_s == pytest.approx(0.20)
+    assert conf_s == pytest.approx(0.65, 0.01)
+
+    # 2. Bot speaking -> boosted volume (0.40), speaking start_secs (0.28), boosted conf (0.77)
+    tracker.set_bot_speaking(True)
+    vol_b, start_b, conf_b = tracker.get_effective_parameters(
+        smoothed_volume=0.25,
+        confidence=0.50,
+        vad_state_quiet=True,
+        vad_state_speaking=False,
+    )
+    assert vol_b == pytest.approx(0.40, 0.01)
+    assert start_b == pytest.approx(0.28)
+    assert conf_b == pytest.approx(0.77, 0.01)
+
+    # 3. Post-barge-in active speech (vad_state_speaking=True) bypasses speaking gate during tail hold
+    tracker.set_bot_speaking(False)
+    vol_mid, start_mid, conf_mid = tracker.get_effective_parameters(
+        smoothed_volume=0.22,
+        confidence=0.68,
+        vad_state_quiet=False,
+        vad_state_speaking=True,
+    )
+    assert vol_mid == pytest.approx(0.25, 0.01)
+    assert start_mid == pytest.approx(0.20)
+    assert conf_mid == pytest.approx(0.65, 0.01)
+
+    # 4. Unconfirmed onset during tail hold (vad_state_speaking=False) stays elevated
+    vol_tail, start_tail, conf_tail = tracker.get_effective_parameters(
+        smoothed_volume=0.22,
+        confidence=0.68,
+        vad_state_quiet=True,
+        vad_state_speaking=False,
+    )
+    assert vol_tail == pytest.approx(0.40, 0.01)
+    assert start_tail == pytest.approx(0.28)
+    assert conf_tail == pytest.approx(0.77, 0.01)
+
+    # 5. Past tail hold -> returns to silent parameters
+    tracker._bot_tail_until = time.monotonic() - 1.0
+    tracker._last_frame_time = time.monotonic() - 0.02
+    vol_post, start_post, conf_post = tracker.get_effective_parameters(
+        smoothed_volume=0.10,
+        confidence=0.05,
+        vad_state_quiet=True,
+        vad_state_speaking=False,
+    )
+    assert start_post == pytest.approx(0.20)
+    assert conf_post <= 0.75
+
+
+def test_asymmetric_vad_manual_high_thresholds_preserved():
+    """Manual high vad_confidence (0.85) and vad_min_volume (0.65) must never be downgraded."""
+    config = DynamicNoiseFloorConfig(
+        enabled=False,
+        static_threshold=0.65,
+        static_confidence=0.85,
+        normal_start_secs=0.20,
+        max_bound=0.55,
+        asymmetric_enabled=True,
+        speaking_volume_boost=0.15,
+        speaking_start_secs=0.28,
+        speaking_confidence_boost=0.12,
+        max_confidence_clamp=0.90,
+    )
+    tracker = DynamicNoiseFloorTracker(config)
+
+    # Silent turn preserves 0.85 confidence and 0.65 volume (E17, E20)
+    vol_s, _, conf_s = tracker.get_effective_parameters(0.20, 0.50, True, False)
+    assert vol_s == pytest.approx(0.65)
+    assert conf_s == pytest.approx(0.85)
+
+    # Speaking turn caps confidence cleanly at max_confidence_clamp (0.90) and keeps vol >= 0.65
+    tracker.set_bot_speaking(True)
+    vol_b, _, conf_b = tracker.get_effective_parameters(0.20, 0.50, True, False)
+    assert vol_b >= 0.65
+    assert conf_b == pytest.approx(0.90)
+
+
+def test_vad_analyzer_asymmetric_and_legacy_fallback():
+    """VADAnalyzer._run_analyzer updates start frames cleanly and supports legacy trackers."""
+    from pipecat.audio.vad.vad_analyzer import VADAnalyzer, VADParams, VADState
+
+    class StubVAD(VADAnalyzer):
+        def __init__(self, params, dynamic_tracker=None, conf=0.72):
+            self._conf = conf
+            super().__init__(sample_rate=8000, params=params, dynamic_tracker=dynamic_tracker)
+            self.set_sample_rate(8000)
+
+        def num_frames_required(self) -> int:
+            return 256
+
+        def voice_confidence(self, buffer: bytes) -> float:
+            return self._conf
+
+    # Asymmetric enabled: while bot speaks, conf=0.72 (< 0.77 boosted gate) is blocked
+    cfg = DynamicNoiseFloorConfig(
+        enabled=False,
+        static_threshold=0.20,
+        static_confidence=0.65,
+        normal_start_secs=0.20,
+        asymmetric_enabled=True,
+        speaking_volume_boost=0.15,
+        speaking_start_secs=0.28,
+        speaking_confidence_boost=0.12,
+    )
+    tracker = DynamicNoiseFloorTracker(cfg)
+    tracker.set_bot_speaking(True)
+    vad = StubVAD(VADParams(min_volume=0.20, confidence=0.65, start_secs=0.20), dynamic_tracker=tracker, conf=0.72)
+    vad._get_smoothed_volume = lambda _audio: 0.45
+
+    chunk = b"\x00\x10" * 256
+    state = vad._run_analyzer(chunk)
+    assert state == VADState.QUIET
+    assert vad._vad_start_frames == round(0.28 / (256 / 8000))
+
+    # Legacy mock tracker without get_effective_parameters() works cleanly (E21)
+    class LegacyTracker:
+        config = type("Cfg", (), {"enabled": True, "asymmetric_enabled": False})()
+
+        def update_and_get_threshold(self, smoothed_volume, confidence, vad_state_quiet):
+            return 0.20
+
+    legacy_vad = StubVAD(VADParams(min_volume=0.20, confidence=0.65, start_secs=0.20), dynamic_tracker=LegacyTracker(), conf=0.80)
+    legacy_vad._get_smoothed_volume = lambda _audio: 0.50
+    assert legacy_vad._run_analyzer(chunk) == VADState.STARTING
+
 

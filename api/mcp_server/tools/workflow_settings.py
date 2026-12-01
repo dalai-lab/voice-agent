@@ -88,6 +88,10 @@ async def get_workflow_settings(workflow_id: int) -> dict[str, Any]:
         "dynamic_noise_floor_margin": masked_configs.get("dynamic_noise_floor_margin", 0.15),
         "dynamic_noise_floor_min": masked_configs.get("dynamic_noise_floor_min", 0.15),
         "dynamic_noise_floor_max": masked_configs.get("dynamic_noise_floor_max", 0.55),
+        "enable_asymmetric_vad": masked_configs.get("enable_asymmetric_vad", False),
+        "asymmetric_speaking_volume_boost": masked_configs.get("asymmetric_speaking_volume_boost", 0.15),
+        "asymmetric_speaking_start_secs": masked_configs.get("asymmetric_speaking_start_secs", 0.28),
+        "asymmetric_speaking_confidence_boost": masked_configs.get("asymmetric_speaking_confidence_boost", 0.12),
         "ambient_noise": masked_configs.get("ambient_noise_configuration", {"enabled": False, "volume": 0.3}),
     }
 
@@ -244,6 +248,20 @@ async def update_workflow_settings(
             floor_max = general["dynamic_noise_floor_max"]
             if not (0.35 <= floor_max <= 0.75):
                 return _error_result("validation_error", f"dynamic_noise_floor_max must be between 0.35 and 0.75 (got {floor_max})")
+        if "enable_asymmetric_vad" in general and not isinstance(general["enable_asymmetric_vad"], bool):
+            return _error_result("validation_error", "enable_asymmetric_vad must be a boolean")
+        if "asymmetric_speaking_volume_boost" in general:
+            vol_boost = general["asymmetric_speaking_volume_boost"]
+            if not (0.05 <= vol_boost <= 0.35):
+                return _error_result("validation_error", f"asymmetric_speaking_volume_boost must be between 0.05 and 0.35 (got {vol_boost})")
+        if "asymmetric_speaking_start_secs" in general:
+            start_secs = general["asymmetric_speaking_start_secs"]
+            if not (0.18 <= start_secs <= 0.45):
+                return _error_result("validation_error", f"asymmetric_speaking_start_secs must be between 0.18 and 0.45 (got {start_secs})")
+        if "asymmetric_speaking_confidence_boost" in general:
+            conf_boost = general["asymmetric_speaking_confidence_boost"]
+            if not (0.02 <= conf_boost <= 0.25):
+                return _error_result("validation_error", f"asymmetric_speaking_confidence_boost must be between 0.02 and 0.25 (got {conf_boost})")
         updated_fields.append("general")
 
     # 3. Validate voicemail audio recording if supplied

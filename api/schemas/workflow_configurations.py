@@ -60,6 +60,21 @@ DEFAULT_DYNAMIC_NOISE_FLOOR_MAX: float = 0.55
 MIN_DYNAMIC_NOISE_FLOOR_MAX: float = 0.35
 MAX_DYNAMIC_NOISE_FLOOR_MAX: float = 0.75
 
+# Smart Asymmetric VAD Configuration Defaults
+DEFAULT_ENABLE_ASYMMETRIC_VAD: bool = False
+DEFAULT_ASYMMETRIC_VAD_SPEAKING_VOLUME_BOOST: float = 0.15
+DEFAULT_ASYMMETRIC_VAD_SPEAKING_START_SECS: float = 0.28
+DEFAULT_ASYMMETRIC_VAD_SPEAKING_CONFIDENCE_BOOST: float = 0.12
+DEFAULT_ASYMMETRIC_VAD_MAX_CONFIDENCE_CLAMP: float = 0.90
+DEFAULT_ASYMMETRIC_VAD_MIN_CONFIDENCE_CLAMP: float = 0.55
+
+MIN_ASYMMETRIC_VAD_VOLUME_BOOST: float = 0.05
+MAX_ASYMMETRIC_VAD_VOLUME_BOOST: float = 0.35
+MIN_ASYMMETRIC_VAD_START_SECS: float = 0.18
+MAX_ASYMMETRIC_VAD_START_SECS: float = 0.45
+MIN_ASYMMETRIC_VAD_CONFIDENCE_BOOST: float = 0.02
+MAX_ASYMMETRIC_VAD_CONFIDENCE_BOOST: float = 0.25
+
 
 class ExternalPBXFieldMapping(BaseModel):
     """Map one gathered-context value to a provider-native field."""
@@ -186,6 +201,31 @@ class WorkflowConfigurationDefaults(BaseModel):
         ge=MIN_DYNAMIC_NOISE_FLOOR_MAX,
         le=MAX_DYNAMIC_NOISE_FLOOR_MAX,
         description="Maximum volume threshold clamp in noisy environments.",
+    )
+    enable_asymmetric_vad: bool = Field(
+        default=DEFAULT_ENABLE_ASYMMETRIC_VAD,
+        description=(
+            "When true, automatically elevates volume thresholds, neural speech confidence, and speech "
+            "onset duration while the agent is speaking to prevent background chatter from causing premature barge-in."
+        ),
+    )
+    asymmetric_speaking_volume_boost: float = Field(
+        default=DEFAULT_ASYMMETRIC_VAD_SPEAKING_VOLUME_BOOST,
+        ge=MIN_ASYMMETRIC_VAD_VOLUME_BOOST,
+        le=MAX_ASYMMETRIC_VAD_VOLUME_BOOST,
+        description="Additional volume floor added to the VAD threshold while the bot is speaking.",
+    )
+    asymmetric_speaking_start_secs: float = Field(
+        default=DEFAULT_ASYMMETRIC_VAD_SPEAKING_START_SECS,
+        ge=MIN_ASYMMETRIC_VAD_START_SECS,
+        le=MAX_ASYMMETRIC_VAD_START_SECS,
+        description="Continuous speech duration (in seconds) required to interrupt the bot while it is speaking.",
+    )
+    asymmetric_speaking_confidence_boost: float = Field(
+        default=DEFAULT_ASYMMETRIC_VAD_SPEAKING_CONFIDENCE_BOOST,
+        ge=MIN_ASYMMETRIC_VAD_CONFIDENCE_BOOST,
+        le=MAX_ASYMMETRIC_VAD_CONFIDENCE_BOOST,
+        description="Additional neural confidence required to interrupt the bot while it is speaking.",
     )
 
 

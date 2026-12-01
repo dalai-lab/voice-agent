@@ -981,6 +981,7 @@ class PipecatEngine:
         if reason not in (
             EndTaskReason.PIPELINE_ERROR.value,
             EndTaskReason.VOICEMAIL_DETECTED.value,
+            EndTaskReason.CARRIER_LOOPBACK.value,
         ):
             # Flush in-flight + current-node extractions synchronously before ending
             await self.perform_final_variable_extraction()
@@ -1030,6 +1031,11 @@ class PipecatEngine:
             if is_db_voicemail and not self._gathered_context.get("mapped_call_disposition")
             else call_disposition
         )
+        if reason == EndTaskReason.CARRIER_LOOPBACK.value:
+            existing_engine_tags = list(self._gathered_context.get("call_tags", []) or [])
+            if "carrier_loopback" not in existing_engine_tags:
+                existing_engine_tags.append("carrier_loopback")
+            self._gathered_context["call_tags"] = existing_engine_tags
 
         merged_tags = list(
             dict.fromkeys(

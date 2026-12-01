@@ -25,6 +25,14 @@ from api.schemas.workflow_configurations import (
     DEFAULT_ASYMMETRIC_VAD_SPEAKING_VOLUME_BOOST,
     DEFAULT_ASYMMETRIC_VAD_SPEAKING_START_SECS,
     DEFAULT_ASYMMETRIC_VAD_SPEAKING_CONFIDENCE_BOOST,
+    DEFAULT_ENABLE_CARRIER_LOOPBACK_DETECTOR,
+    DEFAULT_CARRIER_LOOPBACK_DRY_RUN,
+)
+from api.services.pipecat.carrier_loopback_detector import (
+    CarrierLoopbackAnalyzer,
+    CarrierLoopbackConfig,
+    LoopbackInputGuard,
+    LoopbackOutputTap,
 )
 from api.services.pipecat.dynamic_noise_floor import (
     DynamicNoiseFloorConfig,
@@ -1349,6 +1357,41 @@ async def _run_pipeline_impl(
             )
         )
 
+    # Create Carrier RTP Loopback Detector for telephony calls (disabled on SmallWebRTC)
+    loopback_input_guard = None
+    loopback_output_tap = None
+    is_telephony_mode = workflow_run.mode != WorkflowRunMode.SMALLWEBRTC.value
+    loopback_enabled = bool(
+        run_configs.get(
+            "enable_carrier_loopback_detector",
+            DEFAULT_ENABLE_CARRIER_LOOPBACK_DETECTOR,
+        )
+    )
+    if is_telephony_mode and loopback_enabled:
+        loopback_dry_run = bool(
+            run_configs.get("carrier_loopback_dry_run", DEFAULT_CARRIER_LOOPBACK_DRY_RUN)
+        )
+        loopback_analyzer = CarrierLoopbackAnalyzer(
+            CarrierLoopbackConfig(enabled=True, dry_run=loopback_dry_run)
+        )
+
+        async def _on_loopback_detected(corr: float, lag_ms: float):
+            logger.error(
+                f"[run {workflow_run_id}] Carrier loopback detected "
+                f"(corr={corr:.4f}, lag={lag_ms:.1f}ms) — aborting call leg"
+            )
+            await engine.end_call_with_reason(
+                reason=EndTaskReason.CARRIER_LOOPBACK.value,
+                abort_immediately=True,
+            )
+
+        loopback_input_guard = LoopbackInputGuard(
+            analyzer=loopback_analyzer,
+            on_loopback_detected=_on_loopback_detected,
+            workflow_run_id=workflow_run_id,
+        )
+        loopback_output_tap = LoopbackOutputTap(analyzer=loopback_analyzer)
+
     # Build the pipeline
     if is_realtime:
         pipeline = build_realtime_pipeline(
@@ -1360,6 +1403,8 @@ async def _run_pipeline_impl(
             pipeline_engine_callback_processor,
             pipeline_metrics_aggregator,
             voicemail_detector=voicemail_detector,
+            loopback_input_guard=loopback_input_guard,
+            loopback_output_tap=loopback_output_tap,
         )
     else:
         pipeline = build_pipeline(
@@ -1374,6 +1419,8 @@ async def _run_pipeline_impl(
             pipeline_metrics_aggregator,
             voicemail_detector=voicemail_detector,
             recording_router=recording_router,
+            loopback_input_guard=loopback_input_guard,
+            loopback_output_tap=loopback_output_tap,
         )
 
     # Create pipeline task with audio configuration

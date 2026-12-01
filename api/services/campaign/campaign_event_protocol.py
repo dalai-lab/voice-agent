@@ -45,6 +45,7 @@ class RetryReason(str, Enum):
     VOICEMAIL = "voicemail"
     FAILED = "failed"
     ERROR = "error"
+    CARRIER_LOOPBACK = "carrier_loopback"
 
 
 @dataclass

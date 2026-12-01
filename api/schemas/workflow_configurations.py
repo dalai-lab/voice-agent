@@ -75,6 +75,10 @@ MAX_ASYMMETRIC_VAD_START_SECS: float = 0.45
 MIN_ASYMMETRIC_VAD_CONFIDENCE_BOOST: float = 0.02
 MAX_ASYMMETRIC_VAD_CONFIDENCE_BOOST: float = 0.25
 
+# Carrier RTP Loopback Detector Defaults
+DEFAULT_ENABLE_CARRIER_LOOPBACK_DETECTOR: bool = True
+DEFAULT_CARRIER_LOOPBACK_DRY_RUN: bool = False
+
 
 class ExternalPBXFieldMapping(BaseModel):
     """Map one gathered-context value to a provider-native field."""
@@ -226,6 +230,14 @@ class WorkflowConfigurationDefaults(BaseModel):
         ge=MIN_ASYMMETRIC_VAD_CONFIDENCE_BOOST,
         le=MAX_ASYMMETRIC_VAD_CONFIDENCE_BOOST,
         description="Additional neural confidence required to interrupt the bot while it is speaking.",
+    )
+    enable_carrier_loopback_detector: bool = Field(
+        default=DEFAULT_ENABLE_CARRIER_LOOPBACK_DETECTOR,
+        description="Automatically detect PSTN carrier RTP hairpin loopbacks during call start and abort/retry.",
+    )
+    carrier_loopback_dry_run: bool = Field(
+        default=DEFAULT_CARRIER_LOOPBACK_DRY_RUN,
+        description="When true, logs carrier loopback detection telemetry without terminating the call.",
     )
 
 

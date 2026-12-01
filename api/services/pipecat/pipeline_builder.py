@@ -37,6 +37,8 @@ def build_pipeline(
     pipeline_metrics_aggregator,
     voicemail_detector=None,
     recording_router=None,
+    loopback_input_guard=None,
+    loopback_output_tap=None,
 ):
     """Build the main pipeline with all components.
 
@@ -52,8 +54,10 @@ def build_pipeline(
     # Build processors list with optional voicemail detection
     processors = [
         transport.input(),  # Transport user input
-        stt,
     ]
+    if loopback_input_guard:
+        processors.append(loopback_input_guard)
+    processors.append(stt)
 
     # Insert voicemail detector after STT if enabled
     # Note: We intentionally do NOT use voicemail_detector.gate() to allow TTS
@@ -85,6 +89,7 @@ def build_pipeline(
             *post_llm,
             tts,  # TTS
             transport.output(),  # Transport bot output
+            *([loopback_output_tap] if loopback_output_tap else []),
             audio_buffer,  # AudioBufferProcessor - records both input and output audio
             assistant_context_aggregator,  # Assistant spoken responses
             pipeline_metrics_aggregator,
@@ -103,6 +108,8 @@ def build_realtime_pipeline(
     pipeline_engine_callback_processor,
     pipeline_metrics_aggregator,
     voicemail_detector=None,
+    loopback_input_guard=None,
+    loopback_output_tap=None,
 ):
     """Build a pipeline for realtime (speech-to-speech) LLM services.
 
@@ -131,6 +138,7 @@ def build_realtime_pipeline(
     """
     processors = [
         transport.input(),
+        *([loopback_input_guard] if loopback_input_guard else []),
         user_context_aggregator,
         realtime_llm,
     ]
@@ -143,6 +151,7 @@ def build_realtime_pipeline(
         [
             pipeline_engine_callback_processor,
             transport.output(),
+            *([loopback_output_tap] if loopback_output_tap else []),
             audio_buffer,
             assistant_context_aggregator,
             pipeline_metrics_aggregator,

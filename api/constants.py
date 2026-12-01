@@ -181,6 +181,7 @@ DEFAULT_CAMPAIGN_RETRY_CONFIG = {
     "retry_on_busy": True,
     "retry_on_no_answer": True,
     "retry_on_voicemail": False,
+    "retry_on_carrier_failure": True,
 }
 
 

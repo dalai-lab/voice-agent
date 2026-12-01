@@ -280,6 +280,12 @@ class CampaignOrchestrator:
             )
             await self._mark_final_failure(queued_run, reason)
             return
+        if reason == "carrier_loopback" and not retry_config.get("retry_on_carrier_failure", True):
+            logger.info(
+                f"campaign_id: {campaign_id} - Skipping retry for carrier_loopback, marking run {queued_run.id} as failed"
+            )
+            await self._mark_final_failure(queued_run, reason)
+            return
 
         max_retries = retry_config.get("max_retries", 1)
 
@@ -290,8 +296,10 @@ class CampaignOrchestrator:
             )
             return
 
-        # Create scheduled retry entry
+        # Create scheduled retry entry (fast redial for transient carrier loopback legs)
         retry_delay = retry_config.get("retry_delay_seconds", 120)
+        if reason == "carrier_loopback":
+            retry_delay = min(int(retry_delay), 30)
         await self._schedule_retry(queued_run, reason, retry_delay)
 
         # Update last activity

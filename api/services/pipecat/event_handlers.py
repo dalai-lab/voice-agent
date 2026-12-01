@@ -388,6 +388,29 @@ def register_event_handlers(
             state=WorkflowRunState.COMPLETED.value,
         )
 
+        if (
+            workflow_run
+            and workflow_run.campaign_id is not None
+            and (
+                disposition_code == "carrier_loopback"
+                or "carrier_loopback" in call_tags
+            )
+        ):
+            try:
+                from api.services.campaign.campaign_event_publisher import (
+                    get_campaign_event_publisher,
+                )
+
+                publisher = await get_campaign_event_publisher()
+                await publisher.publish_retry_needed(
+                    workflow_run_id=workflow_run_id,
+                    reason="carrier_loopback",
+                    campaign_id=workflow_run.campaign_id,
+                    queued_run_id=workflow_run.queued_run_id,
+                )
+            except Exception as e:
+                logger.error(f"Error publishing carrier_loopback retry event: {e}")
+
         asyncio.create_task(
             _capture_call_event(
                 workflow_run_id, user_provider_id, PostHogEvent.CALL_COMPLETED

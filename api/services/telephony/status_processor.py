@@ -150,9 +150,17 @@ async def _process_status_update(workflow_run_id: int, status: StatusCallbackReq
         await call_concurrency.unregister_active_call(workflow_run_id)
 
         if not already_finalized and workflow_run.campaign_id:
-            await circuit_breaker.record_and_evaluate(
-                workflow_run.campaign_id, is_failure=False
+            existing_ctx = workflow_run.gathered_context or {}
+            existing_tags = existing_ctx.get("call_tags", [])
+            is_preexisting_loopback = (
+                "carrier_loopback" in existing_tags
+                or existing_ctx.get("mapped_call_disposition") == "carrier_loopback"
+                or existing_ctx.get("call_disposition") == "carrier_loopback"
             )
+            if not is_preexisting_loopback:
+                await circuit_breaker.record_and_evaluate(
+                    workflow_run.campaign_id, is_failure=False
+                )
 
         latest_run = workflow_run
         if not already_finalized:
@@ -178,8 +186,21 @@ async def _process_status_update(workflow_run_id: int, status: StatusCallbackReq
                 or str(answered_by).startswith("machine_")
                 or answered_by == "fax"
             )
+            is_carrier_loopback = (
+                "carrier_loopback" in call_tags
+                or latest_context.get("mapped_call_disposition") == "carrier_loopback"
+                or latest_context.get("call_disposition") == "carrier_loopback"
+            )
 
-            if is_voicemail:
+            if is_carrier_loopback:
+                publisher = await get_campaign_event_publisher()
+                await publisher.publish_retry_needed(
+                    workflow_run_id=workflow_run_id,
+                    reason="carrier_loopback",
+                    campaign_id=latest_run.campaign_id,
+                    queued_run_id=latest_run.queued_run_id,
+                )
+            elif is_voicemail:
                 publisher = await get_campaign_event_publisher()
                 await publisher.publish_retry_needed(
                     workflow_run_id=workflow_run_id,

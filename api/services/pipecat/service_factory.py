@@ -318,7 +318,7 @@ class SarvamSTTService(BaseSarvamSTTService):
         if msg_type.startswith("Realtime"):
             if msg_type == "RealtimeVadSpeechStart":
                 self._debug_speech_start_time = time.monotonic()
-                logger.info("[DEBUG-TRACE: STT] Realtime User STARTED speaking (VAD)")
+                logger.debug("[DEBUG-TRACE: STT] Realtime User STARTED speaking (VAD)")
             elif msg_type == "RealtimeVadSpeechEnd":
                 self._debug_speech_stop_time = time.monotonic()
                 dur = (
@@ -326,7 +326,7 @@ class SarvamSTTService(BaseSarvamSTTService):
                     if self._debug_speech_start_time
                     else 0
                 )
-                logger.info(
+                logger.debug(
                     f"[DEBUG-TRACE: STT] Realtime User STOPPED speaking (VAD, duration={dur:.1f}ms)"
                 )
             elif msg_type == "RealtimeTranscriptFinal":
@@ -342,7 +342,7 @@ class SarvamSTTService(BaseSarvamSTTService):
                     if since_stop is not None
                     else ""
                 )
-                logger.info(
+                logger.debug(
                     f"[DEBUG-TRACE: STT] Realtime Final transcript received{since_str}: '{transcript}' (lang={lang})"
                 )
             elif msg_type == "RealtimeTranscriptPartial":
@@ -355,7 +355,7 @@ class SarvamSTTService(BaseSarvamSTTService):
                 occured_at = getattr(message.data, "occured_at", None)
                 if signal == "START_SPEECH":
                     self._debug_speech_start_time = time.monotonic()
-                    logger.info(
+                    logger.debug(
                         f"[DEBUG-TRACE: STT] User STARTED speaking (VAD START_SPEECH, occurred_at={occured_at})"
                     )
                 elif signal == "END_SPEECH":
@@ -365,7 +365,7 @@ class SarvamSTTService(BaseSarvamSTTService):
                         if self._debug_speech_start_time
                         else 0
                     )
-                    logger.info(
+                    logger.debug(
                         f"[DEBUG-TRACE: STT] User STOPPED speaking (VAD END_SPEECH, occurred_at={occured_at}, duration={dur:.1f}ms)"
                     )
             elif message.type == "data" and hasattr(message, "data"):
@@ -381,7 +381,7 @@ class SarvamSTTService(BaseSarvamSTTService):
                     if since_stop is not None
                     else ""
                 )
-                logger.info(
+                logger.debug(
                     f"[DEBUG-TRACE: STT] Final transcript received{since_str}: '{transcript}' (lang={lang})"
                 )
 
@@ -395,7 +395,7 @@ class SmallestTTSService(BaseSmallestTTSService):
 
     async def run_tts(self, text: str, context_id: str):
         t0 = time.monotonic()
-        logger.info(
+        logger.debug(
             f"[DEBUG-TRACE: TTS] run_tts received text ({len(text)} chars): '{text[:80]}' (context_id={context_id})"
         )
         async for frame in super().run_tts(text, context_id):
@@ -410,12 +410,12 @@ class SmallestTTSService(BaseSmallestTTSService):
 
             if status == "complete":
                 first_audio_seen = False
-                logger.info("[DEBUG-TRACE: TTS] Smallest audio synthesis complete")
+                logger.debug("[DEBUG-TRACE: TTS] Smallest audio synthesis complete")
                 await self.stop_all_metrics()
             elif status == "chunk":
                 if not first_audio_seen:
                     first_audio_seen = True
-                    logger.info(
+                    logger.debug(
                         f"[DEBUG-TRACE: TTS] First audio chunk received from Smallest WebSocket (+{(time.monotonic() - t_recv)*1000:.1f}ms)"
                     )
                 await self.stop_ttfb_metrics()
@@ -485,7 +485,7 @@ class SarvamLLMService(BaseSarvamLLMService):
             else []
         )
 
-        logger.info(
+        logger.debug(
             f"[DEBUG-TRACE: LLM] Request START -> model={model}, temp={temp}, "
             f"reasoning_effort={effort}, tools={tool_names}, "
             f"total_messages={len(messages)}, last_role={last_role}, "
@@ -493,7 +493,7 @@ class SarvamLLMService(BaseSarvamLLMService):
         )
         try:
             stream = await super().get_chat_completions(context)
-            logger.info(
+            logger.debug(
                 f"[DEBUG-TRACE: LLM] HTTP stream connection response received in {(time.monotonic() - t0)*1000:.1f}ms"
             )
             return stream
@@ -549,7 +549,7 @@ class SarvamLLMService(BaseSarvamLLMService):
                 now = time.monotonic()
                 if first_chunk_time is None:
                     first_chunk_time = now
-                    logger.info(
+                    logger.debug(
                         f"[DEBUG-TRACE: LLM] FIRST chunk arrived from Sarvam in {(first_chunk_time - t_start)*1000:.1f}ms (TTFB)"
                     )
 
@@ -596,7 +596,7 @@ class SarvamLLMService(BaseSarvamLLMService):
                     reasoning_chars += len(delta_reasoning)
                     if (now - last_reasoning_log_time) >= 1.5 or chunk_count <= 2:
                         last_reasoning_log_time = now
-                        logger.info(
+                        logger.debug(
                             f"[DEBUG-TRACE: LLM: REASONING] Chunk #{chunk_count} (+{(now - t_start)*1000:.1f}ms): "
                             f"accumulated {reasoning_chars} reasoning chars | latest: {repr(delta_reasoning[:60])}"
                         )
@@ -615,7 +615,7 @@ class SarvamLLMService(BaseSarvamLLMService):
                     if tool_call.function and tool_call.function.name:
                         function_name += tool_call.function.name
                         tool_call_id = tool_call.id
-                        logger.info(
+                        logger.debug(
                             f"[DEBUG-TRACE: LLM: TOOL CALL] Tool name: '{tool_call.function.name}' (+{(now - t_start)*1000:.1f}ms)"
                         )
                     if tool_call.function and tool_call.function.arguments:
@@ -625,7 +625,7 @@ class SarvamLLMService(BaseSarvamLLMService):
                     if first_content_time is None:
                         first_content_time = now
                         await self.stop_ttfb_metrics()
-                        logger.info(
+                        logger.debug(
                             f"[DEBUG-TRACE: LLM: FIRST CONTENT CHUNK] (+{(first_content_time - t_start)*1000:.1f}ms from stream start, "
                             f"reasoning_chars_before_content={reasoning_chars}): text={repr(delta.content)}"
                         )
@@ -642,7 +642,7 @@ class SarvamLLMService(BaseSarvamLLMService):
 
         t_end = time.monotonic()
         total_duration_ms = (t_end - t_start) * 1000
-        logger.info(
+        logger.debug(
             f"[DEBUG-TRACE: LLM] Stream COMPLETED in {total_duration_ms:.1f}ms: "
             f"chunks={chunk_count}, content_chars={content_chars}, reasoning_chars={reasoning_chars}, "
             f"finish_reason={finish_reason}, "
@@ -679,7 +679,7 @@ class SarvamLLMService(BaseSarvamLLMService):
                     )
                 )
 
-            logger.info(
+            logger.debug(
                 f"[DEBUG-TRACE: LLM] Dispatching function calls: {[fc.function_name for fc in function_calls]}"
             )
             await self.push_frame(

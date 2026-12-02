@@ -498,7 +498,7 @@ def register_audio_data_handler(
     in_memory_buffers: InMemoryRecordingBuffers,
 ):
     """Register event handler for audio data"""
-    logger.info(f"Registering audio data handler for workflow run {workflow_run_id}")
+    logger.debug(f"Registering audio data handler for workflow run {workflow_run_id}")
 
     @audio_buffer.event_handler("on_audio_data")
     async def on_audio_data(buffer, audio, sample_rate, num_channels):

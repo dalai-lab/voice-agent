@@ -342,7 +342,7 @@ def _create_non_realtime_user_turn_stop_strategies(
             )
         )
         fallback_timeout = max(silence_secs + 0.6, float(smart_turn_params.stop_secs) + 0.5)
-        logger.info(
+        logger.debug(
             f"[DEBUG-TRACE: TURN-STRATEGY] Enabled TurnAnalyzerUserTurnStopStrategy (stop_secs={smart_turn_params.stop_secs}s, user_speech_timeout={silence_secs}s, fallback_timeout={fallback_timeout}s)"
         )
         return [
@@ -354,7 +354,7 @@ def _create_non_realtime_user_turn_stop_strategies(
             SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=fallback_timeout),
         ]
 
-    logger.info(
+    logger.debug(
         f"[DEBUG-TRACE: TURN-STRATEGY] Enabled standard SpeechTimeoutUserTurnStopStrategy (silence_timeout={silence_secs}s)"
     )
     return [SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=silence_secs)]
@@ -1234,7 +1234,7 @@ async def _run_pipeline_impl(
     )
 
     async def _logged_llm_text_frame_callback(text: str):
-        logger.info(
+        logger.debug(
             f"[DEBUG-TRACE: PIPELINE] LLMTextFrame passing downstream to TTS ({len(text)} chars): '{text[:60]}...'"
         )
         await engine.handle_llm_text_frame(text)
@@ -1272,19 +1272,19 @@ async def _run_pipeline_impl(
 
     @user_context_aggregator.event_handler("on_user_turn_idle")
     async def on_user_turn_idle(aggregator):
-        logger.info("[DEBUG-TRACE: TURN] User idle detected")
+        logger.debug("[DEBUG-TRACE: TURN] User idle detected")
         await user_idle_handler.handle_idle(aggregator)
 
     @user_context_aggregator.event_handler("on_user_turn_started")
     async def on_user_turn_started(aggregator, strategy):
         strat_name = strategy.__class__.__name__ if strategy else "unknown"
-        logger.info(f"[DEBUG-TRACE: TURN] User turn STARTED (strategy={strat_name})")
+        logger.debug(f"[DEBUG-TRACE: TURN] User turn STARTED (strategy={strat_name})")
         user_idle_handler.reset()
 
     @user_context_aggregator.event_handler("on_user_turn_stopped")
     async def on_user_turn_stopped(aggregator, strategy, *args):
         strat_name = strategy.__class__.__name__ if strategy else "unknown"
-        logger.info(f"[DEBUG-TRACE: TURN] User turn STOPPED (strategy={strat_name}) -> passing context to LLM")
+        logger.debug(f"[DEBUG-TRACE: TURN] User turn STOPPED (strategy={strat_name}) -> passing context to LLM")
 
     voicemail_detector = None
     recording_router = None

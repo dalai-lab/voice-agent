@@ -685,7 +685,7 @@ async def get_platform_safety_live_counts(
         r_res = await session.execute(
             select(func.count(WorkflowRunModel.id)).where(
                 WorkflowRunModel.is_completed.is_(False),
-                WorkflowRunModel.state == WorkflowRunState.RUNNING.value,
+                WorkflowRunModel.state.in_([WorkflowRunState.RUNNING.value, WorkflowRunState.INITIALIZED.value]),
             )
         )
         db_active = int(r_res.scalar() or 0)
@@ -694,7 +694,9 @@ async def get_platform_safety_live_counts(
     try:
         from api.services.call_concurrency.service import call_concurrency
         fleet_calls = await call_concurrency.get_fleet_active_calls()
-        if isinstance(fleet_calls, list):
+        if isinstance(fleet_calls, int):
+            fleet_active = max(db_active, fleet_calls)
+        elif isinstance(fleet_calls, list):
             fleet_active = max(db_active, len(fleet_calls))
     except Exception:
         pass

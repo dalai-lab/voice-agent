@@ -542,6 +542,8 @@ class CampaignCallDispatcher:
                 f"Campaign {campaign.id} quota check failed for workflow run "
                 f"{workflow_run.id}: [{error_code}] {error_message}"
             )
+            is_maintenance = error_code in ("platform_safety_shutdown", "platform_safety_test")
+            disposition = "platform_maintenance" if is_maintenance else "quota_exhausted"
             await db_client.update_workflow_run(
                 run_id=workflow_run.id,
                 is_completed=True,
@@ -549,8 +551,8 @@ class CampaignCallDispatcher:
                 gathered_context={
                     "error": error_message,
                     "error_code": error_code,
-                    "mapped_call_disposition": "quota_exhausted",
-                    "call_tags": ["not_connected", "quota_exhausted"],
+                    "mapped_call_disposition": disposition,
+                    "call_tags": ["not_connected", disposition],
                 },
                 queued_run_id=None,
             )

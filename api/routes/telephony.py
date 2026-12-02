@@ -29,7 +29,7 @@ from api.services.call_concurrency import (
     WorkflowRunSlotAlreadyBoundError,
     call_concurrency,
 )
-from api.services.quota_service import authorize_workflow_run_start
+from api.services.quota_service import authorize_workflow_run_start, http_status_for_quota_denial
 from api.services.telephony import ws_auth
 from api.services.telephony.call_transfer_manager import get_call_transfer_manager
 from api.services.telephony.factory import (
@@ -249,7 +249,10 @@ async def initiate_call(
             workflow_run_id, quota_result.error_message or "Quota exceeded"
         )
         await call_concurrency.release_workflow_run_slot(workflow_run_id)
-        raise HTTPException(status_code=402, detail=quota_result.error_message)
+        raise HTTPException(
+            status_code=http_status_for_quota_denial(getattr(quota_result, "error_code", None)),
+            detail=quota_result.error_message,
+        )
 
     try:
         # Construct webhook URL based on provider type
@@ -942,9 +945,12 @@ async def handle_inbound_run(request: Request):
                     workflow_run_id, quota_result.error_message or "Quota exceeded"
                 )
                 await call_concurrency.release_workflow_run_slot(workflow_run_id)
-                return provider_class.generate_validation_error_response(
-                    TelephonyError.QUOTA_EXCEEDED
+                err_enum = (
+                    TelephonyError.PLATFORM_MAINTENANCE
+                    if getattr(quota_result, "error_code", None) in ("platform_safety_shutdown", "platform_safety_test")
+                    else TelephonyError.QUOTA_EXCEEDED
                 )
+                return provider_class.generate_validation_error_response(err_enum)
 
             backend_endpoint, wss_backend_endpoint = await get_backend_endpoints()
             websocket_url = ws_auth.build_media_ws_url(
@@ -1125,9 +1131,12 @@ async def handle_inbound_telephony(
                     workflow_run_id, quota_result.error_message or "Quota exceeded"
                 )
                 await call_concurrency.release_workflow_run_slot(workflow_run_id)
-                return provider_class.generate_validation_error_response(
-                    TelephonyError.QUOTA_EXCEEDED
+                err_enum = (
+                    TelephonyError.PLATFORM_MAINTENANCE
+                    if getattr(quota_result, "error_code", None) in ("platform_safety_shutdown", "platform_safety_test")
+                    else TelephonyError.QUOTA_EXCEEDED
                 )
+                return provider_class.generate_validation_error_response(err_enum)
 
             # Generate response URLs
             backend_endpoint, wss_backend_endpoint = await get_backend_endpoints()

@@ -600,10 +600,21 @@ async def process_campaign_batch(
             "customer_status_suspended",
             "master_suspended",
         )
+        is_platform_safety = e.error_code in (
+            "platform_safety_shutdown",
+            "platform_safety_test",
+        )
         is_under_review = e.error_code == "customer_status_under_review"
         is_spending_cap = e.error_code == "spending_cap_exceeded"
 
-        if is_policy_suspension:
+        if is_platform_safety:
+            paused_reason = "platform_safety_shutdown"
+            event_name = "campaign_paused_platform_safety"
+            log_msg = (
+                f"Campaign {campaign_id} paused for platform maintenance / safety guard: "
+                f"[{e.error_code}] {e.error_message}."
+            )
+        elif is_policy_suspension:
             paused_reason = "policy_suspended"
             event_name = "campaign_paused_policy_suspended"
             log_msg = (

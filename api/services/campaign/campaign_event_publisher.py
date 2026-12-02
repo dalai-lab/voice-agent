@@ -11,6 +11,7 @@ from api.services.campaign.campaign_event_protocol import (
     BatchCompletedEvent,
     BatchFailedEvent,
     CampaignCompletedEvent,
+    CampaignPausedEvent,
     CampaignResumedEvent,
     CircuitBreakerTrippedEvent,
     RetryNeededEvent,
@@ -68,6 +69,19 @@ class CampaignEventPublisher:
     ):
         """Publish campaign resumed event."""
         event = CampaignResumedEvent(
+            campaign_id=campaign_id,
+            metadata=metadata or {},
+        )
+
+        await self.redis.publish(RedisChannel.CAMPAIGN_EVENTS.value, event.to_json())
+
+    async def publish_campaign_paused(
+        self,
+        campaign_id: int,
+        metadata: dict | None = None,
+    ):
+        """Publish campaign paused event."""
+        event = CampaignPausedEvent(
             campaign_id=campaign_id,
             metadata=metadata or {},
         )

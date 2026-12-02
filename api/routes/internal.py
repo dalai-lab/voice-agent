@@ -657,3 +657,142 @@ async def clear_mock_telephony_override(
         "cleared": bool(deleted),
     }
 
+
+class PlatformSafetyPauseRequest(BaseModel):
+    paused_reason: str = "platform_safety_shutdown"
+    paused_vendor: str = "unknown"
+    reason: str = "Platform safety shutdown triggered"
+
+
+class PlatformSafetyResumeRequest(BaseModel):
+    campaign_ids: list[int]
+
+
+@router.get("/platform-safety/live-counts")
+async def get_platform_safety_live_counts(
+    _: None = Depends(verify_internal_token),
+):
+    """Return read-only counts of active campaigns and live in-progress calls."""
+    from sqlalchemy import func, select
+    from api.db.models import CampaignModel, WorkflowRunModel
+
+    async with db_client.async_session() as session:
+        c_res = await session.execute(
+            select(func.count(CampaignModel.id)).where(
+                CampaignModel.state.in_(["running", "syncing"])
+            )
+        )
+        r_res = await session.execute(
+            select(func.count(WorkflowRunModel.id)).where(
+                WorkflowRunModel.is_completed.is_(False),
+                WorkflowRunModel.state == WorkflowRunState.IN_PROGRESS.value,
+            )
+        )
+        return {
+            "running_campaigns": int(c_res.scalar() or 0),
+            "active_calls": int(r_res.scalar() or 0),
+        }
+
+
+@router.post("/platform-safety/pause-campaigns")
+async def pause_campaigns_for_platform_safety(
+    request: PlatformSafetyPauseRequest,
+    _: None = Depends(verify_internal_token),
+):
+    """Gracefully pause all running/syncing campaigns without killing active calls."""
+    from datetime import UTC, datetime
+    import redis.asyncio as aioredis
+    from sqlalchemy import select
+    from api.constants import REDIS_URL
+    from api.db.models import CampaignModel
+    from api.services.campaign.campaign_event_publisher import CampaignEventPublisher
+
+    now_iso = datetime.now(UTC).isoformat()
+    paused_ids: list[int] = []
+
+    async with db_client.async_session() as session:
+        res = await session.execute(
+            select(CampaignModel).where(CampaignModel.state.in_(["running", "syncing"]))
+        )
+        campaigns = list(res.scalars().all())
+        for camp in campaigns:
+            meta = dict(camp.orchestrator_metadata or {})
+            meta["paused_reason"] = request.paused_reason
+            meta["paused_vendor"] = request.paused_vendor
+            meta["paused_at"] = now_iso
+            camp.state = "paused"
+            camp.orchestrator_metadata = meta
+            paused_ids.append(camp.id)
+        await session.commit()
+
+    if paused_ids:
+        r_conn = None
+        try:
+            r_conn = await aioredis.from_url(REDIS_URL, decode_responses=True)
+            publisher = CampaignEventPublisher(r_conn)
+            for cid in paused_ids:
+                await r_conn.delete(
+                    f"campaign:batch_in_progress:{cid}",
+                    f"campaign:batch:scheduling_lock:{cid}",
+                )
+                await publisher.publish_campaign_paused(
+                    cid,
+                    metadata={
+                        "paused_reason": request.paused_reason,
+                        "paused_vendor": request.paused_vendor,
+                    },
+                )
+                await db_client.append_campaign_log(
+                    campaign_id=cid,
+                    level="warning",
+                    event="campaign_paused_platform_safety",
+                    message=request.reason,
+                    details={
+                        "paused_reason": request.paused_reason,
+                        "paused_vendor": request.paused_vendor,
+                    },
+                )
+        except Exception as e:
+            logger.warning(f"Failed to broadcast platform safety pause events: {e}")
+        finally:
+            if r_conn is not None:
+                try:
+                    await r_conn.aclose()
+                except Exception:
+                    pass
+
+    return {
+        "status": "success",
+        "paused_count": len(paused_ids),
+        "paused_campaign_ids": paused_ids,
+    }
+
+
+@router.post("/platform-safety/resume-campaigns")
+async def resume_campaigns_after_platform_safety(
+    request: PlatformSafetyResumeRequest,
+    _: None = Depends(verify_internal_token),
+):
+    """Resume ONLY campaigns whose paused_reason matches platform safety shutdown/test."""
+    from api.services.campaign.runner import campaign_runner_service
+
+    resumed_ids: list[int] = []
+    for cid in request.campaign_ids:
+        try:
+            camp = await db_client.get_campaign_by_id(cid)
+            if not camp or camp.state != "paused":
+                continue
+            meta = camp.orchestrator_metadata or {}
+            if meta.get("paused_reason") not in ("platform_safety_shutdown", "platform_safety_test"):
+                continue
+            await campaign_runner_service.resume_campaign(cid)
+            resumed_ids.append(cid)
+        except Exception as e:
+            logger.warning(f"Failed to resume campaign {cid} after platform safety clear: {e}")
+
+    return {
+        "status": "success",
+        "resumed_count": len(resumed_ids),
+        "resumed_campaign_ids": resumed_ids,
+    }
+

@@ -22,6 +22,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from api.constants import ENABLE_COTURN, FORCE_TURN_RELAY
 from api.db import db_client
 from api.enums import WorkflowRunMode
+from api.services.quota_service import authorize_workflow_run_start, http_status_for_quota_denial
 from api.routes.turn_credentials import (
     TURN_SECRET,
     TurnCredentialsResponse,
@@ -336,6 +337,16 @@ async def initialize_embed_session(
         )
         if not workflow:
             raise ValueError("Workflow not found")
+        quota_result = await authorize_workflow_run_start(
+            workflow_id=embed_token.workflow_id,
+            organization_id=embed_token.organization_id,
+            check_concurrency=False,
+        )
+        if not quota_result.has_quota:
+            raise HTTPException(
+                status_code=http_status_for_quota_denial(getattr(quota_result, "error_code", None)),
+                detail=quota_result.error_message,
+            )
         run_inputs = await prepare_workflow_run_inputs(db_client, workflow)
         # Visitor context comes from the host page (script URL params or the
         # data-dograh-context attribute) and is addressable from prompts as
@@ -370,6 +381,8 @@ async def initialize_embed_session(
                 workflow_run.id,
                 annotations={"embed": {"source": "embed_widget", "modality": "text"}},
             )
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to create workflow run: {e}")
         raise HTTPException(status_code=500, detail="Failed to create workflow run")

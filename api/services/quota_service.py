@@ -616,6 +616,8 @@ async def _authorize_talkar_workflow_run_start(
                     month_spend = data.get("month_spend_paise", 0) // 100
                     cap = data.get("monthly_spending_cap_paise", 0) // 100
                     error_msg = f"Monthly spending cap exceeded ({month_spend}/{cap} INR)."
+                elif reason == "platform_safety_shutdown":
+                    error_msg = data.get("message") or "Talkar is temporarily paused for platform maintenance. Please try again shortly."
                 elif reason == "insufficient_balance":
                     error_msg = "Talkar wallet balance is exhausted."
                 elif reason.startswith("customer_status_"):
@@ -975,3 +977,11 @@ async def authorize_workflow_run_start(
             error_code="quota_check_failed",
             error_message="Could not verify Dograh credits. Please try again.",
         )
+
+
+
+def http_status_for_quota_denial(error_code: str | None) -> int:
+    """Return 503 for platform maintenance/outage vs 402 for customer billing denials."""
+    if error_code in ("platform_safety_shutdown", "platform_safety_test", "billing_service_unavailable"):
+        return 503
+    return 402

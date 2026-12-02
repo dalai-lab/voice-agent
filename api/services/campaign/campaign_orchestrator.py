@@ -24,6 +24,7 @@ from api.enums import RedisChannel
 from api.services.campaign.campaign_event_protocol import (
     BatchCompletedEvent,
     BatchFailedEvent,
+    CampaignPausedEvent,
     CampaignResumedEvent,
     CircuitBreakerTrippedEvent,
     RetryNeededEvent,
@@ -173,6 +174,12 @@ class CampaignOrchestrator:
             # Schedule next batch
             await self._schedule_next_batch(campaign_id, defer_seconds=defer_seconds)
             self._last_activity[campaign_id] = datetime.now(UTC)
+
+        elif isinstance(event, CampaignPausedEvent):
+            logger.info(
+                f"campaign_id: {campaign_id} - Campaign paused event received, clearing orchestrator state"
+            )
+            self._clear_campaign_state(campaign_id)
 
         elif isinstance(event, CampaignResumedEvent):
             logger.info(

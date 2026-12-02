@@ -10,7 +10,7 @@ from api.db import db_client
 from api.db.models import UserModel, WorkflowRunTextSessionModel
 from api.enums import WorkflowRunMode
 from api.services.auth.depends import get_user_with_selected_organization
-from api.services.quota_service import authorize_workflow_run_start
+from api.services.quota_service import authorize_workflow_run_start, http_status_for_quota_denial
 from api.services.workflow.initial_context import merge_external_initial_context
 from api.services.workflow.run_creation import prepare_workflow_run_inputs
 from api.services.workflow.text_chat_session_service import (
@@ -115,7 +115,10 @@ async def _ensure_text_chat_quota(
         actor_user=user,
     )
     if not quota_result.has_quota:
-        raise HTTPException(status_code=402, detail=quota_result.error_message)
+        raise HTTPException(
+            status_code=http_status_for_quota_denial(getattr(quota_result, "error_code", None)),
+            detail=quota_result.error_message,
+        )
 
 
 async def _load_text_session_or_404(

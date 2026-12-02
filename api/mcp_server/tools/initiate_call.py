@@ -191,8 +191,13 @@ async def initiate_call(
             )
             await call_concurrency.release_workflow_run_slot(workflow_run_id)
             concurrency_slot = None
+            err_code = (
+                getattr(quota_result, "error_code", None)
+                if getattr(quota_result, "error_code", None) in ("platform_safety_shutdown", "platform_safety_test")
+                else "insufficient_wallet_balance"
+            )
             return _error_result(
-                "insufficient_wallet_balance",
+                err_code,
                 quota_result.error_message or "Insufficient talk-time wallet balance",
             )
 

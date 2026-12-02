@@ -251,3 +251,28 @@ class TextChatInactivityTimeoutConstraints(BaseModel):
 
 def get_default_workflow_configurations() -> WorkflowConfigurationDefaults:
     return WorkflowConfigurationDefaults()
+
+
+def get_golden_baseline_workflow_configurations() -> dict[str, object]:
+    """Return the production Golden Baseline configurations for newly created workflows."""
+    return {
+        "turn_stop_strategy": "turn_analyzer",
+        "smart_turn_stop_secs": 1.7,
+        "turn_silence_timeout_secs": 0.55,
+        "user_turn_stop_timeout": 2.0,
+        "allow_transcription_fallback": True,
+        "dynamic_noise_floor": True,
+        "dynamic_noise_floor_margin": 0.15,
+        "dynamic_noise_floor_min": 0.15,
+        "dynamic_noise_floor_max": 0.55,
+        "vad_min_volume": 0.35,
+        "vad_confidence": 0.70,
+        "vad_stop_secs": 0.25,
+        "turn_start_strategy": "min_words",
+        "turn_start_min_words": 2,
+        "boost_affirmations": True,
+        "ambient_noise_configuration": {"enabled": True, "volume": 0.4},
+        "max_user_idle_timeout": 7.0,
+        "context_compaction_enabled": True,
+        "enable_carrier_loopback_detector": True,
+    }

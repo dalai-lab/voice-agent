@@ -30,12 +30,18 @@ class WorkflowClient(BaseDBClient):
     ) -> WorkflowModel:
         async with self.async_session() as session:
             try:
+                from api.schemas.workflow_configurations import (
+                    get_golden_baseline_workflow_configurations,
+                )
+
+                initial_configs = get_golden_baseline_workflow_configurations()
                 new_workflow = WorkflowModel(
                     name=name,
                     workflow_definition=workflow_definition,  # Keep for backwards compatibility
                     user_id=user_id,
                     organization_id=organization_id,
                     post_call_schema=post_call_schema or [],
+                    workflow_configurations=initial_configs,
                 )
                 session.add(new_workflow)
                 await session.flush()  # Flush to get the workflow ID

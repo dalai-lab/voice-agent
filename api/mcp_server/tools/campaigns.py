@@ -200,7 +200,13 @@ async def update_campaign_status(
             check_concurrency=False,
         )
         if not quota_result.has_quota:
-            if quota_result.error_code in ("insufficient_balance", "insufficient_reserve"):
+            q_err_code = getattr(quota_result, "error_code", None)
+            if q_err_code in ("platform_safety_shutdown", "platform_safety_test"):
+                return _error_result(
+                    "platform_safety_shutdown",
+                    quota_result.error_message or "Platform temporarily paused for maintenance.",
+                )
+            if q_err_code in ("insufficient_balance", "insufficient_reserve"):
                 return _error_result(
                     "insufficient_wallet_balance",
                     quota_result.error_message or "Insufficient talk-time wallet balance",
@@ -243,6 +249,29 @@ async def update_campaign_status(
                 "invalid_state_transition",
                 f"Cannot resume campaign from state '{current_state}'. Allowed only from: paused.",
             )
+        quota_result = await authorize_workflow_run_start(
+            workflow_id=campaign.workflow_id,
+            organization_id=org_id,
+            actor_user=user,
+            check_concurrency=False,
+        )
+        if not quota_result.has_quota:
+            q_err_code = getattr(quota_result, "error_code", None)
+            if q_err_code in ("platform_safety_shutdown", "platform_safety_test"):
+                return _error_result(
+                    "platform_safety_shutdown",
+                    quota_result.error_message or "Platform temporarily paused for maintenance.",
+                )
+            if q_err_code in ("insufficient_balance", "insufficient_reserve"):
+                return _error_result(
+                    "insufficient_wallet_balance",
+                    quota_result.error_message or "Insufficient talk-time wallet balance",
+                )
+            if quota_result.error_code not in (
+                "concurrency_limit_exceeded",
+                "sub_org_concurrency_limit_exceeded",
+            ):
+                return _error_result("action_failed", quota_result.error_message)
         try:
             await campaign_runner_service.resume_campaign(campaign_id)
         except Exception as e:

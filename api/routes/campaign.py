@@ -18,7 +18,7 @@ from api.services.auth.depends import get_user
 from api.services.campaign.runner import campaign_runner_service
 from api.services.campaign.source_sync import CampaignSourceSyncService
 from api.services.campaign.source_sync_factory import get_sync_service
-from api.services.quota_service import authorize_workflow_run_start
+from api.services.quota_service import authorize_workflow_run_start, http_status_for_quota_denial
 from api.services.reports import generate_campaign_report_csv
 from api.services.storage import storage_fs
 
@@ -683,7 +683,10 @@ async def start_campaign(
             "sub_org_concurrency_limit_exceeded",
             "insufficient_reserve",
         ):
-            raise HTTPException(status_code=402, detail=quota_result.error_message)
+            raise HTTPException(
+                status_code=http_status_for_quota_denial(getattr(quota_result, "error_code", None)),
+                detail=quota_result.error_message,
+            )
 
     # Start the campaign using the runner service
     try:
@@ -1067,7 +1070,10 @@ async def resume_campaign(
             "sub_org_concurrency_limit_exceeded",
             "insufficient_reserve",
         ):
-            raise HTTPException(status_code=402, detail=quota_result.error_message)
+            raise HTTPException(
+                status_code=http_status_for_quota_denial(getattr(quota_result, "error_code", None)),
+                detail=quota_result.error_message,
+            )
 
     # Resume the campaign using the runner service
     try:

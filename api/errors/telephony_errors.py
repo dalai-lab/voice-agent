@@ -18,6 +18,7 @@ class TelephonyError(Enum):
     SIGNATURE_VALIDATION_FAILED = "SIGNATURE_VALIDATION_FAILED"
     CONCURRENT_CALL_LIMIT = "CONCURRENT_CALL_LIMIT"
     QUOTA_EXCEEDED = "QUOTA_EXCEEDED"
+    PLATFORM_MAINTENANCE = "PLATFORM_MAINTENANCE"
     GENERAL_AUTH_FAILED = "GENERAL_AUTH_FAILED"
     VALID = "VALID"
 
@@ -31,6 +32,7 @@ TELEPHONY_ERROR_MESSAGES = {
     TelephonyError.SIGNATURE_VALIDATION_FAILED: "Security error: Webhook signature validation failed. Please verify your auth token configuration and ensure requests are coming from your telephony provider.",
     TelephonyError.CONCURRENT_CALL_LIMIT: "Service temporarily unavailable: Your account has reached its concurrent call limit. Please try again later.",
     TelephonyError.QUOTA_EXCEEDED: "Service temporarily unavailable: Your account has exceeded usage limits. Please contact your administrator or upgrade your plan to continue receiving calls.",
+    TelephonyError.PLATFORM_MAINTENANCE: "Service temporarily unavailable for maintenance. Please try again shortly.",
     TelephonyError.GENERAL_AUTH_FAILED: "Authentication failed: Please check your webhook URL configuration and ensure your telephony provider settings match your dashboard configuration.",
 }
 
@@ -38,6 +40,7 @@ TELEPHONY_ERROR_MESSAGES = {
 _QUOTA_ERRORS = {
     TelephonyError.CONCURRENT_CALL_LIMIT,
     TelephonyError.QUOTA_EXCEEDED,
+    TelephonyError.PLATFORM_MAINTENANCE,
 }
 
 

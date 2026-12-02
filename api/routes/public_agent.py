@@ -18,7 +18,7 @@ from api.services.call_concurrency import (
     CallConcurrencyLimitError,
     call_concurrency,
 )
-from api.services.quota_service import authorize_workflow_run_start
+from api.services.quota_service import authorize_workflow_run_start, http_status_for_quota_denial
 from api.services.telephony.factory import (
     get_default_telephony_provider,
     get_telephony_provider_by_id,
@@ -327,7 +327,10 @@ async def _execute_resolved_target(
             workflow_run.id, quota_result.error_message or "Quota exceeded"
         )
         await call_concurrency.release_workflow_run_slot(workflow_run.id)
-        raise HTTPException(status_code=402, detail=quota_result.error_message)
+        raise HTTPException(
+            status_code=http_status_for_quota_denial(getattr(quota_result, "error_code", None)),
+            detail=quota_result.error_message,
+        )
 
     # 9. Construct webhook URL for telephony provider callback
     try:

@@ -145,7 +145,7 @@ export function TalkarCustomerProvider({ children }: { children: ReactNode }) {
     }
   }, [dograhOrgId, email]);
 
-  const checkHealth = useCallback(async (): Promise<boolean> => {
+  const pollHealthSilently = useCallback(async (): Promise<boolean> => {
     try {
       const res = await fetch("/api/talkar/health", { cache: "no-store" });
       if (res.ok) {
@@ -153,7 +153,6 @@ export function TalkarCustomerProvider({ children }: { children: ReactNode }) {
         setIsServiceDown(false);
         setIsMaintenanceMode(Boolean(json?.maintenance_mode));
         setMaintenanceReason(json?.maintenance_reason || null);
-        await fetchCustomerStatus();
         return true;
       }
       setIsServiceDown(true);
@@ -162,7 +161,15 @@ export function TalkarCustomerProvider({ children }: { children: ReactNode }) {
       setIsServiceDown(true);
       return false;
     }
-  }, [fetchCustomerStatus]);
+  }, []);
+
+  const checkHealth = useCallback(async (): Promise<boolean> => {
+    const ok = await pollHealthSilently();
+    if (ok) {
+      await fetchCustomerStatus();
+    }
+    return ok;
+  }, [pollHealthSilently, fetchCustomerStatus]);
 
   const refreshStatus = useCallback(async () => {
     lastCheckedKeyRef.current = null;
@@ -210,24 +217,29 @@ export function TalkarCustomerProvider({ children }: { children: ReactNode }) {
     fetchCustomerStatus();
   }, [user, authLoading, dograhOrgId, orgLoading, email, fetchCustomerStatus]);
 
-  // Event-driven check on tab focus (debounced to avoid heartbeat spam)
+  // Poll /api/talkar/health immediately on mount + every 15s + on tab focus silently (no SpinLoader flash)
   useEffect(() => {
-    let lastChecked = Date.now();
+    pollHealthSilently();
+    const interval = setInterval(() => {
+      pollHealthSilently();
+    }, 15000);
+
     const onFocus = () => {
-      const now = Date.now();
-      if (isServiceDown || now - lastChecked > 60000) {
-        lastChecked = now;
+      if (isServiceDown) {
         checkHealth();
+      } else {
+        pollHealthSilently();
       }
     };
 
     window.addEventListener("focus", onFocus);
     window.addEventListener("online", onFocus);
     return () => {
+      clearInterval(interval);
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("online", onFocus);
     };
-  }, [isServiceDown, checkHealth]);
+  }, [isServiceDown, checkHealth, pollHealthSilently]);
 
   return (
     <TalkarCustomerContext.Provider

@@ -13,6 +13,8 @@ export interface TalkarCustomerContextValue {
   isSubOrg: boolean;
   isLoading: boolean;
   isServiceDown: boolean;
+  isMaintenanceMode: boolean;
+  maintenanceReason: string | null;
   checkHealth: () => Promise<boolean>;
   refreshStatus: () => Promise<void>;
 }
@@ -26,6 +28,8 @@ const TalkarCustomerContext = createContext<TalkarCustomerContextValue>({
   isSubOrg: false,
   isLoading: true,
   isServiceDown: false,
+  isMaintenanceMode: false,
+  maintenanceReason: null,
   checkHealth: async () => true,
   refreshStatus: async () => {},
 });
@@ -47,6 +51,8 @@ export function TalkarCustomerProvider({ children }: { children: ReactNode }) {
   const [hasOnboardingForm, setHasOnboardingForm] = useState<boolean>(false);
   const [isSubOrg, setIsSubOrg] = useState<boolean>(false);
   const [isServiceDown, setIsServiceDown] = useState(false);
+  const [isMaintenanceMode, setIsMaintenanceMode] = useState(false);
+  const [maintenanceReason, setMaintenanceReason] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   const lastCheckedKeyRef = useRef<string | null>(null);
@@ -143,7 +149,10 @@ export function TalkarCustomerProvider({ children }: { children: ReactNode }) {
     try {
       const res = await fetch("/api/talkar/health", { cache: "no-store" });
       if (res.ok) {
+        const json = await res.json().catch(() => ({}));
         setIsServiceDown(false);
+        setIsMaintenanceMode(Boolean(json?.maintenance_mode));
+        setMaintenanceReason(json?.maintenance_reason || null);
         await fetchCustomerStatus();
         return true;
       }
@@ -231,6 +240,8 @@ export function TalkarCustomerProvider({ children }: { children: ReactNode }) {
         isSubOrg,
         isLoading,
         isServiceDown,
+        isMaintenanceMode,
+        maintenanceReason,
         checkHealth,
         refreshStatus,
       }}

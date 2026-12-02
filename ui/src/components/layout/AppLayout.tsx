@@ -281,6 +281,7 @@ function TalkarLayoutGate({ children }: { children: ReactNode }) {
     isLoading,
     isAdminBypass,
     isServiceDown,
+    isMaintenanceMode,
     checkHealth,
     talkarStatus,
     hasOnboardingForm,
@@ -381,9 +382,25 @@ function TalkarLayoutGate({ children }: { children: ReactNode }) {
     return <TalkarMaintenanceBlockage onRetry={checkHealth} />;
   }
 
+  const maintenanceBanner =
+    isMaintenanceMode && !isPublicRoute ? (
+      <div className="w-full bg-amber-500/15 border-b border-amber-500/30 text-amber-950 dark:text-amber-200 px-4 py-2 text-xs font-medium flex items-center justify-center gap-2 text-center z-40">
+        <span className="inline-block h-2 w-2 rounded-full bg-amber-500 animate-pulse flex-shrink-0" />
+        <span>
+          <strong>Platform Maintenance in Progress:</strong> New calls and campaigns are temporarily paused. Active
+          calls will finish normally.
+        </span>
+      </div>
+    ) : null;
+
   // Admin bypass sees everything
   if (isAdminBypass) {
-    return <>{children}</>;
+    return (
+      <>
+        {maintenanceBanner}
+        {children}
+      </>
+    );
   }
 
   // Keep showing the initial Talkar SpinLoader until we know whether the user is an admin or customer
@@ -396,7 +413,12 @@ function TalkarLayoutGate({ children }: { children: ReactNode }) {
     return <SpinLoader label="Redirecting to onboarding..." />;
   }
 
-  return <>{children}</>;
+  return (
+    <>
+      {maintenanceBanner}
+      {children}
+    </>
+  );
 }
 
 interface AppLayoutProps {

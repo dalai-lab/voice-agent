@@ -1781,7 +1781,7 @@ class SarvamSTTConfiguration(BaseSTTConfiguration):
     model_config = SARVAM_PROVIDER_MODEL_CONFIG
     provider: Literal[ServiceProviders.SARVAM] = ServiceProviders.SARVAM
     model: str = Field(
-        default="saaras:v4",
+        default="saaras:v4-legacy",
         description=(
             "Sarvam STT model. saaras:v4 is the latest flagship model with multi-lingual "
             "and mode support; saaras:v3 and saarika:v2.5 are also available."

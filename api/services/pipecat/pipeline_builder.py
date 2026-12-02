@@ -12,7 +12,7 @@ from pipecat.utils.run_context import turn_var
 
 def create_pipeline_components(audio_config: AudioConfig):
     """Create and return the main pipeline components with proper audio configuration"""
-    logger.info(f"Creating pipeline components with audio config: {audio_config}")
+    logger.debug(f"Creating pipeline components with audio config: {audio_config}")
 
     # Use native AudioBufferProcessor for merged audio recording
     audio_buffer = AudioBufferProcessor(

@@ -179,10 +179,10 @@ def register_event_handlers(
                     node_id = name_to_id.get(node_name)
                     if node_id and node_id in engine.workflow.nodes:
                         start_node_id = node_id
-                        logger.info(f"[CALLBACK DEBUG] Resuming from last visited node: '{node_name}' (id={node_id!r})")
+                        logger.debug(f"[CALLBACK DEBUG] Resuming from last visited node: '{node_name}' (id={node_id!r})")
                         break
                 else:
-                    logger.info(f"[CALLBACK DEBUG] No matching node found in nodes_visited={nodes_visited}, starting fresh")
+                    logger.debug(f"[CALLBACK DEBUG] No matching node found in nodes_visited={nodes_visited}, starting fresh")
             else:
                 start_node_id = engine.workflow.start_node_id
 

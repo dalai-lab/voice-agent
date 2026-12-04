@@ -218,17 +218,21 @@ export default function WalletPage() {
   const isLow = balancePaise > 0 && balancePaise < 50000;
 
   const isActivationNeeded = customerStatus === "pending_deposit" || customerStatus === "pending_plan_selection" || isActivation;
-  const minTopup = isActivationNeeded
+  const minNetTopup = isActivationNeeded
     ? (isCustomPlan
         ? (subscription?.custom_activation_deposit_paise ?? 600000) / 100
         : PLAN_MINIMUMS[currentPlan] ?? 6000)
     : 500;
+  const minTopup = isActivationNeeded ? Math.ceil(minNetTopup * 1.18) : 500;
 
   const currentMinuteRate = subscription?.per_minute_rate_paise ? subscription.per_minute_rate_paise / 100 : (currentPlan === "pro" ? 18 : 6);
   const parsedTopupAmount = parseInt(topupAmount) || 0;
-  const parsedTaxAmount = Math.round(parsedTopupAmount * 0.18);
-  const parsedTotalPayableAmount = parsedTopupAmount + parsedTaxAmount;
-  const estimatedMinutes = parsedTopupAmount > 0 && currentMinuteRate > 0 ? Math.floor(parsedTopupAmount / currentMinuteRate) : 0;
+  const parsedGrossPaise = parsedTopupAmount * 100;
+  const parsedNetCreditsPaise = Math.round(parsedGrossPaise / 1.18);
+  const parsedTaxPaise = parsedGrossPaise - parsedNetCreditsPaise;
+  const parsedNetCreditsRupees = parsedNetCreditsPaise / 100;
+  const parsedTaxRupees = parsedTaxPaise / 100;
+  const estimatedMinutes = parsedNetCreditsRupees > 0 && currentMinuteRate > 0 ? Math.floor(parsedNetCreditsRupees / currentMinuteRate) : 0;
 
   const handleTopup = async (isMock = false, isLiveTest = false) => {
     if (!resolvedOrgId) return;
@@ -331,7 +335,7 @@ export default function WalletPage() {
         amount: order.amount_paise,
         currency: order.currency,
         name: "Talkar AI Voice",
-        description: `Wallet top-up (₹${amount.toLocaleString('en-IN')} base + 18% GST)`,
+        description: `Wallet top-up (₹${amount.toLocaleString('en-IN')} incl. 18% GST)`,
         order_id: order.razorpay_order_id,
         handler: async (response: any) => {
           const confirmRes = await fetch(`${TALKAR}/billing/confirm-topup`, {
@@ -979,27 +983,27 @@ export default function WalletPage() {
             )}
           </div>
 
-          {/* Order Summary Breakdown (Option A B2B Tax-Exclusive) */}
+          {/* Order Summary Breakdown (Tax-Inclusive: 18% GST deducted from checkout total) */}
           {parsedTopupAmount > 0 && (
             <div className="rounded-xl border border-border/80 bg-muted/30 p-4 space-y-2.5">
               <div className="flex justify-between items-center text-xs text-muted-foreground">
-                <span>Wallet Credits (Base Amount):</span>
-                <span className="font-semibold text-foreground">₹{parsedTopupAmount.toLocaleString('en-IN')}</span>
+                <span>Amount Payable at Checkout (incl. GST):</span>
+                <span className="font-semibold text-foreground">₹{parsedTopupAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
               <div className="flex justify-between items-center text-xs text-muted-foreground">
                 <span className="flex items-center gap-1.5">
-                  <span>GST (18% - ITC Claimable)</span>
+                  <span>Less 18% GST (ITC Claimable)</span>
                   <span className="text-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-1.5 py-0.5 rounded font-medium">B2B Eligible</span>
                 </span>
-                <span className="font-semibold text-foreground">₹{parsedTaxAmount.toLocaleString('en-IN')}</span>
+                <span className="font-semibold text-foreground">-₹{parsedTaxRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
               <div className="h-px w-full bg-border/60 my-1" />
               <div className="flex justify-between items-center text-sm font-bold">
-                <span>Total Payable (incl. GST):</span>
-                <span className="text-foreground font-black text-base">₹{parsedTotalPayableAmount.toLocaleString('en-IN')}</span>
+                <span>Net Wallet Credits Added:</span>
+                <span className="text-foreground font-black text-base">₹{parsedNetCreditsRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
               <p className="text-[11px] text-muted-foreground/80 pt-1 leading-relaxed">
-                ₹{parsedTopupAmount.toLocaleString('en-IN')} will be credited directly to your workspace wallet. A compliant GST tax invoice will be issued immediately upon payment.
+                ₹{parsedNetCreditsRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} will be credited to your workspace wallet after payment (₹{parsedTaxRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} GST). A compliant GST tax invoice will be issued immediately upon payment.
               </p>
             </div>
           )}
@@ -1029,8 +1033,8 @@ export default function WalletPage() {
               {isProcessing
                 ? "Opening Checkout..."
                 : isActivationNeeded
-                ? `Pay ₹${parsedTotalPayableAmount > 0 ? parsedTotalPayableAmount.toLocaleString('en-IN') : "0"} & Activate Workspace`
-                : `Pay ₹${parsedTotalPayableAmount > 0 ? parsedTotalPayableAmount.toLocaleString('en-IN') : "0"} Securely (Credits ₹${parsedTopupAmount.toLocaleString('en-IN')})`}
+                ? `Pay ₹${parsedTopupAmount > 0 ? parsedTopupAmount.toLocaleString('en-IN') : "0"} & Activate Workspace`
+                : `Pay ₹${parsedTopupAmount > 0 ? parsedTopupAmount.toLocaleString('en-IN') : "0"} Securely (Credits ₹${parsedNetCreditsRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`}
             </Button>
           </div>
         </div>

@@ -398,7 +398,7 @@ export function WorkflowRunsTable({
             )}
 
             {/* Loading / Error States */}
-            {loading ? (
+            {loading && runs.length === 0 ? (
                 <div className="space-y-3">
                     {[1, 2, 3, 4].map((i) => (
                         <div key={i} className="h-12 rounded-lg bg-muted/40 border border-border/50" />

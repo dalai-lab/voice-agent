@@ -154,7 +154,7 @@ export const decodeFiltersFromURL = (
     return filterData.map(item => {
       const attribute = availableAttributes.find(attr => attr.id === item.id);
       if (!attribute) {
-        throw new Error(`Unknown filter attribute: ${item.id}`);
+        return null;
       }
 
       // Convert date strings back to Date objects for dateRange filters
@@ -177,7 +177,7 @@ export const decodeFiltersFromURL = (
       filter.isValid = validateFilter(filter) === null;
 
       return filter;
-    });
+    }).filter((f): f is ActiveFilter => f !== null);
   } catch (error) {
     console.error("Failed to decode filters from URL:", error);
     return [];

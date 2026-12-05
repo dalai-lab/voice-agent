@@ -147,7 +147,7 @@ function RunsView() {
     ) => {
         if (!isAuthenticated) return;
         try {
-            if (!isBackground) {
+            if (!isBackground && !restoredSnapshotRef.current) {
                 setLoading(true);
             }
             const currentTab = tabParam ?? activeTab;
@@ -278,9 +278,15 @@ function RunsView() {
         setIsExecutingFilters(false);
     }, [activeFilters, fetchWorkflowRuns, updatePageInUrl, sortBy, sortOrder]);
 
-    const handleFiltersChange = useCallback((filters: ActiveFilter[]) => {
+    const handleFiltersChange = useCallback(async (filters: ActiveFilter[]) => {
         setActiveFilters(filters);
-    }, []);
+        setIsExecutingFilters(true);
+        setCurrentPage(1);
+        setAppliedFilters(filters);
+        updatePageInUrl(1, filters, sortBy, sortOrder);
+        await fetchWorkflowRuns(1, filters, sortBy, sortOrder);
+        setIsExecutingFilters(false);
+    }, [fetchWorkflowRuns, updatePageInUrl, sortBy, sortOrder]);
 
     const handleClearFilters = useCallback(async () => {
         setIsExecutingFilters(true);

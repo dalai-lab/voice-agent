@@ -827,6 +827,32 @@ async def update_campaign(
         update_kwargs["orchestrator_metadata"] = metadata
 
     if update_kwargs:
+        changes: list[str] = []
+        if request.name is not None and request.name != campaign.name:
+            changes.append(f"name to '{request.name}'")
+        if request.retry_config is not None:
+            rc = request.retry_config
+            changes.append(f"retries ({'enabled' if rc.enabled else 'disabled'}, max {rc.max_retries})")
+        if request.telephony_configuration_id is not None and request.telephony_configuration_id != campaign.telephony_configuration_id:
+            changes.append("outbound phone line")
+        if request.max_concurrency is not None:
+            changes.append(f"max concurrency to {request.max_concurrency}")
+        if request.schedule_config is not None:
+            sc = request.schedule_config
+            changes.append("calling hours schedule" if sc.enabled else "calling hours (24/7)")
+        if request.circuit_breaker is not None:
+            cb = request.circuit_breaker
+            changes.append(f"safety limits ({'enabled' if cb.enabled else 'disabled'})")
+
+        if changes:
+            existing_logs = list(campaign.logs or [])
+            existing_logs.append({
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "level": "info",
+                "message": "Settings updated: " + ", ".join(changes),
+            })
+            update_kwargs["logs"] = existing_logs
+
         await db_client.update_campaign(campaign_id=campaign_id, **update_kwargs)
 
     # Re-fetch to return updated data

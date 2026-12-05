@@ -97,18 +97,7 @@ export default function CampaignsPage() {
         const interval = setInterval(() => {
             fetchCampaigns(true);
         }, 4000);
-        const totalPages = Math.max(1, Math.ceil(filteredCampaigns.length / PAGE_SIZE));
-    const safePage = Math.min(currentPage, totalPages);
-    const paginatedCampaigns = useMemo(() => {
-        const start = (safePage - 1) * PAGE_SIZE;
-        return filteredCampaigns.slice(start, start + PAGE_SIZE);
-    }, [filteredCampaigns, safePage]);
-
-    useEffect(() => {
-        setCurrentPage(1);
-    }, [searchQuery, statusFilter]);
-
-    return () => clearInterval(interval);
+        return () => clearInterval(interval);
     }, [campaignsData, fetchCampaigns]);
 
     const campaigns = campaignsData?.campaigns ?? [];

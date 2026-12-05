@@ -2,6 +2,7 @@
 
 import {
     Check,
+    ChevronDown,
     Clock,
     Copy,
     Download,
@@ -10,16 +11,19 @@ import {
     Loader2,
     Pause,
     Play,
+    RotateCcw,
+    RotateCw,
     Sparkles,
     Volume2,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import posthog from 'posthog-js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import WorkflowLayout from '@/app/workflow/WorkflowLayout';
+import { client } from '@/client/client.gen';
 import {
     getWorkflowApiV1WorkflowFetchWorkflowIdGet,
     getWorkflowRunApiV1WorkflowWorkflowIdRunsRunIdGet,
@@ -31,7 +35,9 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/componen
 import { Skeleton } from '@/components/ui/skeleton';
 import { ConversationRailFrame, RealtimeFeedback, WorkflowRunLogs } from '@/components/workflow/conversation';
 import { CustomerTranscriptPanel } from '@/components/workflow/conversation/CustomerTranscriptPanel';
-import { extractSpeechSegments, type SpeechSegment } from '@/components/workflow/conversation/audioTranscriptSync';
+import { CallFlowSyncCard, type FlowEdge, type FlowNode } from '@/components/workflow/conversation/CallFlowSyncCard';
+import { alignMessagesToAudioSegments, extractSpeechSegments, type SpeechSegment } from '@/components/workflow/conversation/audioTranscriptSync';
+import { conversationItemsFromRealtimeFeedbackEvents } from '@/components/workflow/conversation/adapters/fromRealtimeFeedback';
 import { PostHogEvent } from '@/constants/posthog-events';
 import { WORKFLOW_RUN_MODES } from '@/constants/workflowRunModes';
 import { useOrganizationTimezone } from '@/hooks/useOrganizationTimezone';
@@ -200,36 +206,54 @@ function syncAudioCurrentTime(audio: HTMLAudioElement, startTime: number) {
     audio.currentTime = Math.min(startTime, duration || startTime);
 }
 
+function formatPlayerTime(seconds: number) {
+    if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
 function WaveformLane({
     peaks,
     track,
     position,
     isActive,
+    progress,
 }: {
     peaks: number[] | null;
     track: 'user' | 'bot';
     position: 'top' | 'bottom';
     isActive: boolean;
+    progress: number;
 }) {
     return (
         <div
             className={cn(
-                'absolute left-3 right-3 flex gap-0.5',
-                isActive ? 'opacity-85' : 'opacity-25',
+                'absolute left-3 right-3 flex gap-0.5 transition-opacity duration-200',
+                isActive ? 'opacity-100' : 'opacity-25',
                 position === 'top' ? 'top-5 h-12 items-end' : 'bottom-5 h-12 items-start'
             )}
         >
             {peaks ? (
-                peaks.map((peak, index) => (
-                    <span
-                        key={`${track}-${index}`}
-                        className={cn(
-                            'min-h-1 flex-1 rounded-full',
-                            track === 'user' ? 'bg-blue-500' : 'bg-orange-500'
-                        )}
-                        style={{ height: `${Math.round(peak * 100)}%` }}
-                    />
-                ))
+                peaks.map((peak, index) => {
+                    const barPos = peaks.length > 1 ? index / (peaks.length - 1) : 0;
+                    const isPlayed = barPos <= progress;
+                    const colorClass =
+                        track === 'user'
+                            ? isPlayed
+                                ? 'bg-blue-500'
+                                : 'bg-blue-500/30'
+                            : isPlayed
+                                ? 'bg-orange-500'
+                                : 'bg-orange-500/30';
+                    return (
+                        <span
+                            key={`${track}-${index}`}
+                            className={cn('min-h-1 flex-1 rounded-full transition-colors duration-100', colorClass)}
+                            style={{ height: `${Math.round(peak * 100)}%` }}
+                        />
+                    );
+                })
             ) : (
                 <div className="my-auto h-px w-full bg-border" />
             )}
@@ -240,6 +264,7 @@ function WaveformLane({
 function SplitTracksSection({
     userRecordingUrl,
     botRecordingUrl,
+    fullRecordingUrl,
     onTimeUpdate,
     seekRequest,
     onLoadingChange,
@@ -247,6 +272,7 @@ function SplitTracksSection({
 }: {
     userRecordingUrl: string;
     botRecordingUrl: string;
+    fullRecordingUrl?: string | null;
     onTimeUpdate?: (time: number) => void;
     seekRequest?: { time: number; seq: number } | null;
     onLoadingChange?: (loading: boolean) => void;
@@ -264,11 +290,17 @@ function SplitTracksSection({
         bot: null,
     });
     const [isLoading, setIsLoading] = useState(true);
+    const [tracksMetaReady, setTracksMetaReady] = useState({ user: false, bot: false });
     useEffect(() => {
-        onLoadingChange?.(isLoading);
-    }, [isLoading, onLoadingChange]);
+        onLoadingChange?.(isLoading || !tracksMetaReady.user || !tracksMetaReady.bot);
+    }, [isLoading, tracksMetaReady, onLoadingChange]);
     const [isPlaying, setIsPlaying] = useState(false);
     const [progress, setProgress] = useState(0);
+    const [currentTimeSec, setCurrentTimeSec] = useState(0);
+    const [totalDurationSec, setTotalDurationSec] = useState(0);
+    const [playbackRate, setPlaybackRate] = useState(1);
+    const [hoverState, setHoverState] = useState<{ pct: number; time: number } | null>(null);
+    const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
     const [playbackMode, setPlaybackMode] = useState<SplitTrackPlaybackMode>('both');
     const [isDragging, setIsDragging] = useState(false);
 
@@ -302,6 +334,7 @@ function SplitTracksSection({
         botAudio?.pause();
         setSignedUrls({ user: null, bot: null });
         setPeaks({ user: null, bot: null });
+        setTracksMetaReady({ user: false, bot: false });
         setIsPlaying(false);
         setProgress(0);
         setPlaybackMode('both');
@@ -374,6 +407,8 @@ function SplitTracksSection({
             const { duration, currentTime } = getAudioTimelineState(activeAudios);
 
             setProgress(duration > 0 ? Math.min(1, currentTime / duration) : 0);
+            setCurrentTimeSec(currentTime);
+            if (duration > 0) setTotalDurationSec(duration);
             onTimeUpdate?.(currentTime);
             frameId = window.requestAnimationFrame(updateProgress);
         };
@@ -383,24 +418,74 @@ function SplitTracksSection({
     }, [isPlaying, playbackMode, onTimeUpdate]);
 
     useEffect(() => {
-        if (!seekRequest || !canPlay) return;
+        if (!seekRequest || !canPlay || !tracksMetaReady.user || !tracksMetaReady.bot) return;
         const activeAudios = getPlaybackAudios(playbackMode);
         if (activeAudios.length === 0) return;
+
+        let cancelled = false;
         const { duration } = getAudioTimelineState(activeAudios);
         const targetTime = Math.max(0, duration > 0 ? Math.min(duration, seekRequest.time) : seekRequest.time);
-        [userAudioRef.current, botAudioRef.current].forEach((audio) => {
-            if (!audio) return;
-            const maxTime = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : targetTime;
-            audio.currentTime = Math.min(targetTime, maxTime);
-        });
-        setProgress(duration > 0 ? Math.min(1, targetTime / duration) : 0);
-        onTimeUpdate?.(targetTime);
-        if (!isPlaying) {
-            Promise.all(activeAudios.map((audio) => audio.play()))
-                .then(() => setIsPlaying(true))
-                .catch(() => setIsPlaying(false));
-        }
-    }, [seekRequest]);
+
+        const waitForSeekAndBuffer = (audio: HTMLAudioElement) =>
+            new Promise<void>((resolve) => {
+                const maxTime = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : targetTime;
+                const clamped = Math.min(targetTime, maxTime);
+
+                const onReady = () => {
+                    audio.removeEventListener('seeked', onReady);
+                    audio.removeEventListener('canplay', onReady);
+                    resolve();
+                };
+
+                if (Math.abs(audio.currentTime - clamped) < 0.05 && audio.readyState >= 3) {
+                    resolve();
+                    return;
+                }
+
+                audio.addEventListener('seeked', onReady, { once: true });
+                audio.addEventListener('canplay', onReady, { once: true });
+                audio.currentTime = clamped;
+                window.setTimeout(onReady, 800);
+            });
+
+        const runSeek = async () => {
+            if (!isPlaying) {
+                userAudioRef.current?.pause();
+                botAudioRef.current?.pause();
+            }
+            await Promise.all(
+                [userAudioRef.current, botAudioRef.current]
+                    .filter((a): a is HTMLAudioElement => Boolean(a))
+                    .map(waitForSeekAndBuffer)
+            );
+            if (cancelled) return;
+            [userAudioRef.current, botAudioRef.current].forEach((audio) => {
+                if (!audio) return;
+                const maxTime = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : targetTime;
+                const clamped = Math.min(targetTime, maxTime);
+                if (Math.abs(audio.currentTime - clamped) > 0.1) {
+                    audio.currentTime = clamped;
+                }
+            });
+            setProgress(duration > 0 ? Math.min(1, targetTime / duration) : 0);
+            setCurrentTimeSec(targetTime);
+            if (duration > 0) setTotalDurationSec(duration);
+            onTimeUpdate?.(targetTime);
+            if (!isPlaying) {
+                try {
+                    await Promise.all(activeAudios.map((audio) => audio.play()));
+                    if (!cancelled) setIsPlaying(true);
+                } catch {
+                    if (!cancelled) setIsPlaying(false);
+                }
+            }
+        };
+
+        void runSeek();
+        return () => {
+            cancelled = true;
+        };
+    }, [seekRequest, tracksMetaReady]);
 
     const pauseTracks = () => {
         userAudioRef.current?.pause();
@@ -467,7 +552,11 @@ function SplitTracksSection({
 
         userAudioRef.current?.pause();
         botAudioRef.current?.pause();
-        playbackAudios.forEach((audio) => syncAudioCurrentTime(audio, startTime));
+        playbackAudios.forEach((audio) => {
+            syncAudioCurrentTime(audio, startTime);
+            audio.defaultPlaybackRate = playbackRate;
+            audio.playbackRate = playbackRate;
+        });
 
         try {
             await Promise.all(playbackAudios.map((audio) => audio.play()));
@@ -478,11 +567,42 @@ function SplitTracksSection({
         }
     };
 
+    useEffect(() => {
+        [userAudioRef.current, botAudioRef.current].forEach((audio) => {
+            if (!audio) return;
+            audio.defaultPlaybackRate = playbackRate;
+            audio.playbackRate = playbackRate;
+        });
+    }, [playbackRate, signedUrls, isPlaying]);
+
+    const handleCycleSpeed = () => {
+        const speeds = [1, 1.25, 1.5, 2, 0.75];
+        const next = speeds[(speeds.indexOf(playbackRate) + 1) % speeds.length];
+        setPlaybackRate(next);
+        [userAudioRef.current, botAudioRef.current].forEach((audio) => {
+            if (!audio) return;
+            audio.defaultPlaybackRate = next;
+            audio.playbackRate = next;
+        });
+    };
+
+    const handleSkipBy = (deltaSec: number) => {
+        if (!canPlay) return;
+        const playbackAudios = getPlaybackAudios(playbackMode);
+        const { duration, currentTime } = getAudioTimelineState(playbackAudios);
+        if (duration <= 0) return;
+        const nextTime = Math.max(0, Math.min(duration, currentTime + deltaSec));
+        if (userAudioRef.current) userAudioRef.current.currentTime = nextTime;
+        if (botAudioRef.current) botAudioRef.current.currentTime = nextTime;
+        setProgress(nextTime / duration);
+        setCurrentTimeSec(nextTime);
+        onTimeUpdate?.(nextTime);
+    };
+
     const handleSeek = (clientX: number) => {
         if (!timelineRef.current || !canPlay) return;
 
         const rect = timelineRef.current.getBoundingClientRect();
-        // Clamp the clientX to the bounds of the container
         const x = Math.max(0, Math.min(clientX - rect.left, rect.width));
         const percentage = x / rect.width;
 
@@ -494,6 +614,8 @@ function SplitTracksSection({
             if (userAudioRef.current) userAudioRef.current.currentTime = newTime;
             if (botAudioRef.current) botAudioRef.current.currentTime = newTime;
             setProgress(percentage);
+            setCurrentTimeSec(newTime);
+            setTotalDurationSec(duration);
             onTimeUpdate?.(newTime);
         }
     };
@@ -532,15 +654,29 @@ function SplitTracksSection({
             <audio
                 ref={userAudioRef}
                 src={signedUrls.user ?? undefined}
-                preload="metadata"
+                preload="auto"
                 className="hidden"
+                onLoadedMetadata={(e) => {
+                    setTracksMetaReady((prev) => ({ ...prev, user: true }));
+                    const d = e.currentTarget.duration;
+                    if (Number.isFinite(d) && d > 0) {
+                        setTotalDurationSec((prev) => Math.max(prev, d));
+                    }
+                }}
                 onEnded={handleTrackEnded}
             />
             <audio
                 ref={botAudioRef}
                 src={signedUrls.bot ?? undefined}
-                preload="metadata"
+                preload="auto"
                 className="hidden"
+                onLoadedMetadata={(e) => {
+                    setTracksMetaReady((prev) => ({ ...prev, bot: true }));
+                    const d = e.currentTarget.duration;
+                    if (Number.isFinite(d) && d > 0) {
+                        setTotalDurationSec((prev) => Math.max(prev, d));
+                    }
+                }}
                 onEnded={handleTrackEnded}
             />
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
@@ -561,7 +697,7 @@ function SplitTracksSection({
                             )}
                         >
                             <span className={cn('h-1.5 w-1.5 rounded-full', userTrackActive ? 'bg-blue-500' : 'bg-muted-foreground/40')} />
-                            User
+                            Caller
                         </button>
                         <button
                             type="button"
@@ -572,68 +708,176 @@ function SplitTracksSection({
                             )}
                         >
                             <span className={cn('h-1.5 w-1.5 rounded-full', botTrackActive ? 'bg-orange-500' : 'bg-muted-foreground/40')} />
-                            Bot
+                            Agent
                         </button>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="relative">
                         <button
                             type="button"
-                            onClick={() => downloadFile(userRecordingUrl)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 border border-border bg-background hover:bg-muted text-xs font-medium text-foreground rounded-lg transition-colors cursor-pointer"
+                            onClick={() => setDownloadMenuOpen((prev) => !prev)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 border border-border bg-background hover:bg-muted text-xs font-medium text-foreground rounded-lg transition-colors cursor-pointer"
                         >
-                            <Download className="w-3 h-3 text-muted-foreground" /> User
+                            <Download className="w-3.5 h-3.5 text-muted-foreground" />
+                            <span>Download</span>
+                            <ChevronDown className={cn("w-3 h-3 text-muted-foreground transition-transform", downloadMenuOpen && "rotate-180")} />
                         </button>
-                        <button
-                            type="button"
-                            onClick={() => downloadFile(botRecordingUrl)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 border border-border bg-background hover:bg-muted text-xs font-medium text-foreground rounded-lg transition-colors cursor-pointer"
-                        >
-                            <Download className="w-3 h-3 text-muted-foreground" /> Bot
-                        </button>
+                        {downloadMenuOpen && (
+                            <>
+                                <div
+                                    className="fixed inset-0 z-20"
+                                    onClick={() => setDownloadMenuOpen(false)}
+                                />
+                                <div className="absolute right-0 mt-1.5 w-48 rounded-lg border border-border bg-popover p-1 shadow-lg z-30">
+                                    {fullRecordingUrl && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setDownloadMenuOpen(false);
+                                                downloadFile(fullRecordingUrl);
+                                            }}
+                                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs text-foreground hover:bg-muted transition-colors cursor-pointer text-left"
+                                        >
+                                            <Download className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                                            <span>Full Recording</span>
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setDownloadMenuOpen(false);
+                                            downloadFile(userRecordingUrl);
+                                        }}
+                                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs text-foreground hover:bg-muted transition-colors cursor-pointer text-left"
+                                    >
+                                        <span className="h-2 w-2 rounded-full bg-blue-500 shrink-0" />
+                                        <span>Caller Track</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setDownloadMenuOpen(false);
+                                            downloadFile(botRecordingUrl);
+                                        }}
+                                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs text-foreground hover:bg-muted transition-colors cursor-pointer text-left"
+                                    >
+                                        <span className="h-2 w-2 rounded-full bg-orange-500 shrink-0" />
+                                        <span>Agent Track</span>
+                                    </button>
+                                </div>
+                            </>
+                        )}
                     </div>
                 </div>
             </div>
 
-            <div className="flex items-center gap-4">
-                <button
-                    type="button"
-                    onClick={togglePlayback}
-                    disabled={!canPlay}
-                    className={cn(
-                        'h-10 w-10 flex items-center justify-center rounded-full transition-colors cursor-pointer shrink-0',
-                        canPlay
-                            ? 'bg-orange-500 text-white hover:bg-orange-600 shadow-xs'
-                            : 'bg-muted text-muted-foreground cursor-not-allowed'
-                    )}
-                >
-                    {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
-                </button>
-                <div
-                    ref={timelineRef}
-                    className={cn(
-                        "relative h-24 min-w-0 flex-1 overflow-hidden rounded-lg border border-border bg-muted/20 transition-colors",
-                        canPlay ? "cursor-pointer hover:border-foreground/20" : "opacity-50 cursor-not-allowed"
-                    )}
-                    onMouseDown={canPlay ? handleMouseDown : undefined}
-                >
-                    <div className="absolute left-3 right-3 top-1/2 h-px bg-border/60" />
-                    <WaveformLane peaks={peaks.user} track="user" position="top" isActive={userTrackActive} />
-                    <WaveformLane peaks={peaks.bot} track="bot" position="bottom" isActive={botTrackActive} />
-                    {canPlay && (
-                        <div className="pointer-events-none absolute inset-x-3 inset-y-2">
-                            <div
-                                className="absolute top-0 bottom-0 w-0.5 bg-orange-500"
-                                style={{ left: `${progressPercent}%` }}
-                            >
-                                <span className="absolute -top-1 -left-[3px] h-2 w-2 rounded-full bg-orange-500" />
-                            </div>
+            {/* Dual-Track Interactive Waveform */}
+            <div
+                ref={timelineRef}
+                className={cn(
+                    "group relative h-28 w-full overflow-hidden rounded-xl border border-border/80 bg-muted/25 transition-colors select-none",
+                    canPlay ? "cursor-pointer hover:border-orange-500/40" : "opacity-60 cursor-not-allowed"
+                )}
+                onMouseDown={canPlay ? handleMouseDown : undefined}
+                onMouseMove={(e) => {
+                    if (!timelineRef.current || !canPlay || totalDurationSec <= 0) return;
+                    const rect = timelineRef.current.getBoundingClientRect();
+                    const x = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
+                    const pct = x / rect.width;
+                    setHoverState({ pct: pct * 100, time: pct * totalDurationSec });
+                }}
+                onMouseLeave={() => setHoverState(null)}
+            >
+                <div className="pointer-events-none absolute left-3 top-2 z-10 text-[9px] font-semibold uppercase tracking-wider text-blue-500/80">
+                    Caller
+                </div>
+                <div className="pointer-events-none absolute left-3 bottom-1.5 z-10 text-[9px] font-semibold uppercase tracking-wider text-orange-500/80">
+                    Agent
+                </div>
+                <div className="absolute left-3 right-3 top-1/2 h-px bg-border/60" />
+                <WaveformLane peaks={peaks.user} track="user" position="top" isActive={userTrackActive} progress={progress} />
+                <WaveformLane peaks={peaks.bot} track="bot" position="bottom" isActive={botTrackActive} progress={progress} />
+
+                {hoverState && canPlay && (
+                    <div
+                        className="pointer-events-none absolute inset-y-2 z-10 w-px bg-foreground/30"
+                        style={{ left: `calc(12px + (100% - 24px) * ${hoverState.pct / 100})` }}
+                    >
+                        <span className="absolute -top-1 -translate-x-1/2 rounded bg-popover border border-border px-1.5 py-0.5 text-[10px] font-mono tabular-nums text-foreground shadow-xs">
+                            {formatPlayerTime(hoverState.time)}
+                        </span>
+                    </div>
+                )}
+
+                {canPlay && (
+                    <div className="pointer-events-none absolute inset-x-3 inset-y-2 z-10">
+                        <div
+                            className="absolute top-0 bottom-0 w-0.5 bg-orange-500 shadow-[0_0_8px_rgba(249,115,22,0.5)]"
+                            style={{ left: `${progressPercent}%` }}
+                        >
+                            <span className="absolute -top-1 -left-[3.5px] h-2.5 w-2.5 rounded-full bg-orange-500 ring-2 ring-background" />
                         </div>
-                    )}
-                    {isLoading && (
-                        <div className="absolute inset-0 flex items-center justify-center bg-background/80 text-xs text-muted-foreground font-medium gap-1.5">
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-orange-500" /> Loading waveforms
-                        </div>
-                    )}
+                    </div>
+                )}
+
+                {isLoading && (
+                    <div className="absolute inset-0 z-20 flex items-center justify-center bg-background/80 backdrop-blur-[2px] text-xs text-muted-foreground font-medium gap-1.5">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-orange-500" /> Loading waveforms
+                    </div>
+                )}
+            </div>
+
+            {/* Bottom Transport Controls */}
+            <div className="flex items-center justify-between gap-3 pt-0.5">
+                <div className="min-w-[92px] text-xs font-mono tabular-nums text-muted-foreground">
+                    <span className="text-foreground font-medium">{formatPlayerTime(currentTimeSec)}</span>
+                    <span className="mx-1 text-border">/</span>
+                    <span>{formatPlayerTime(totalDurationSec)}</span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={() => handleSkipBy(-10)}
+                        disabled={!canPlay}
+                        title="Back 10s"
+                        className="h-8 w-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-40 transition-colors cursor-pointer"
+                    >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                        type="button"
+                        onClick={togglePlayback}
+                        disabled={!canPlay}
+                        className={cn(
+                            'h-10 w-10 flex items-center justify-center rounded-full transition-all cursor-pointer shrink-0',
+                            canPlay
+                                ? 'bg-orange-500 text-white hover:bg-orange-600 shadow-sm hover:scale-[1.03]'
+                                : 'bg-muted text-muted-foreground cursor-not-allowed'
+                        )}
+                    >
+                        {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => handleSkipBy(10)}
+                        disabled={!canPlay}
+                        title="Forward 10s"
+                        className="h-8 w-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-40 transition-colors cursor-pointer"
+                    >
+                        <RotateCw className="h-3.5 w-3.5" />
+                    </button>
+                </div>
+
+                <div className="min-w-[92px] flex justify-end">
+                    <button
+                        type="button"
+                        onClick={handleCycleSpeed}
+                        disabled={!canPlay}
+                        title="Playback speed"
+                        className="h-7 px-2.5 rounded-md border border-border bg-background hover:bg-muted text-[11px] font-mono font-medium text-foreground disabled:opacity-40 transition-colors cursor-pointer tabular-nums"
+                    >
+                        {playbackRate}x
+                    </button>
                 </div>
             </div>
         </div>
@@ -942,6 +1186,74 @@ export default function WorkflowRunPage() {
     const [isAudioLoading, setIsAudioLoading] = useState(false);
     const [audioSegments, setAudioSegments] = useState<SpeechSegment[]>([]);
     const [audioDuration, setAudioDuration] = useState(0);
+    const [flowNodes, setFlowNodes] = useState<FlowNode[]>([]);
+    const [flowEdges, setFlowEdges] = useState<FlowEdge[]>([]);
+    const [activeFlowNode, setActiveFlowNode] = useState<{ id?: string; name?: string } | null>(null);
+    const [adminTranscriptView, setAdminTranscriptView] = useState<'customer' | 'default'>('customer');
+
+    useEffect(() => {
+        if (!auth.isAuthenticated || !params.workflowId) return;
+        let cancelled = false;
+        client
+            .get<{ nodes?: FlowNode[]; edges?: FlowEdge[] }>({
+                url: `/api/v1/workflow/${params.workflowId}/customer-overview`,
+            })
+            .then((res) => {
+                if (!cancelled && res.data) {
+                    const payload = res.data as { nodes?: FlowNode[]; edges?: FlowEdge[] };
+                    setFlowNodes(payload.nodes ?? []);
+                    setFlowEdges(payload.edges ?? []);
+                }
+            })
+            .catch(() => { });
+        return () => {
+            cancelled = true;
+        };
+    }, [auth.isAuthenticated, params.workflowId]);
+
+    const { visitedNodeIds, visitedNodeNames, nodeStartTimes } = useMemo(() => {
+        const ids = new Set<string>();
+        const names = new Set<string>();
+        const startTimes = new Map<string, number>();
+        const events = workflowRun?.logs?.realtime_feedback_events ?? [];
+        const items = conversationItemsFromRealtimeFeedbackEvents(events);
+        const msgList: Array<Extract<(typeof items)[number], { kind: "message" }>> = [];
+        const msgNodeMap = new Map<string, { id?: string; name?: string }>();
+        let currentNode: { id?: string; name?: string } | null = null;
+
+        for (const item of items) {
+            if (item.kind === "node-transition") {
+                currentNode = { id: item.nodeId, name: item.nodeName };
+                if (item.nodeId) ids.add(item.nodeId);
+                if (item.nodeName) names.add(item.nodeName.toLowerCase());
+                continue;
+            }
+            if (
+                item.kind === "message" &&
+                Boolean(item.text?.trim()) &&
+                (item.role !== "user" || item.final !== false)
+            ) {
+                msgList.push(item);
+                if (currentNode) msgNodeMap.set(item.id, currentNode);
+            }
+        }
+
+        if (audioSegments.length > 0 && msgList.length > 0) {
+            const ranges = alignMessagesToAudioSegments(msgList, audioSegments, audioDuration);
+            for (const m of msgList) {
+                const node = msgNodeMap.get(m.id);
+                const range = ranges.get(m.id);
+                if (!node || !range) continue;
+                if (node.id && !startTimes.has(node.id)) {
+                    startTimes.set(node.id, range.start);
+                }
+                if (node.name && !startTimes.has(node.name.toLowerCase())) {
+                    startTimes.set(node.name.toLowerCase(), range.start);
+                }
+            }
+        }
+        return { visitedNodeIds: ids, visitedNodeNames: names, nodeStartTimes: startTimes };
+    }, [workflowRun?.logs, audioSegments, audioDuration]);
     const workflowId = String(params.workflowId);
     const runId = String(params.runId);
 
@@ -1147,38 +1459,6 @@ export default function WorkflowRunPage() {
                             </div>
 
                             <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
-                                {!isTextChatRun && (
-                                    <>
-                                        <MediaPreviewButton
-                                            recordingUrl={workflowRun?.recording_url}
-                                            transcriptUrl={workflowRun?.transcript_url}
-                                            runId={Number(params.runId)}
-                                            onOpenPreview={openPreview}
-                                        />
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={() => downloadFile(workflowRun?.transcript_url ?? null)}
-                                            disabled={!workflowRun?.transcript_url || !auth.isAuthenticated}
-                                            className="h-8 text-xs font-medium gap-1.5"
-                                        >
-                                            <FileText className="w-3.5 h-3.5 text-muted-foreground" />
-                                            Transcript
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={() => downloadFile(workflowRun?.recording_url ?? null)}
-                                            disabled={!workflowRun?.recording_url || !auth.isAuthenticated}
-                                            className="h-8 text-xs font-medium gap-1.5"
-                                        >
-                                            <Volume2 className="w-3.5 h-3.5 text-muted-foreground" />
-                                            Audio
-                                        </Button>
-                                    </>
-                                )}
                                 {isAdmin && workflowRun?.gathered_context?.trace_url && (
                                     <Button asChild variant="outline" size="sm" className="h-8 text-xs font-medium gap-1.5">
                                         <a href={String(workflowRun.gathered_context.trace_url)} target="_blank" rel="noopener noreferrer">
@@ -1276,6 +1556,7 @@ export default function WorkflowRunPage() {
                                 <SplitTracksSection
                                     userRecordingUrl={userSplitRecordingUrl as string}
                                     botRecordingUrl={botSplitRecordingUrl as string}
+                                    fullRecordingUrl={workflowRun?.recording_url}
                                     onTimeUpdate={setAudioCurrentTime}
                                     seekRequest={seekRequest}
                                     onLoadingChange={setIsAudioLoading}
@@ -1283,6 +1564,22 @@ export default function WorkflowRunPage() {
                                         setAudioSegments(segments);
                                         setAudioDuration(duration);
                                     }}
+                                />
+                            )}
+
+                            {/* Live-Synced Conversation Flow Nodes */}
+                            {flowNodes.length > 0 && (
+                                <CallFlowSyncCard
+                                    nodes={flowNodes}
+                                    edges={flowEdges}
+                                    activeNodeId={activeFlowNode?.id}
+                                    activeNodeName={activeFlowNode?.name}
+                                    visitedNodeIds={visitedNodeIds}
+                                    visitedNodeNames={visitedNodeNames}
+                                    nodeStartTimes={nodeStartTimes}
+                                    onSeekToNode={(time) =>
+                                        setSeekRequest((prev) => ({ time, seq: (prev?.seq ?? 0) + 1 }))
+                                    }
                                 />
                             )}
 
@@ -1385,24 +1682,56 @@ export default function WorkflowRunPage() {
                     </div>
                 </div>
 
-                <div className="h-full min-h-0 w-[300px] lg:w-[340px] xl:w-[400px] shrink-0 border-l border-border bg-background p-4 xl:p-5">
-                    {isAdmin ? (
-                        <ConversationRailFrame className="h-full">
-                            <RealtimeFeedback mode="historical" logs={workflowRun?.logs ?? null} />
-                        </ConversationRailFrame>
-                    ) : (
-                        <CustomerTranscriptPanel
-                            logs={workflowRun?.logs ?? null}
-                            agentName={workflowName ?? undefined}
-                            currentTime={audioCurrentTime}
-                            isAudioLoading={hasSplitTracks && isAudioLoading}
-                            audioSegments={audioSegments}
-                            audioDuration={audioDuration}
-                            onSeekToTime={(time) =>
-                                setSeekRequest((prev) => ({ time, seq: (prev?.seq ?? 0) + 1 }))
-                            }
-                        />
+                <div className="h-full min-h-0 w-[300px] lg:w-[340px] xl:w-[400px] shrink-0 border-l border-border bg-background p-4 xl:p-5 flex flex-col gap-2.5">
+                    {isAdmin && (
+                        <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 self-start shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setAdminTranscriptView('customer')}
+                                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${adminTranscriptView === 'customer'
+                                        ? 'bg-background text-foreground shadow-2xs'
+                                        : 'text-muted-foreground hover:text-foreground'
+                                    }`}
+                            >
+                                Customer
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setAdminTranscriptView('default')}
+                                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${adminTranscriptView === 'default'
+                                        ? 'bg-background text-foreground shadow-2xs'
+                                        : 'text-muted-foreground hover:text-foreground'
+                                    }`}
+                            >
+                                Default
+                            </button>
+                        </div>
                     )}
+                    <div className="flex-1 min-h-0">
+                        {isAdmin && adminTranscriptView === 'default' ? (
+                            <ConversationRailFrame className="h-full">
+                                <RealtimeFeedback mode="historical" logs={workflowRun?.logs ?? null} />
+                            </ConversationRailFrame>
+                        ) : (
+                            <CustomerTranscriptPanel
+                                logs={workflowRun?.logs ?? null}
+                                agentName={workflowName ?? undefined}
+                                currentTime={audioCurrentTime}
+                                isAudioLoading={hasSplitTracks && isAudioLoading}
+                                audioSegments={audioSegments}
+                                audioDuration={audioDuration}
+                                onActiveNodeChange={setActiveFlowNode}
+                                onDownloadTranscript={
+                                    workflowRun?.transcript_url
+                                        ? () => downloadFile(workflowRun.transcript_url)
+                                        : undefined
+                                }
+                                onSeekToTime={(time) =>
+                                    setSeekRequest((prev) => ({ time, seq: (prev?.seq ?? 0) + 1 }))
+                                }
+                            />
+                        )}
+                    </div>
                 </div>
             </div>
         );

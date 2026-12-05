@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, Check, Copy, Loader2, MessageSquare, Search, X } from "lucide-react";
+import { ArrowDown, Check, Copy, Download, GitBranch, Loader2, MessageSquare, Search, X } from "lucide-react";
 import { conversationItemsFromRealtimeFeedbackEvents } from "@/components/workflow/conversation/adapters/fromRealtimeFeedback";
 import { alignMessagesToAudioSegments, type SpeechSegment } from "@/components/workflow/conversation/audioTranscriptSync";
 import { copyTextToClipboard } from "@/lib/clipboard";
@@ -15,6 +15,8 @@ interface CustomerTranscriptPanelProps {
     isAudioLoading?: boolean;
     audioSegments?: SpeechSegment[];
     audioDuration?: number;
+    onActiveNodeChange?: (node: { id?: string; name?: string } | null) => void;
+    onDownloadTranscript?: () => void;
 }
 
 function formatMessageTime(ts?: string) {
@@ -36,23 +38,41 @@ export function CustomerTranscriptPanel({
     isAudioLoading,
     audioSegments,
     audioDuration,
+    onActiveNodeChange,
+    onDownloadTranscript,
 }: CustomerTranscriptPanelProps) {
     const [searchQuery, setSearchQuery] = useState("");
     const [copied, setCopied] = useState(false);
     const [autoScrollPaused, setAutoScrollPaused] = useState(false);
-    const [pendingSeek, setPendingSeek] = useState<{ id: string; seconds: number } | null>(null);
+    const [scrolledNodeSection, setScrolledNodeSection] = useState<string | null>(null);
+    const [pendingSeekMessageId, setPendingSeekMessageId] = useState<string | null>(null);
     const scrollContainerRef = useRef<HTMLDivElement | null>(null);
     const messageRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
-    const messages = useMemo(() => {
+    const { messages, messageNodeMap } = useMemo(() => {
         const events = logs?.realtime_feedback_events ?? [];
         const items = conversationItemsFromRealtimeFeedbackEvents(events);
-        return items.filter(
-            (item): item is Extract<typeof item, { kind: "message" }> =>
+        const msgList: Array<Extract<(typeof items)[number], { kind: "message" }>> = [];
+        const nodeMap = new Map<string, { id?: string; name?: string }>();
+        let currentNode: { id?: string; name?: string } | null = null;
+
+        for (const item of items) {
+            if (item.kind === "node-transition") {
+                currentNode = { id: item.nodeId, name: item.nodeName };
+                continue;
+            }
+            if (
                 item.kind === "message" &&
                 Boolean(item.text?.trim()) &&
                 (item.role !== "user" || item.final !== false)
-        );
+            ) {
+                msgList.push(item);
+                if (currentNode) {
+                    nodeMap.set(item.id, currentNode);
+                }
+            }
+        }
+        return { messages: msgList, messageNodeMap: nodeMap };
     }, [logs]);
 
     const messageRanges = useMemo(() => {
@@ -96,12 +116,21 @@ export function CustomerTranscriptPanel({
         return activeId;
     }, [currentTime, messages, messageRanges]);
 
+    const activeNode = activeMessageId ? (messageNodeMap.get(activeMessageId) ?? null) : null;
+
     useEffect(() => {
-        if (!isAudioLoading && pendingSeek) {
-            onSeekToTime?.(pendingSeek.seconds);
-            setPendingSeek(null);
+        onActiveNodeChange?.(activeNode);
+    }, [activeNode?.id, activeNode?.name, onActiveNodeChange]);
+
+    useEffect(() => {
+        if (!isAudioLoading && pendingSeekMessageId) {
+            const range = messageRanges.get(pendingSeekMessageId);
+            if (range) {
+                onSeekToTime?.(range.start);
+            }
+            setPendingSeekMessageId(null);
         }
-    }, [isAudioLoading, pendingSeek, onSeekToTime]);
+    }, [isAudioLoading, pendingSeekMessageId, messageRanges, onSeekToTime]);
 
     const scrollMessageIntoCenter = (el: HTMLDivElement) => {
         const container = scrollContainerRef.current;
@@ -174,36 +203,54 @@ export function CustomerTranscriptPanel({
             {/* Header */}
             <div className="border-b border-border px-4 py-3 space-y-2.5 shrink-0 bg-card">
                 <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                        <h2 className="text-xs font-semibold text-foreground">Call Transcript</h2>
-                        <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <h2 className="text-xs font-semibold text-foreground shrink-0">Call Transcript</h2>
+                        <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums shrink-0">
                             {messages.length}
                         </span>
+                        {activeNode?.name && (
+                            <span
+                                className="inline-flex items-center gap-1 rounded-full bg-orange-500/10 border border-orange-500/25 px-2 py-0.5 text-[10px] font-medium text-orange-500 truncate"
+                                title={`Current stage: ${activeNode.name}`}
+                            >
+                                <GitBranch className="h-2.5 w-2.5 shrink-0" />
+                                <span className="truncate">{activeNode.name}</span>
+                            </span>
+                        )}
                         {isAudioLoading && (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-500">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-500 shrink-0">
                                 <Loader2 className="h-2.5 w-2.5 animate-spin" />
                                 Loading audio...
                             </span>
                         )}
                     </div>
                     {messages.length > 0 && (
-                        <button
-                            type="button"
-                            onClick={handleCopy}
-                            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-                        >
-                            {copied ? (
-                                <>
-                                    <Check className="h-3 w-3 text-emerald-500" />
-                                    <span>Copied</span>
-                                </>
-                            ) : (
-                                <>
-                                    <Copy className="h-3 w-3" />
-                                    <span>Copy</span>
-                                </>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                            {onDownloadTranscript && (
+                                <button
+                                    type="button"
+                                    onClick={onDownloadTranscript}
+                                    title="Download transcript"
+                                    aria-label="Download transcript"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                                >
+                                    <Download className="h-3.5 w-3.5" />
+                                </button>
                             )}
-                        </button>
+                            <button
+                                type="button"
+                                onClick={handleCopy}
+                                title={copied ? "Copied" : "Copy transcript"}
+                                aria-label="Copy transcript"
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                            >
+                                {copied ? (
+                                    <Check className="h-3.5 w-3.5 text-emerald-500" />
+                                ) : (
+                                    <Copy className="h-3.5 w-3.5" />
+                                )}
+                            </button>
+                        </div>
                     )}
                 </div>
 
@@ -231,9 +278,48 @@ export function CustomerTranscriptPanel({
                 )}
             </div>
 
+            {scrolledNodeSection && (
+                <div className="shrink-0 bg-card border-b border-orange-500/30 border-l-4 border-l-orange-500 px-4 py-2 flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <GitBranch className="h-3.5 w-3.5 text-orange-500 shrink-0" />
+                        <span className="font-semibold text-orange-600 dark:text-orange-400 truncate">
+                            {scrolledNodeSection}
+                        </span>
+                    </div>
+                    {autoScrollPaused && activeMessageId && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setAutoScrollPaused(false);
+                                const el = messageRefs.current.get(activeMessageId);
+                                if (el) scrollMessageIntoCenter(el);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-full bg-orange-500 px-2.5 py-0.5 text-[10px] font-medium text-white shadow-sm hover:bg-orange-600 transition-colors cursor-pointer shrink-0"
+                        >
+                            <ArrowDown className="h-2.5 w-2.5" />
+                            Resume sync
+                        </button>
+                    )}
+                </div>
+            )}
+
             {/* Minimal SaaS Chat Canvas */}
             <div
                 ref={scrollContainerRef}
+                onScroll={(e) => {
+                    const container = e.currentTarget;
+                    const top = container.getBoundingClientRect().top;
+                    const headers = container.querySelectorAll('[data-node-section]');
+                    let current: string | null = null;
+                    headers.forEach((el) => {
+                        if (el.getBoundingClientRect().top < top) {
+                            current = el.getAttribute('data-node-section');
+                        }
+                    });
+                    if (current !== scrolledNodeSection) {
+                        setScrolledNodeSection(current);
+                    }
+                }}
                 onWheel={() => {
                     if (activeMessageId) setAutoScrollPaused(true);
                 }}
@@ -242,7 +328,7 @@ export function CustomerTranscriptPanel({
                 }}
                 className="relative flex-1 overflow-y-auto bg-background px-4 py-4 space-y-3"
             >
-                {autoScrollPaused && activeMessageId && (
+                {!scrolledNodeSection && autoScrollPaused && activeMessageId && (
                     <div className="sticky top-0 z-10 flex justify-center pb-1">
                         <button
                             type="button"
@@ -279,21 +365,45 @@ export function CustomerTranscriptPanel({
                         const offsetSeconds = messageRanges.get(msg.id)?.start ?? null;
                         const isActive = activeMessageId === msg.id;
                         const isClickable = Boolean(onSeekToTime && offsetSeconds !== null);
+                        const msgNode = messageNodeMap.get(msg.id);
+                        const prevNode = idx > 0 ? messageNodeMap.get(filteredMessages[idx - 1].id) : undefined;
+                        const showNodeBadge =
+                            msgNode?.name &&
+                            (idx === 0 || prevNode?.id !== msgNode.id || prevNode?.name !== msgNode.name);
 
                         return (
-                            <div
-                                key={msg.id}
-                                ref={(el) => {
-                                    if (el) {
-                                        messageRefs.current.set(msg.id, el);
-                                    } else {
-                                        messageRefs.current.delete(msg.id);
-                                    }
-                                }}
-                                className={`flex flex-col ${isAgent ? "items-start" : "items-end"} ${
-                                    showSpeaker && idx > 0 ? "pt-1.5" : ""
-                                }`}
-                            >
+                            <React.Fragment key={msg.id}>
+                                {showNodeBadge && (
+                                    <div
+                                        data-node-section={msgNode.name}
+                                        className="flex items-center gap-2 py-1.5"
+                                    >
+                                        <div className="h-px flex-1 bg-border/60" />
+                                        <span
+                                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-medium transition-colors ${
+                                                activeNode?.name && activeNode.name === msgNode.name
+                                                    ? "border-orange-500/40 bg-orange-500/10 text-orange-500"
+                                                    : "border-border/70 bg-muted/40 text-muted-foreground"
+                                            }`}
+                                        >
+                                            <GitBranch className="h-2.5 w-2.5" />
+                                            {msgNode.name}
+                                        </span>
+                                        <div className="h-px flex-1 bg-border/60" />
+                                    </div>
+                                )}
+                                <div
+                                    ref={(el) => {
+                                        if (el) {
+                                            messageRefs.current.set(msg.id, el);
+                                        } else {
+                                            messageRefs.current.delete(msg.id);
+                                        }
+                                    }}
+                                    className={`flex flex-col ${isAgent ? "items-start" : "items-end"} ${
+                                        showSpeaker && idx > 0 ? "pt-1.5" : ""
+                                    }`}
+                                >
                                 {showSpeaker && (
                                     <span className="mb-1 px-1 text-[11px] font-medium text-muted-foreground">
                                         {isAgent ? "Agent" : "Caller"}
@@ -304,7 +414,7 @@ export function CustomerTranscriptPanel({
                                         if (isClickable && offsetSeconds !== null) {
                                             setAutoScrollPaused(false);
                                             if (isAudioLoading) {
-                                                setPendingSeek({ id: msg.id, seconds: offsetSeconds });
+                                                setPendingSeekMessageId(msg.id);
                                             } else {
                                                 onSeekToTime?.(offsetSeconds);
                                             }
@@ -322,9 +432,9 @@ export function CustomerTranscriptPanel({
                                     }`}
                                 >
                                     <p className="break-words">{renderHighlightedText(msg.text, isAgent)}</p>
-                                    {(timeLabel || (pendingSeek?.id === msg.id && isAudioLoading)) && (
+                                    {(timeLabel || (pendingSeekMessageId === msg.id && isAudioLoading)) && (
                                         <div className="mt-1 flex items-center justify-end gap-2 text-[10px] tabular-nums text-muted-foreground">
-                                            {pendingSeek?.id === msg.id && isAudioLoading && (
+                                            {pendingSeekMessageId === msg.id && isAudioLoading && (
                                                 <span className="inline-flex items-center gap-1 text-orange-500 font-medium">
                                                     <Loader2 className="h-2.5 w-2.5 animate-spin" />
                                                     Loading audio...
@@ -335,6 +445,7 @@ export function CustomerTranscriptPanel({
                                     )}
                                 </div>
                             </div>
+                            </React.Fragment>
                         );
                     })
                 )}

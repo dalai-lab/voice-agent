@@ -423,27 +423,27 @@ export function WorkflowRunsTable({
                                 {
                                     id: 'all' as const,
                                     label: 'All Calls',
-                                    count: activeTab === 'all' && totalCount !== undefined ? totalCount : visibleRuns.length,
+                                    count: activeTab === 'all' ? (totalCount ?? visibleRuns.length) : undefined,
                                 },
                                 {
                                     id: 'completed' as const,
                                     label: 'Completed',
-                                    count: activeTab === 'completed' && totalCount !== undefined ? totalCount : visibleRuns.filter(r => r.is_completed).length,
+                                    count: activeTab === 'completed' ? (totalCount ?? visibleRuns.filter(r => r.is_completed).length) : undefined,
                                 },
                                 {
                                     id: 'in_progress' as const,
                                     label: 'In Progress',
-                                    count: activeTab === 'in_progress' && totalCount !== undefined ? totalCount : visibleRuns.filter(r => !r.is_completed).length,
+                                    count: activeTab === 'in_progress' ? (totalCount ?? visibleRuns.filter(r => !r.is_completed).length) : undefined,
                                 },
                                 {
                                     id: 'telephony' as const,
                                     label: 'Telephony',
-                                    count: activeTab === 'telephony' && totalCount !== undefined ? totalCount : visibleRuns.filter(r => !isWebCall(r)).length,
+                                    count: activeTab === 'telephony' ? (totalCount ?? visibleRuns.filter(r => !isWebCall(r)).length) : undefined,
                                 },
                                 {
                                     id: 'web' as const,
                                     label: 'Web Calls',
-                                    count: activeTab === 'web' && totalCount !== undefined ? totalCount : visibleRuns.filter(r => isWebCall(r)).length,
+                                    count: activeTab === 'web' ? (totalCount ?? visibleRuns.filter(r => isWebCall(r)).length) : undefined,
                                 },
                             ]
                         ).map((tab) => {
@@ -454,14 +454,14 @@ export function WorkflowRunsTable({
                                     type="button"
                                     onClick={() => handleTabClick(tab.id)}
                                     className={`inline-flex items-center gap-2 pb-2.5 -mb-px text-xs transition-colors cursor-pointer whitespace-nowrap border-b-2 ${isActive
-                                            ? "border-foreground text-foreground font-semibold"
-                                            : "border-transparent text-muted-foreground hover:text-foreground font-medium"
+                                        ? "border-foreground text-foreground font-semibold"
+                                        : "border-transparent text-muted-foreground hover:text-foreground font-medium"
                                         }`}
                                 >
                                     <span>{tab.label}</span>
                                     <span className={`text-[11px] px-1.5 py-0.5 rounded-md tabular-nums ${isActive
-                                            ? "bg-muted text-foreground font-medium"
-                                            : "text-muted-foreground/80"
+                                        ? "bg-muted text-foreground font-medium"
+                                        : "text-muted-foreground/80"
                                         }`}>
                                         {tab.count}
                                     </span>
@@ -581,7 +581,7 @@ export function WorkflowRunsTable({
                                                                         }
                                                                     }}
                                                                 >
-                                                                    {hasRunPci ? (
+                                                                    {run.is_completed && hasRunPci ? (
                                                                         <button
                                                                             type="button"
                                                                             className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"

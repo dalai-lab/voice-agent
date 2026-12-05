@@ -29,6 +29,8 @@ async def list_tools(status: str | None = "active") -> list[dict]:
             "name": t.name,
             "description": t.description or "",
             "category": t.category,
+            "icon": t.icon,
+            "icon_color": t.icon_color,
             "status": t.status,
             "folder": (t.definition or {}).get("folder"),
             **(

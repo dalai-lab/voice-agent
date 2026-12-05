@@ -1765,17 +1765,28 @@ export default function WorkflowRunPage() {
 
         returnValue = (
             <div className="flex h-full items-center justify-center p-6">
-                <Card className="w-full max-w-xl border-border">
+                <Card className="w-full max-w-md border-border">
                     <CardHeader className="space-y-2">
-                        <CardTitle className="text-2xl">Run Details Unavailable</CardTitle>
-                        <p className="text-sm text-muted-foreground">
-                            This run does not have a details view yet. Go back to the workflow to continue testing or make changes.
+                        <div className="flex items-center gap-2">
+                            <span className="h-2 w-2 rounded-full bg-orange-500 animate-pulse" />
+                            <CardTitle className="text-base font-semibold">Call in Progress</CardTitle>
+                        </div>
+                        <p className="text-xs text-muted-foreground leading-relaxed">
+                            This call is currently live or still wrapping up. The transcript, recording, and call summary will appear here once the call completes.
                         </p>
                     </CardHeader>
-                    <CardFooter>
-                        <Button asChild className="gap-2">
-                            <Link href={`/workflow/${params.workflowId}`}>
-                                Customize Agent
+                    <CardFooter className="flex items-center gap-2">
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => window.location.reload()}
+                            className="h-8 text-xs cursor-pointer"
+                        >
+                            Refresh
+                        </Button>
+                        <Button asChild size="sm" className="h-8 text-xs bg-orange-500 hover:bg-orange-600 text-white">
+                            <Link href="/runs">
+                                Back to Call History
                             </Link>
                         </Button>
                     </CardFooter>

@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { Wrench } from "lucide-react";
 import { renderToolIcon } from "@/app/tools/config";
 
 export function formatToolDisplayName(rawName?: string | null): string {
@@ -30,7 +31,7 @@ export function ToolLogoBadge({
             title={formatToolDisplayName(name)}
             className={`inline-flex shrink-0 items-center justify-center border border-border bg-background text-foreground shadow-2xs ${dim}`}
         >
-            {renderToolIcon(icon || category || "globe", iconDim)}
+            {icon || category ? renderToolIcon(icon || category || "", iconDim) : <Wrench className={iconDim} />}
         </span>
     );
 }

@@ -969,6 +969,95 @@ async def get_workflows_summary(
     ]
 
 
+@router.get("/{workflow_id}/customer-overview")
+async def get_customer_workflow_overview(
+    workflow_id: int,
+    user: UserModel = Depends(get_user),
+) -> dict:
+    """Return a sanitized, read-only overview of an agent for customer-facing views.
+
+    Never exposes system prompts, model overrides, API keys, or webhook URLs.
+    """
+    workflow = await db_client.get_workflow(
+        workflow_id, organization_id=user.selected_organization_id
+    )
+    if not workflow:
+        raise HTTPException(status_code=404, detail="Agent not found")
+
+    definition = (
+        getattr(getattr(workflow, "released_definition", None), "workflow_json", None)
+        or getattr(workflow, "workflow_definition_with_fallback", None)
+        or {}
+    )
+    raw_nodes = definition.get("nodes") or []
+    raw_edges = definition.get("edges") or []
+
+    safe_nodes = []
+    has_kb = False
+    has_tools = False
+    for n in raw_nodes:
+        data = n.get("data") or {}
+        if data.get("document_uuids"):
+            has_kb = True
+        if data.get("tool_uuids"):
+            has_tools = True
+        node_type = n.get("type") or "agentNode"
+        if node_type == "globalNode":
+            continue
+        safe_nodes.append({
+            "id": str(n.get("id", "")),
+            "type": node_type,
+            "label": data.get("name") or "Stage",
+        })
+
+    safe_edges = [
+        {
+            "id": str(e.get("id", "")),
+            "source": str(e.get("source", "")),
+            "target": str(e.get("target", "")),
+            "label": (e.get("data") or {}).get("label") or e.get("label") or "",
+        }
+        for e in raw_edges
+    ]
+
+    capabilities: list[str] = []
+    if has_kb:
+        capabilities.append("Knowledge Base")
+    if has_tools:
+        capabilities.append("Automated Actions & Integrations")
+    if any(n["type"] == "startCall" for n in safe_nodes):
+        capabilities.append("Conversational Routing")
+
+    runs, total_runs = await db_client.get_workflow_runs_by_workflow_id(
+        workflow_id,
+        organization_id=user.selected_organization_id,
+        limit=50,
+        offset=0,
+    )
+    completed_runs = sum(1 for r in runs if getattr(r, "is_completed", False))
+    total_secs = sum(
+        int((getattr(r, "cost_info", None) or {}).get("call_duration_seconds") or 0)
+        for r in runs
+    )
+    last_call_at = runs[0].created_at.isoformat() if runs and getattr(runs[0], "created_at", None) else None
+
+    return {
+        "id": workflow.id,
+        "name": workflow.name,
+        "status": workflow.status,
+        "created_at": workflow.created_at.isoformat() if getattr(workflow, "created_at", None) else None,
+        "metrics": {
+            "total_calls": total_runs,
+            "completed_calls": completed_runs,
+            "total_minutes": round(total_secs / 60, 1),
+            "last_call_at": last_call_at,
+        },
+        "capabilities": capabilities,
+        "nodes": safe_nodes,
+        "edges": safe_edges,
+    }
+
+
 @router.put("/{workflow_id}/status")
 async def update_workflow_status(
     workflow_id: int,

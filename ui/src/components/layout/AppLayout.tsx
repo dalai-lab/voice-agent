@@ -205,24 +205,26 @@ function TalkarRouteGuard({ children }: { children: ReactNode }) {
   const { isTalkarCustomer, isAdminBypass, isLoading } = useTalkarCustomer();
   const isForbidden = isTalkarForbiddenPath(pathname);
 
+  const isRunDetailsPath = /^\/workflow\/\d+\/runs?(\/|$)/.test(pathname);
+  const isDirectBlocked = !isRunDetailsPath && TALKAR_BLOCKED_DIRECT_PATHS.some(p => pathname.startsWith(p));
+
   useEffect(() => {
     if (isAdminBypass) return;
-    if (isTalkarCustomer && TALKAR_BLOCKED_DIRECT_PATHS.some(p => pathname.startsWith(p))) {
+    if (isTalkarCustomer && isDirectBlocked) {
       router.replace("/overview");
       return;
     }
     if (isTalkarCustomer && isForbidden) {
       router.replace("/overview");
     }
-  }, [isTalkarCustomer, isAdminBypass, isForbidden, pathname, router]);
+  }, [isTalkarCustomer, isAdminBypass, isDirectBlocked, isForbidden, router]);
 
   // Admin bypass sees everything
   if (isAdminBypass) {
     return <>{children}</>;
   }
 
-  if (isTalkarCustomer && !isAdminBypass && TALKAR_BLOCKED_DIRECT_PATHS.some(p => pathname.startsWith(p))) {
-    router.replace("/overview");
+  if (isTalkarCustomer && !isAdminBypass && isDirectBlocked) {
     return null;
   }
 

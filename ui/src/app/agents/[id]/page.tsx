@@ -1,0 +1,363 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { client } from "@/client/client.gen";
+import { WorkflowRunResponseSchema } from "@/client/types.gen";
+import { WorkflowRunsTable } from "@/components/workflow-runs";
+import { useAuth } from "@/lib/auth";
+import { useOrganizationTimezone } from "@/hooks/useOrganizationTimezone";
+
+interface SafeNode {
+    id: string;
+    type: string;
+    label: string;
+}
+
+interface SafeEdge {
+    id: string;
+    source: string;
+    target: string;
+    label: string;
+}
+
+interface CustomerAgentOverview {
+    id: number;
+    name: string;
+    status: string;
+    created_at: string | null;
+    metrics: {
+        total_calls: number;
+        completed_calls: number;
+        total_minutes: number;
+        last_call_at: string | null;
+    };
+    capabilities: string[];
+    nodes: SafeNode[];
+    edges: SafeEdge[];
+}
+
+export default function CustomerAgentDetailPage() {
+    const params = useParams();
+    const router = useRouter();
+    const { isAuthenticated } = useAuth();
+    const organizationTimezone = useOrganizationTimezone();
+    const agentId = Number(params.id);
+
+    const [agent, setAgent] = useState<CustomerAgentOverview | null>(null);
+    const [overviewLoading, setOverviewLoading] = useState(true);
+    const [overviewError, setOverviewError] = useState<string | null>(null);
+
+    const [runs, setRuns] = useState<WorkflowRunResponseSchema[]>([]);
+    const [runsLoading, setRunsLoading] = useState(true);
+    const [runsError, setRunsError] = useState<string | null>(null);
+    const [currentPage, setCurrentPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
+    const [totalCount, setTotalCount] = useState(0);
+    const [activeTab, setActiveTab] = useState<"all" | "completed" | "in_progress" | "telephony" | "web">("all");
+
+    useEffect(() => {
+        if (!isAuthenticated || !agentId) return;
+        let cancelled = false;
+
+        async function loadOverview() {
+            try {
+                setOverviewLoading(true);
+                const res = await client.get<CustomerAgentOverview>({
+                    url: `/api/v1/workflow/${agentId}/customer-overview`,
+                });
+                if (!cancelled && res.data) {
+                    setAgent(res.data);
+                }
+            } catch (err: any) {
+                if (!cancelled) {
+                    setOverviewError(err?.message || "Failed to load agent overview");
+                }
+            } finally {
+                if (!cancelled) setOverviewLoading(false);
+            }
+        }
+
+        loadOverview();
+        return () => {
+            cancelled = true;
+        };
+    }, [isAuthenticated, agentId]);
+
+    const fetchAgentRuns = useCallback(
+        async (page: number, isBackground = false) => {
+            if (!isAuthenticated || !agentId) return;
+            try {
+                if (!isBackground) setRunsLoading(true);
+                const res = await client.get<{
+                    runs: WorkflowRunResponseSchema[];
+                    total_pages: number;
+                    total_count: number;
+                    page: number;
+                }>({
+                    url: `/api/v1/workflow/${agentId}/runs`,
+                    query: { page, limit: 25 },
+                });
+                if (res.data) {
+                    const payload = res.data as {
+                        runs?: WorkflowRunResponseSchema[];
+                        total_pages?: number;
+                        total_count?: number;
+                    };
+                    setRuns(payload.runs || []);
+                    setTotalPages(payload.total_pages || 1);
+                    setTotalCount(payload.total_count || 0);
+                }
+            } catch (err: any) {
+                setRunsError(err?.message || "Failed to load call history");
+            } finally {
+                if (!isBackground) setRunsLoading(false);
+            }
+        },
+        [isAuthenticated, agentId]
+    );
+
+    useEffect(() => {
+        fetchAgentRuns(currentPage);
+    }, [fetchAgentRuns, currentPage]);
+
+    // Order nodes cleanly in BFS order starting from startCall
+    const orderedNodes = useMemo(() => {
+        if (!agent?.nodes?.length) return [];
+        const byId = new Map(agent.nodes.map((n) => [n.id, n]));
+        const adj = new Map<string, SafeEdge[]>();
+        for (const e of agent.edges || []) {
+            if (!adj.has(e.source)) adj.set(e.source, []);
+            adj.get(e.source)!.push(e);
+        }
+        const start = agent.nodes.find((n) => n.type === "startCall") || agent.nodes[0];
+        const visited = new Set<string>();
+        const queue: string[] = start ? [start.id] : [];
+        const result: SafeNode[] = [];
+
+        while (queue.length > 0) {
+            const id = queue.shift()!;
+            if (visited.has(id)) continue;
+            visited.add(id);
+            const node = byId.get(id);
+            if (node) result.push(node);
+            for (const edge of adj.get(id) || []) {
+                if (!visited.has(edge.target)) queue.push(edge.target);
+            }
+        }
+        for (const n of agent.nodes) {
+            if (!visited.has(n.id)) result.push(n);
+        }
+        return result;
+    }, [agent]);
+
+    const edgesBySource = useMemo(() => {
+        const map = new Map<string, Array<{ targetLabel: string; edgeLabel: string }>>();
+        if (!agent) return map;
+        const nodeMap = new Map(agent.nodes.map((n) => [n.id, n.label]));
+        for (const e of agent.edges || []) {
+            const targetLabel = nodeMap.get(e.target);
+            if (!targetLabel) continue;
+            if (!map.has(e.source)) map.set(e.source, []);
+            map.get(e.source)!.push({
+                targetLabel,
+                edgeLabel: e.label || targetLabel,
+            });
+        }
+        return map;
+    }, [agent]);
+
+    if (overviewLoading) {
+        return (
+            <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+                <div className="h-12 w-64 rounded-lg bg-muted/30" />
+                <div className="h-24 rounded-lg border border-border bg-muted/20" />
+                <div className="h-56 rounded-lg border border-border bg-muted/20" />
+            </div>
+        );
+    }
+
+    if (overviewError || !agent) {
+        return (
+            <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+                <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-xs font-medium text-destructive">
+                    {overviewError || "Agent not found"}
+                </div>
+            </div>
+        );
+    }
+
+    const isActive = agent.status === "active";
+
+    return (
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 bg-background text-foreground">
+            {/* Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
+                <div className="space-y-1.5 min-w-0">
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <button
+                            type="button"
+                            onClick={() => (typeof window !== "undefined" && window.history.length > 1 ? router.back() : router.push("/agents"))}
+                            className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                        >
+                            ← Back
+                        </button>
+                        <Link href="/agents" className="hover:text-foreground transition-colors">
+                            Voice Agents
+                        </Link>
+                        <span>/</span>
+                        <span className="truncate text-foreground font-medium">{agent.name}</span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                        <h1 className="text-xl font-semibold tracking-tight text-foreground truncate">
+                            {agent.name}
+                        </h1>
+                        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground shrink-0">
+                            <span className={`h-1.5 w-1.5 rounded-full ${isActive ? "bg-emerald-500" : "bg-zinc-400"}`} />
+                            {isActive ? "Active" : "Setup in progress"}
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            {/* Unified Metrics Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border rounded-lg border border-border bg-card">
+                <div className="p-4 space-y-1">
+                    <span className="text-xs text-muted-foreground">Total calls</span>
+                    <p className="text-xl font-semibold tabular-nums text-foreground">
+                        {agent.metrics.total_calls.toLocaleString()}
+                    </p>
+                </div>
+                <div className="p-4 space-y-1">
+                    <span className="text-xs text-muted-foreground">Completed (recent)</span>
+                    <p className="text-xl font-semibold tabular-nums text-foreground">
+                        {agent.metrics.completed_calls.toLocaleString()}
+                    </p>
+                </div>
+                <div className="p-4 space-y-1">
+                    <span className="text-xs text-muted-foreground">Talk minutes</span>
+                    <p className="text-xl font-semibold tabular-nums text-foreground">
+                        {agent.metrics.total_minutes}m
+                    </p>
+                </div>
+                <div className="p-4 space-y-1">
+                    <span className="text-xs text-muted-foreground">Last call</span>
+                    <p className="text-sm font-medium tabular-nums text-foreground truncate pt-1">
+                        {agent.metrics.last_call_at
+                            ? new Date(agent.metrics.last_call_at).toLocaleString(undefined, {
+                                  timeZone: organizationTimezone || undefined,
+                                  month: "short",
+                                  day: "numeric",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                              })
+                            : "—"}
+                    </p>
+                </div>
+            </div>
+
+            {/* Capabilities */}
+            {agent.capabilities.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                    {agent.capabilities.map((cap) => (
+                        <span
+                            key={cap}
+                            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground/90"
+                        >
+                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+                            {cap}
+                        </span>
+                    ))}
+                </div>
+            )}
+
+            {/* Read-Only Conversation Architecture (Nodes Only) */}
+            <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                    <h2 className="text-xs font-semibold text-muted-foreground">
+                        Conversation Flow ({orderedNodes.length} {orderedNodes.length === 1 ? "stage" : "stages"})
+                    </h2>
+                </div>
+
+                {orderedNodes.length === 0 ? (
+                    <div className="rounded-lg border border-border bg-card p-6 text-xs text-muted-foreground">
+                        Conversation stages will appear here once published.
+                    </div>
+                ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {orderedNodes.map((node, idx) => {
+                            const outgoing = edgesBySource.get(node.id) || [];
+                            const isStart = node.type === "startCall";
+                            const isEnd = node.type === "endCall";
+                            return (
+                                <div
+                                    key={node.id}
+                                    className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between gap-3"
+                                >
+                                    <div className="space-y-1.5">
+                                        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                                            <span className="inline-flex items-center gap-1.5">
+                                                <span
+                                                    className={`h-1.5 w-1.5 rounded-full ${
+                                                        isStart
+                                                            ? "bg-emerald-500"
+                                                            : isEnd
+                                                            ? "bg-zinc-400"
+                                                            : "bg-blue-500"
+                                                    }`}
+                                                />
+                                                {isStart ? "Start" : isEnd ? "End" : `Stage ${idx + 1}`}
+                                            </span>
+                                        </div>
+                                        <p className="text-sm font-medium text-foreground">{node.label}</p>
+                                    </div>
+
+                                    {outgoing.length > 0 && (
+                                        <div className="border-t border-border/60 pt-2.5 flex flex-wrap gap-1.5">
+                                            {outgoing.map((edge, eIdx) => (
+                                                <span
+                                                    key={eIdx}
+                                                    className="inline-flex items-center gap-1 rounded-md bg-muted/60 px-2 py-0.5 text-[11px] text-muted-foreground"
+                                                    title={`Leads to ${edge.targetLabel}`}
+                                                >
+                                                    <ArrowRight className="h-2.5 w-2.5" />
+                                                    {edge.targetLabel}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
+            </div>
+
+            {/* Call History for This Agent */}
+            <WorkflowRunsTable
+                workflowId={agentId}
+                runs={runs}
+                loading={runsLoading}
+                error={runsError}
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalCount={totalCount}
+                onPageChange={setCurrentPage}
+                onReload={() => fetchAgentRuns(currentPage)}
+                availableAttributes={[]}
+                activeFilters={[]}
+                onFiltersChange={() => {}}
+                onApplyFilters={() => {}}
+                onClearFilters={() => {}}
+                isExecutingFilters={false}
+                hasAppliedFilters={false}
+                showFilters={false}
+                isAdmin={false}
+                title="Agent Call History"
+                subtitle={`Calls handled by ${agent.name}`}
+            />
+        </div>
+    );
+}

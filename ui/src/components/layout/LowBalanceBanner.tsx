@@ -35,8 +35,8 @@ export function LowBalanceBanner() {
     return null;
   }
 
-  // If another lifecycle gate banner is active (e.g. pending deposit or suspended), don't double banner
-  if (talkarStatus === "suspended" || talkarStatus === "pending_deposit") {
+  // Only show low/empty balance warnings once the workspace is active
+  if (talkarStatus !== "active") {
     return null;
   }
 

@@ -384,7 +384,13 @@ def _build_public_document_url(file_key: str) -> str:
         return f"https://{storage_fs.bucket_name}.s3.{storage_fs.region_name}.amazonaws.com/{file_key}"
     elif hasattr(storage_fs, "public_endpoint") and hasattr(storage_fs, "bucket_name"):
         return f"{str(storage_fs.public_endpoint).rstrip('/')}/{storage_fs.bucket_name}/{file_key}"
-    return f"https://storage.talkar.ai/{file_key}"
+    import os
+    minio_public = os.getenv("MINIO_PUBLIC_ENDPOINT")
+    minio_bucket = os.getenv("MINIO_BUCKET", "voice-audio")
+    if minio_public:
+        return f"{minio_public.rstrip('/')}/{minio_bucket}/{file_key}"
+    api_base = os.getenv("API_PUBLIC_URL", "http://localhost:8000").rstrip("/")
+    return f"{api_base}/api/v1/s3/signed-url/{file_key}"
 
 
 @router.post(

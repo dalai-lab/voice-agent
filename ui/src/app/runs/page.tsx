@@ -27,6 +27,34 @@ function RunsView() {
     const [configuredAttributes] = useState<FilterAttribute[]>(availableAttributes);
     const [autoRefresh, setAutoRefresh] = useState(true);
     const [activeTab, setActiveTab] = useState<'all' | 'completed' | 'in_progress' | 'telephony' | 'web'>('all');
+    const restoredSnapshotRef = useRef(false);
+
+    useEffect(() => {
+        if (typeof window === 'undefined' || restoredSnapshotRef.current) return;
+        try {
+            const raw = sessionStorage.getItem('talkar_runs_snapshot');
+            if (!raw) return;
+            const saved = JSON.parse(raw);
+            const currentUrl = window.location.pathname + window.location.search;
+            if (saved && saved.url === currentUrl && Array.isArray(saved.runs) && Date.now() - (saved.savedAt || 0) < 10 * 60 * 1000) {
+                restoredSnapshotRef.current = true;
+                setWorkflowRuns(saved.runs);
+                setTotalPages(saved.totalPages || 1);
+                setTotalCount(saved.totalCount || saved.runs.length);
+                if (saved.activeTab) setActiveTab(saved.activeTab);
+                setLoading(false);
+                if (typeof saved.scrollY === 'number') {
+                    requestAnimationFrame(() => {
+                        requestAnimationFrame(() => {
+                            window.scrollTo({ top: saved.scrollY, behavior: 'instant' as ScrollBehavior });
+                        });
+                    });
+                }
+            }
+        } catch {
+            // ignore corrupted snapshot
+        }
+    }, []);
 
     const loadingRef = useRef(loading);
     loadingRef.current = loading;
@@ -172,7 +200,11 @@ function RunsView() {
     }, [router]);
 
     useEffect(() => {
-        fetchWorkflowRuns(currentPage, appliedFilters, sortBy, sortOrder);
+        const isBackgroundRestore = restoredSnapshotRef.current;
+        if (isBackgroundRestore) {
+            restoredSnapshotRef.current = false;
+        }
+        fetchWorkflowRuns(currentPage, appliedFilters, sortBy, sortOrder, isBackgroundRestore);
     }, [currentPage, appliedFilters, fetchWorkflowRuns, sortBy, sortOrder]);
 
     const handleTabChange = useCallback((newTab: 'all' | 'completed' | 'in_progress' | 'telephony' | 'web') => {
@@ -272,7 +304,7 @@ function RunsView() {
                 activeTab={activeTab}
                 onTabChange={handleTabChange}
                 title="Call History"
-                subtitle="Real-time communication logs, caller telemetry, and audio recordings across all voice agents"
+                subtitle="Call logs, transcripts, and audio recordings across your voice agents"
             />
         </div>
     );

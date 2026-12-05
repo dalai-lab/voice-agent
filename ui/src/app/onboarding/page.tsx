@@ -20,6 +20,7 @@ import { useAuth } from "@/lib/auth";
 import { useOrgConfig } from "@/context/OrgConfigContext";
 import { SidebarTeamSwitcher } from "@/components/layout/SidebarTeamSwitcher";
 import { BrandLogo } from "@/components/BrandLogo";
+import ThemeToggle from "@/components/ThemeSwitcher";
 
 const TALKAR_API = "/api/talkar";
 
@@ -523,10 +524,9 @@ export default function OnboardingPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-white text-zinc-900 flex flex-col items-center justify-center space-y-6 relative overflow-hidden">
-        <div className="absolute inset-0 bg-zinc-50 pointer-events-none -z-10" />
-        <div className="h-10 w-10 animate-spin rounded-full border-4 border-zinc-200 border-t-orange-500" />
-        <p className="text-sm font-medium text-zinc-500">Loading your Talkar workspace...</p>
+      <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center space-y-6 relative overflow-hidden">
+        <div className="h-10 w-10 animate-spin rounded-full border-4 border-border border-t-orange-500" />
+        <p className="text-sm font-medium text-muted-foreground">Loading your Talkar workspace...</p>
       </div>
     );
   }
@@ -539,33 +539,33 @@ export default function OnboardingPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-white text-zinc-900 flex flex-col relative overflow-x-hidden font-sans">
+    <div className="min-h-screen bg-background text-foreground flex flex-col relative overflow-x-hidden font-sans">
       <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="lazyOnload" />
-      <div className="absolute inset-0 bg-zinc-50 pointer-events-none -z-10" />
       
-      {/* Background ambient glows - Light Mode adjusted */}
-      <div className="absolute top-1/4 left-1/4 w-[600px] h-[600px] bg-orange-50 rounded-full blur-3xl pointer-events-none -z-10" />
-      <div className="absolute bottom-1/4 right-1/4 w-[600px] h-[600px] bg-rose-50 rounded-full blur-3xl pointer-events-none -z-10" />
+      {/* Background ambient glows */}
+      <div className="absolute top-1/4 left-1/4 w-[600px] h-[600px] bg-orange-500/5 rounded-full blur-3xl pointer-events-none -z-10" />
+      <div className="absolute bottom-1/4 right-1/4 w-[600px] h-[600px] bg-rose-500/5 rounded-full blur-3xl pointer-events-none -z-10" />
 
       {/* Corporate Header */}
-      <header className="w-full border-b border-zinc-200 bg-white/80 backdrop-blur-md sticky top-0 z-30">
+      <header className="w-full border-b border-border bg-background/80 backdrop-blur-md sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-6 py-5 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <BrandLogo size="md" className="h-7" />
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
             <div className="w-48">
               <SidebarTeamSwitcher />
             </div>
+            <ThemeToggle />
             <Button 
               variant="ghost" 
               onClick={() => void logout()} 
-              className="text-xs font-semibold text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 rounded-lg h-9 px-3 border border-zinc-200 cursor-pointer"
+              className="text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg h-9 px-3 border border-border cursor-pointer"
             >
               Sign Out
             </Button>
-            <div className="flex items-center gap-2 px-3 py-1 rounded-full border border-orange-200 bg-orange-50 text-orange-600 text-[10px] font-semibold uppercase tracking-wider">
+            <div className="flex items-center gap-2 px-3 py-1 rounded-full border border-orange-500/20 bg-orange-500/10 text-orange-600 dark:text-orange-400 text-[10px] font-semibold uppercase tracking-wider">
               <Sparkles className="w-3.5 h-3.5 text-orange-500" /> Account Setup
             </div>
           </div>
@@ -613,7 +613,7 @@ export default function OnboardingPage() {
               {/* Title removed per user request */}
 
               {/* Vertical Custom Timeline */}
-              <div className="relative pl-6 space-y-8 before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-[2px] before:bg-zinc-200">
+              <div className="relative pl-6 space-y-8 before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-[2px] before:bg-border">
                 {mainSteps.map((s) => {
                   const IconComp = s.icon;
                   const isDone = activeStep > s.num;
@@ -624,8 +624,8 @@ export default function OnboardingPage() {
                       <div 
                         className={`absolute -left-[20px] w-6 h-6 rounded-full border flex items-center justify-center transition-all duration-300 ${
                           isCurrent ? "bg-orange-500 border-orange-500 text-white shadow-lg shadow-orange-500/20 scale-110" :
-                          isDone ? "bg-emerald-50 border-emerald-200 text-emerald-600" :
-                          "bg-white border-zinc-200 text-zinc-400"
+                          isDone ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400" :
+                          "bg-card border-border text-muted-foreground"
                         }`}
                       >
                         {isDone ? <Check className="w-3.5 h-3.5" /> : <span className="text-[10px] font-bold">{s.num}</span>}
@@ -633,12 +633,12 @@ export default function OnboardingPage() {
 
                       <div className="space-y-1 pl-4">
                         <h4 className={`text-xs font-semibold uppercase tracking-wider transition-colors duration-300 ${
-                          isCurrent ? "text-orange-600" : isDone ? "text-emerald-600" : "text-zinc-400"
+                          isCurrent ? "text-orange-600" : isDone ? "text-emerald-600" : "text-muted-foreground"
                         }`}>
                           {s.label}
                         </h4>
                         {isCurrent && (
-                          <p className="text-[11px] text-zinc-500 max-w-xs leading-normal animate-in fade-in-50 duration-300">
+                          <p className="text-[11px] text-muted-foreground max-w-xs leading-normal animate-in fade-in-50 duration-300">
                             Provide details for this section to continue.
                           </p>
                         )}
@@ -656,24 +656,24 @@ export default function OnboardingPage() {
                 {/* STEP 1: COMPANY PROFILE */}
                 {activeStep === 1 && (
                   <div className="space-y-8 animate-in fade-in-50 slide-in-from-bottom-2 duration-300">
-                    <div className="border-b border-zinc-200 pb-4">
-                      <h3 className="text-xl font-bold text-zinc-900">Company Details</h3>
-                      <p className="text-xs text-zinc-500 mt-1">Basic information about your business.</p>
+                    <div className="border-b border-border pb-4">
+                      <h3 className="text-xl font-bold text-foreground">Company Details</h3>
+                      <p className="text-xs text-muted-foreground mt-1">Basic information about your business.</p>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                       <div className="space-y-2">
-                        <Label htmlFor="businessName" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Company Name <span className="text-orange-500">*</span></Label>
-                        <Input id="businessName" required value={formData.businessName} onChange={e => setFormData({...formData, businessName: e.target.value})} placeholder="e.g. Acme Inc." className="h-12 bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
+                        <Label htmlFor="businessName" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Company Name <span className="text-orange-500">*</span></Label>
+                        <Input id="businessName" required value={formData.businessName} onChange={e => setFormData({...formData, businessName: e.target.value})} placeholder="e.g. Acme Inc." className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
                       </div>
 
                       <div className="space-y-2">
-                        <Label htmlFor="industry" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Industry <span className="text-orange-500">*</span></Label>
+                        <Label htmlFor="industry" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Industry <span className="text-orange-500">*</span></Label>
                         <Select required value={formData.industry} onValueChange={val => setFormData({...formData, industry: val})}>
-                          <SelectTrigger className="h-12 bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all">
+                          <SelectTrigger className="w-full h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all">
                             <SelectValue placeholder="Select Industry" />
                           </SelectTrigger>
-                          <SelectContent className="bg-white border-zinc-200 text-zinc-900 rounded-xl">
+                          <SelectContent className="bg-background border-border text-foreground rounded-xl">
                             <SelectItem value="Healthcare">Healthcare & Biotech</SelectItem>
                             <SelectItem value="Hospitality">Hospitality & Tourism</SelectItem>
                             <SelectItem value="Real Estate">Real Estate</SelectItem>
@@ -686,17 +686,17 @@ export default function OnboardingPage() {
                       </div>
 
                       <div className="space-y-2">
-                        <Label htmlFor="gstNumber" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Tax ID / GST <span className="text-zinc-400 font-normal">(optional)</span></Label>
-                        <Input id="gstNumber" value={formData.gstNumber} onChange={e => setFormData({...formData, gstNumber: e.target.value})} placeholder="e.g., 27AAAAA0000A1Z5" className="h-12 bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
+                        <Label htmlFor="gstNumber" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Tax ID / GST <span className="text-muted-foreground font-normal">(optional)</span></Label>
+                        <Input id="gstNumber" value={formData.gstNumber} onChange={e => setFormData({...formData, gstNumber: e.target.value})} placeholder="e.g., 27AAAAA0000A1Z5" className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
                       </div>
 
                       <div className="space-y-2">
-                        <Label htmlFor="companySize" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Team Size <span className="text-zinc-400 font-normal">(optional)</span></Label>
+                        <Label htmlFor="companySize" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Team Size <span className="text-muted-foreground font-normal">(optional)</span></Label>
                         <Select value={formData.companySize} onValueChange={val => setFormData({...formData, companySize: val})}>
-                          <SelectTrigger className="h-12 bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all">
+                          <SelectTrigger className="w-full h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all">
                             <SelectValue placeholder="Select Team Size" />
                           </SelectTrigger>
-                          <SelectContent className="bg-white border-zinc-200 text-zinc-900 rounded-xl">
+                          <SelectContent className="bg-background border-border text-foreground rounded-xl">
                             <SelectItem value="1-10">1–10 employees</SelectItem>
                             <SelectItem value="11-50">11–50 employees</SelectItem>
                             <SelectItem value="51-200">51–200 employees</SelectItem>
@@ -706,8 +706,8 @@ export default function OnboardingPage() {
                       </div>
 
                       <div className="space-y-2 md:col-span-2">
-                        <Label htmlFor="websiteUrl" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Website Address <span className="text-zinc-400 font-normal">(optional)</span></Label>
-                        <Input id="websiteUrl" type="url" placeholder="https://www.company.com" value={formData.websiteUrl} onChange={e => setFormData({...formData, websiteUrl: e.target.value})} className="h-12 bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
+                        <Label htmlFor="websiteUrl" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Website Address <span className="text-muted-foreground font-normal">(optional)</span></Label>
+                        <Input id="websiteUrl" type="url" placeholder="https://www.company.com" value={formData.websiteUrl} onChange={e => setFormData({...formData, websiteUrl: e.target.value})} className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
                       </div>
                     </div>
                   </div>
@@ -716,25 +716,25 @@ export default function OnboardingPage() {
                 {/* STEP 2: CONTACT DETAILS */}
                 {activeStep === 2 && (
                   <div className="space-y-8 animate-in fade-in-50 slide-in-from-bottom-2 duration-300">
-                    <div className="border-b border-zinc-200 pb-4">
-                      <h3 className="text-xl font-bold text-zinc-900">Contact Details</h3>
-                      <p className="text-xs text-zinc-500 mt-1">Who should we contact for account updates?</p>
+                    <div className="border-b border-border pb-4">
+                      <h3 className="text-xl font-bold text-foreground">Contact Details</h3>
+                      <p className="text-xs text-muted-foreground mt-1">Who should we contact for account updates?</p>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                       <div className="space-y-2">
-                        <Label htmlFor="pocName" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Your Name <span className="text-orange-500">*</span></Label>
-                        <Input id="pocName" required value={formData.pocName} onChange={e => setFormData({...formData, pocName: e.target.value})} placeholder="e.g. Alex Johnson" className="h-12 bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
+                        <Label htmlFor="pocName" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Your Name <span className="text-orange-500">*</span></Label>
+                        <Input id="pocName" required value={formData.pocName} onChange={e => setFormData({...formData, pocName: e.target.value})} placeholder="e.g. Alex Johnson" className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
                       </div>
 
                       <div className="space-y-2">
-                        <Label htmlFor="pocPhone" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Phone Number <span className="text-orange-500">*</span></Label>
-                        <Input id="pocPhone" type="tel" required value={formData.pocPhone} onChange={e => setFormData({...formData, pocPhone: e.target.value})} placeholder="e.g. +91 98765 43210" className="h-12 bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
+                        <Label htmlFor="pocPhone" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Phone Number <span className="text-orange-500">*</span></Label>
+                        <Input id="pocPhone" type="tel" required value={formData.pocPhone} onChange={e => setFormData({...formData, pocPhone: e.target.value})} placeholder="e.g. +91 98765 43210" className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
                       </div>
 
                       <div className="space-y-2">
-                        <Label htmlFor="pocDesignation" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Role / Job Title <span className="text-zinc-400 font-normal">(optional)</span></Label>
-                        <Input id="pocDesignation" placeholder="e.g. Founder" value={formData.pocDesignation} onChange={e => setFormData({...formData, pocDesignation: e.target.value})} className="h-12 bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
+                        <Label htmlFor="pocDesignation" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Role / Job Title <span className="text-muted-foreground font-normal">(optional)</span></Label>
+                        <Input id="pocDesignation" placeholder="e.g. Founder" value={formData.pocDesignation} onChange={e => setFormData({...formData, pocDesignation: e.target.value})} className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
                       </div>
                     </div>
                   </div>
@@ -743,49 +743,49 @@ export default function OnboardingPage() {
                 {/* STEP 3: AGENT SETTINGS */}
                 {activeStep === 3 && (
                   <div className="space-y-8 animate-in fade-in-50 slide-in-from-bottom-2 duration-300">
-                    <div className="border-b border-zinc-200 pb-4">
-                      <h3 className="text-xl font-bold text-zinc-900">Agent Settings</h3>
-                      <p className="text-xs text-zinc-500 mt-1">How will your AI voice agent be used?</p>
+                    <div className="border-b border-border pb-4">
+                      <h3 className="text-xl font-bold text-foreground">Agent Settings</h3>
+                      <p className="text-xs text-muted-foreground mt-1">How will your AI voice agent be used?</p>
                     </div>
 
                     <div className="space-y-4">
-                      <Label className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Call Type <span className="text-orange-500">*</span></Label>
+                      <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Call Type <span className="text-orange-500">*</span></Label>
                       <RadioGroup value={formData.useCaseType} onValueChange={val => setFormData({...formData, useCaseType: val})} className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <label className="flex items-center space-x-3 border border-zinc-200 bg-white p-4 rounded-xl cursor-pointer hover:bg-zinc-50 transition-all">
-                          <RadioGroupItem value="inbound" id="inbound" className="border-zinc-300 text-orange-500 focus:ring-orange-500/10" />
-                          <span className="text-xs font-medium text-zinc-900">Inbound (Answering Calls)</span>
+                        <label className={`flex items-center space-x-3 border p-4 rounded-xl cursor-pointer transition-all ${formData.useCaseType === "inbound" ? "border-orange-500 bg-orange-500/10" : "border-border bg-card hover:bg-muted/50"}`}>
+                          <RadioGroupItem value="inbound" id="inbound" className="border-border text-orange-500 focus:ring-orange-500/10" />
+                          <span className="text-xs font-medium text-foreground">Inbound (Answering Calls)</span>
                         </label>
-                        <label className="flex items-center space-x-3 border border-zinc-200 bg-white p-4 rounded-xl cursor-pointer hover:bg-zinc-50 transition-all">
-                          <RadioGroupItem value="outbound" id="outbound" className="border-zinc-300 text-orange-500 focus:ring-orange-500/10" />
-                          <span className="text-xs font-medium text-zinc-900">Outbound (Making Calls)</span>
+                        <label className={`flex items-center space-x-3 border p-4 rounded-xl cursor-pointer transition-all ${formData.useCaseType === "outbound" ? "border-orange-500 bg-orange-500/10" : "border-border bg-card hover:bg-muted/50"}`}>
+                          <RadioGroupItem value="outbound" id="outbound" className="border-border text-orange-500 focus:ring-orange-500/10" />
+                          <span className="text-xs font-medium text-foreground">Outbound (Making Calls)</span>
                         </label>
-                        <label className="flex items-center space-x-3 border border-zinc-200 bg-white p-4 rounded-xl cursor-pointer hover:bg-zinc-50 transition-all">
-                          <RadioGroupItem value="both" id="both" className="border-zinc-300 text-orange-500 focus:ring-orange-500/10" />
-                          <span className="text-xs font-medium text-zinc-900">Both</span>
+                        <label className={`flex items-center space-x-3 border p-4 rounded-xl cursor-pointer transition-all ${formData.useCaseType === "both" ? "border-orange-500 bg-orange-500/10" : "border-border bg-card hover:bg-muted/50"}`}>
+                          <RadioGroupItem value="both" id="both" className="border-border text-orange-500 focus:ring-orange-500/10" />
+                          <span className="text-xs font-medium text-foreground">Both</span>
                         </label>
                       </RadioGroup>
                     </div>
 
                     <div className="space-y-2">
-                      <Label htmlFor="useCaseDescription" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Describe what the agent should do <span className="text-orange-500">*</span></Label>
+                      <Label htmlFor="useCaseDescription" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Describe what the agent should do <span className="text-orange-500">*</span></Label>
                       <Textarea
                         id="useCaseDescription"
                         placeholder="e.g. 'Answer calls, ask the customer what they need, and book an appointment for them.'"
                         value={formData.useCaseDescription}
                         onChange={e => setFormData({...formData, useCaseDescription: e.target.value})}
                         rows={5}
-                        className="bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 focus:ring-orange-500/10 p-4 transition-all resize-none leading-relaxed"
+                        className="bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 p-4 transition-all resize-none leading-relaxed"
                       />
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                       <div className="space-y-2">
-                        <Label htmlFor="callVolume" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Expected Call Volume / Month <span className="text-orange-500">*</span></Label>
+                        <Label htmlFor="callVolume" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Expected Call Volume / Month <span className="text-orange-500">*</span></Label>
                         <Select value={formData.callVolume} onValueChange={val => setFormData({...formData, callVolume: val})}>
-                          <SelectTrigger className="h-12 bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all">
+                          <SelectTrigger className="w-full h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all">
                             <SelectValue placeholder="Select Volume" />
                           </SelectTrigger>
-                          <SelectContent className="bg-white border-zinc-200 text-zinc-900 rounded-xl">
+                          <SelectContent className="bg-background border-border text-foreground rounded-xl">
                             <SelectItem value="<100">Less than 100</SelectItem>
                             <SelectItem value="100-500">100 - 500</SelectItem>
                             <SelectItem value="500-2000">500 - 2,000</SelectItem>
@@ -795,13 +795,13 @@ export default function OnboardingPage() {
                       </div>
 
                       <div className="space-y-2">
-                        <Label htmlFor="languages" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Languages Required <span className="text-orange-500">*</span></Label>
-                        <Input id="languages" placeholder="e.g. English, Hindi" value={formData.languages} onChange={e => setFormData({...formData, languages: e.target.value})} className="h-12 bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
+                        <Label htmlFor="languages" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Languages Required <span className="text-orange-500">*</span></Label>
+                        <Input id="languages" placeholder="e.g. English, Hindi" value={formData.languages} onChange={e => setFormData({...formData, languages: e.target.value})} className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
                       </div>
 
                       <div className="space-y-2 md:col-span-2">
-                        <Label htmlFor="integrations" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Tools you use (e.g. Salesforce, Slack) <span className="text-zinc-400 font-normal">(optional)</span></Label>
-                        <Input id="integrations" placeholder="e.g. Salesforce, Google Sheets" value={formData.integrations} onChange={e => setFormData({...formData, integrations: e.target.value})} className="h-12 bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
+                        <Label htmlFor="integrations" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Tools you use (e.g. Salesforce, Slack) <span className="text-muted-foreground font-normal">(optional)</span></Label>
+                        <Input id="integrations" placeholder="e.g. Salesforce, Google Sheets" value={formData.integrations} onChange={e => setFormData({...formData, integrations: e.target.value})} className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
                       </div>
                     </div>
                   </div>
@@ -810,16 +810,16 @@ export default function OnboardingPage() {
                 {/* STEP 4: INTEGRATIONS & SETUP */}
                 {activeStep === 4 && (
                   <div className="space-y-8 animate-in fade-in-50 slide-in-from-bottom-2 duration-300">
-                    <div className="border-b border-zinc-200 pb-4">
-                      <h3 className="text-xl font-bold text-zinc-900">Integrations</h3>
-                      <p className="text-xs text-zinc-500 mt-1">Connect your existing tools to your voice agent.</p>
+                    <div className="border-b border-border pb-4">
+                      <h3 className="text-xl font-bold text-foreground">Integrations</h3>
+                      <p className="text-xs text-muted-foreground mt-1">Connect your existing tools to your voice agent.</p>
                     </div>
 
-                    <div className="p-6 border border-zinc-200 bg-white rounded-2xl space-y-4">
+                    <div className="p-6 border border-border bg-card rounded-2xl space-y-4">
                       <div className="flex items-center justify-between gap-6">
                         <div>
-                          <Label htmlFor="needsApiIntegration" className="font-bold text-sm text-zinc-900 cursor-pointer">Need Custom API Integration?</Label>
-                          <p className="text-xs text-zinc-500 mt-1">Check this if you need Talkar to connect to your custom software or webhooks.</p>
+                          <Label htmlFor="needsApiIntegration" className="font-bold text-sm text-foreground cursor-pointer">Need Custom API Integration?</Label>
+                          <p className="text-xs text-muted-foreground mt-1">Check this if you need Talkar to connect to your custom software or webhooks.</p>
                         </div>
                         <Switch 
                           id="needsApiIntegration" 
@@ -830,29 +830,29 @@ export default function OnboardingPage() {
                       </div>
 
                       {formData.needsApiIntegration && (
-                        <div className="space-y-2 pt-4 border-t border-zinc-200 animate-in slide-in-from-top-2 duration-200">
-                          <Label htmlFor="apiIntegrationDetails" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Provide API/Webhook Details <span className="text-orange-500">*</span></Label>
+                        <div className="space-y-2 pt-4 border-t border-border animate-in slide-in-from-top-2 duration-200">
+                          <Label htmlFor="apiIntegrationDetails" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Provide API/Webhook Details <span className="text-orange-500">*</span></Label>
                           <Textarea
                             id="apiIntegrationDetails"
                             placeholder="Briefly describe what systems you want to connect..."
                             value={formData.apiIntegrationDetails}
                             onChange={e => setFormData({...formData, apiIntegrationDetails: e.target.value})}
                             rows={3}
-                            className="bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 focus:ring-orange-500/10 p-4 transition-all resize-none leading-relaxed"
+                            className="bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 p-4 transition-all resize-none leading-relaxed"
                           />
                         </div>
                       )}
                     </div>
 
                     <div className="space-y-4">
-                      <Label className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Company Documents <span className="text-zinc-400 font-normal">(Optional)</span></Label>
+                      <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Company Documents <span className="text-muted-foreground font-normal">(Optional)</span></Label>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <label
                           htmlFor="gst-upload"
                           className={`border border-dashed rounded-2xl p-8 flex flex-col items-center justify-center text-center transition-all cursor-pointer ${
                             uploadedFiles.gst
-                              ? "border-emerald-500 bg-emerald-50 hover:bg-emerald-100"
-                              : "border-zinc-300 hover:border-zinc-400 bg-zinc-50 hover:bg-zinc-100"
+                              ? "border-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/15"
+                              : "border-border hover:border-muted-foreground/50 bg-card hover:bg-muted/50"
                           }`}
                         >
                           <input
@@ -864,17 +864,17 @@ export default function OnboardingPage() {
                           />
                           {uploadedFiles.gst ? (
                             <>
-                              <div className="w-12 h-12 rounded-full bg-emerald-100 flex items-center justify-center mb-3">
-                                <Check className="w-6 h-6 text-emerald-600" />
+                              <div className="w-12 h-12 rounded-full bg-emerald-500/15 flex items-center justify-center mb-3">
+                                <Check className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
                               </div>
-                              <p className="text-xs font-bold text-emerald-700 max-w-full truncate px-2">{uploadedFiles.gst.name}</p>
-                              <p className="text-[10px] text-zinc-500 mt-1">{(uploadedFiles.gst.size / 1024).toFixed(1)} KB · Click to replace</p>
+                              <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 max-w-full truncate px-2">{uploadedFiles.gst.name}</p>
+                              <p className="text-[10px] text-muted-foreground mt-1">{(uploadedFiles.gst.size / 1024).toFixed(1)} KB · Click to replace</p>
                             </>
                           ) : (
                             <>
                               <UploadCloud className="w-8 h-8 text-orange-500 mb-2" />
-                              <p className="text-xs font-bold text-zinc-900">Tax Registration Doc</p>
-                              <p className="text-[10px] text-zinc-500 mt-1">PDF, JPG or PNG · Click to select</p>
+                              <p className="text-xs font-bold text-foreground">Tax Registration Doc</p>
+                              <p className="text-[10px] text-muted-foreground mt-1">PDF, JPG or PNG · Click to select</p>
                             </>
                           )}
                           {uploadProgress.gst > 0 && uploadProgress.gst < 100 && (
@@ -888,8 +888,8 @@ export default function OnboardingPage() {
                           htmlFor="reg-upload"
                           className={`border border-dashed rounded-2xl p-8 flex flex-col items-center justify-center text-center transition-all cursor-pointer ${
                             uploadedFiles.reg
-                              ? "border-emerald-500 bg-emerald-50 hover:bg-emerald-100"
-                              : "border-zinc-300 hover:border-zinc-400 bg-zinc-50 hover:bg-zinc-100"
+                              ? "border-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/15"
+                              : "border-border hover:border-muted-foreground/50 bg-card hover:bg-muted/50"
                           }`}
                         >
                           <input
@@ -901,17 +901,17 @@ export default function OnboardingPage() {
                           />
                           {uploadedFiles.reg ? (
                             <>
-                              <div className="w-12 h-12 rounded-full bg-emerald-100 flex items-center justify-center mb-3">
-                                <Check className="w-6 h-6 text-emerald-600" />
+                              <div className="w-12 h-12 rounded-full bg-emerald-500/15 flex items-center justify-center mb-3">
+                                <Check className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
                               </div>
-                              <p className="text-xs font-bold text-emerald-700 max-w-full truncate px-2">{uploadedFiles.reg.name}</p>
-                              <p className="text-[10px] text-zinc-500 mt-1">{(uploadedFiles.reg.size / 1024).toFixed(1)} KB · Click to replace</p>
+                              <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 max-w-full truncate px-2">{uploadedFiles.reg.name}</p>
+                              <p className="text-[10px] text-muted-foreground mt-1">{(uploadedFiles.reg.size / 1024).toFixed(1)} KB · Click to replace</p>
                             </>
                           ) : (
                             <>
                               <UploadCloud className="w-8 h-8 text-orange-500 mb-2" />
-                              <p className="text-xs font-bold text-zinc-900">Company Incorporation Doc</p>
-                              <p className="text-[10px] text-zinc-500 mt-1">PDF, JPG or PNG · Click to select</p>
+                              <p className="text-xs font-bold text-foreground">Company Incorporation Doc</p>
+                              <p className="text-[10px] text-muted-foreground mt-1">PDF, JPG or PNG · Click to select</p>
                             </>
                           )}
                           {uploadProgress.reg > 0 && uploadProgress.reg < 100 && (
@@ -926,9 +926,9 @@ export default function OnboardingPage() {
                 )}
 
                 {/* Wizard Action Footer - Spacious & Clean */}
-                <div className="flex items-center justify-between pt-8 border-t border-zinc-200">
+                <div className="flex items-center justify-between pt-8 border-t border-border">
                   {activeStep > 1 ? (
-                    <Button type="button" variant="outline" onClick={handlePrevStep} className="border-zinc-300 text-zinc-600 hover:bg-zinc-50 rounded-xl h-12 px-6">
+                    <Button type="button" variant="outline" onClick={handlePrevStep} className="border-border bg-background text-foreground hover:bg-muted rounded-xl h-12 px-6">
                       <ArrowLeft className="w-4 h-4 mr-2" /> Previous
                     </Button>
                   ) : <div />}
@@ -955,13 +955,13 @@ export default function OnboardingPage() {
         {/* ── 1. NEW AGENT BRIEF (Sub-org or Returning Customer) ── */}
         {(status === "new_agent_brief" || (status === "agent_building" && customerData?.is_sub_org && !customerData?.has_onboarding_form)) && (
           <div className="max-w-4xl mx-auto space-y-12">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-zinc-200 pb-6 gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-border pb-6 gap-4">
               <div>
-                <h2 className="text-2xl font-bold text-zinc-900 flex items-center gap-2">
+                <h2 className="text-2xl font-bold text-foreground flex items-center gap-2">
                   <Bot className="w-6 h-6 text-orange-500" />
                   Voice Agent Objectives
                 </h2>
-                <p className="text-sm text-zinc-500 mt-1">Tell us about this voice agent.</p>
+                <p className="text-sm text-muted-foreground mt-1">Tell us about this voice agent.</p>
               </div>
               <Badge variant="outline" className="border-orange-200 bg-orange-50 text-orange-600 font-mono text-[10px] px-3 py-1 rounded-full">
                 Step {briefStep} of 2
@@ -1000,12 +1000,12 @@ export default function OnboardingPage() {
                 <div className="space-y-6 animate-in fade-in-50 slide-in-from-bottom-2 duration-300">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="space-y-2">
-                      <Label htmlFor="useCaseType" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Call Type <span className="text-orange-500">*</span></Label>
+                      <Label htmlFor="useCaseType" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Call Type <span className="text-orange-500">*</span></Label>
                       <Select value={formData.useCaseType} onValueChange={val => setFormData({...formData, useCaseType: val})}>
-                        <SelectTrigger className="h-12 bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 px-4">
+                        <SelectTrigger className="w-full h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 px-4">
                           <SelectValue />
                         </SelectTrigger>
-                        <SelectContent className="bg-white border-zinc-200 text-zinc-900 rounded-xl">
+                        <SelectContent className="bg-background border-border text-foreground rounded-xl">
                           <SelectItem value="inbound">Incoming Calls Only</SelectItem>
                           <SelectItem value="outbound">Outgoing Calls Only</SelectItem>
                           <SelectItem value="both">Both (Incoming & Outgoing)</SelectItem>
@@ -1014,12 +1014,12 @@ export default function OnboardingPage() {
                     </div>
 
                     <div className="space-y-2">
-                      <Label htmlFor="callVolume" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Expected Call Minutes <span className="text-orange-500">*</span></Label>
+                      <Label htmlFor="callVolume" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Expected Call Minutes <span className="text-orange-500">*</span></Label>
                       <Select value={formData.callVolume} onValueChange={val => setFormData({...formData, callVolume: val})}>
-                        <SelectTrigger className="h-12 bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 px-4">
+                        <SelectTrigger className="w-full h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 px-4">
                           <SelectValue placeholder="Select Volume" />
                         </SelectTrigger>
-                        <SelectContent className="bg-white border-zinc-200 text-zinc-900 rounded-xl">
+                        <SelectContent className="bg-background border-border text-foreground rounded-xl">
                           <SelectItem value="<1000">Less than 1,000 minutes</SelectItem>
                           <SelectItem value="1000-5000">1,000 – 5,000 minutes</SelectItem>
                           <SelectItem value="5000-10000">5,000 – 10,000 minutes</SelectItem>
@@ -1030,29 +1030,29 @@ export default function OnboardingPage() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="languages" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Agent Languages <span className="text-orange-500">*</span></Label>
-                    <Input id="languages" className="h-12 bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 px-4" placeholder="e.g. English, Hindi" value={formData.languages} onChange={e => setFormData({...formData, languages: e.target.value})} />
+                    <Label htmlFor="languages" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Agent Languages <span className="text-orange-500">*</span></Label>
+                    <Input id="languages" className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 px-4" placeholder="e.g. English, Hindi" value={formData.languages} onChange={e => setFormData({...formData, languages: e.target.value})} />
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="useCaseDescription" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">What should this agent do? <span className="text-orange-500">*</span></Label>
+                    <Label htmlFor="useCaseDescription" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">What should this agent do? <span className="text-orange-500">*</span></Label>
                     <Textarea
                       id="useCaseDescription"
                       placeholder="e.g. 'Answer room booking questions, capture customer name, check availability, book slot.'"
                       value={formData.useCaseDescription}
                       onChange={e => setFormData({...formData, useCaseDescription: e.target.value})}
                       rows={5}
-                      className="bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 p-4 transition-all resize-none leading-relaxed"
+                      className="bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 p-4 transition-all resize-none leading-relaxed"
                     />
                   </div>
                 </div>
               ) : (
                 <div className="space-y-6 animate-in fade-in-50 slide-in-from-bottom-2 duration-300">
-                  <div className="p-6 border border-zinc-200 bg-white rounded-2xl space-y-4">
+                  <div className="p-6 border border-border bg-card rounded-2xl space-y-4">
                     <div className="flex items-center justify-between gap-6">
                       <div>
-                        <Label htmlFor="needsApiIntegration" className="font-bold text-sm text-zinc-900 cursor-pointer">CRM / Database Connection Needed?</Label>
-                        <p className="text-xs text-zinc-500 mt-1">Check if the agent needs to read or write live details to your CRM or custom API.</p>
+                        <Label htmlFor="needsApiIntegration" className="font-bold text-sm text-foreground cursor-pointer">CRM / Database Connection Needed?</Label>
+                        <p className="text-xs text-muted-foreground mt-1">Check if the agent needs to read or write live details to your CRM or custom API.</p>
                       </div>
                       <Switch
                         id="needsApiIntegration"
@@ -1063,15 +1063,15 @@ export default function OnboardingPage() {
                     </div>
 
                     {formData.needsApiIntegration && (
-                      <div className="space-y-2 pt-4 border-t border-zinc-200 animate-in slide-in-from-top-2 duration-200">
-                        <Label htmlFor="apiIntegrationDetails" className="text-xs font-semibold uppercase tracking-wider text-zinc-500">API/Webhook Details <span className="text-orange-500">*</span></Label>
+                      <div className="space-y-2 pt-4 border-t border-border animate-in slide-in-from-top-2 duration-200">
+                        <Label htmlFor="apiIntegrationDetails" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">API/Webhook Details <span className="text-orange-500">*</span></Label>
                         <Textarea
                           id="apiIntegrationDetails"
                           placeholder="Provide details about endpoints, tools, or webhooks you need to connect..."
                           value={formData.apiIntegrationDetails}
                           onChange={e => setFormData({...formData, apiIntegrationDetails: e.target.value})}
                           rows={5}
-                          className="bg-white border-zinc-200 hover:border-zinc-300 text-zinc-900 rounded-xl focus:border-orange-500 p-4 leading-relaxed"
+                          className="bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 p-4 leading-relaxed"
                         />
                       </div>
                     )}
@@ -1079,9 +1079,9 @@ export default function OnboardingPage() {
                 </div>
               )}
 
-              <div className="flex items-center justify-between pt-8 border-t border-zinc-200">
+              <div className="flex items-center justify-between pt-8 border-t border-border">
                 {briefStep > 1 ? (
-                  <Button type="button" variant="outline" onClick={() => setBriefStep(1)} className="border-zinc-300 text-zinc-600 hover:bg-zinc-50 rounded-xl h-12 px-6">
+                  <Button type="button" variant="outline" onClick={() => setBriefStep(1)} className="border-border bg-background text-foreground hover:bg-muted rounded-xl h-12 px-6">
                     <ArrowLeft className="w-4 h-4 mr-2" /> Back
                   </Button>
                 ) : <div />}
@@ -1113,13 +1113,13 @@ export default function OnboardingPage() {
               <CheckCircle2 className="w-8 h-8" />
             </div>
             <div className="space-y-2">
-              <h2 className="text-2xl font-bold text-zinc-900">Information Saved</h2>
-              <p className="text-zinc-500 text-sm leading-relaxed">
+              <h2 className="text-2xl font-bold text-foreground">Information Saved</h2>
+              <p className="text-muted-foreground text-sm leading-relaxed">
                 Your voice agent details have been updated. Our team is setting up your workspace now.
               </p>
             </div>
             <div className="pt-4">
-              <Button onClick={() => router.push("/overview")} className="bg-white hover:bg-zinc-50 text-zinc-900 border border-zinc-200 rounded-xl h-12 px-8">
+              <Button onClick={() => router.push("/overview")} className="bg-card hover:bg-muted text-foreground border border-border rounded-xl h-12 px-8">
                 Return to Dashboard
               </Button>
             </div>
@@ -1135,22 +1135,22 @@ export default function OnboardingPage() {
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                 Quick clarification needed
               </div>
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground dark:text-zinc-100">
                 Action Required: Additional Information
               </h1>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400 max-w-md mx-auto leading-relaxed">
+              <p className="text-sm text-muted-foreground dark:text-muted-foreground max-w-md mx-auto leading-relaxed">
                 Our onboarding team reviewed your setup request and has a question before we can activate your line.
               </p>
             </div>
 
             {/* Note Card with Admin Message */}
-            <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 shadow-xs space-y-5">
+            <div className="bg-white dark:bg-zinc-900 border border-border dark:border-zinc-800 rounded-2xl p-6 shadow-xs space-y-5">
               <div className="flex items-start gap-3.5">
                 <div className="w-9 h-9 rounded-xl bg-orange-50 dark:bg-orange-950/40 border border-orange-200 dark:border-orange-800 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
                   <MessageSquare className="w-4 h-4" />
                 </div>
                 <div className="space-y-1.5 w-full">
-                  <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  <p className="text-sm font-semibold text-foreground dark:text-zinc-100">
                     Message from Onboarding Team
                   </p>
                   <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-800/40">
@@ -1162,12 +1162,12 @@ export default function OnboardingPage() {
               </div>
 
               <div className="border-t border-zinc-100 dark:border-zinc-800 pt-4 space-y-2.5 text-xs">
-                <div className="flex items-center justify-between text-zinc-600 dark:text-zinc-400">
-                  <span className="text-zinc-400 dark:text-zinc-500">Contact person</span>
+                <div className="flex items-center justify-between text-zinc-600 dark:text-muted-foreground">
+                  <span className="text-muted-foreground dark:text-muted-foreground">Contact person</span>
                   <span className="font-medium text-zinc-800 dark:text-zinc-200">{formData.pocName || "Account Owner"}</span>
                 </div>
-                <div className="flex items-center justify-between text-zinc-600 dark:text-zinc-400">
-                  <span className="text-zinc-400 dark:text-zinc-500">Official support channel</span>
+                <div className="flex items-center justify-between text-zinc-600 dark:text-muted-foreground">
+                  <span className="text-muted-foreground dark:text-muted-foreground">Official support channel</span>
                   <a href="mailto:support@talkar.in?subject=Application%20Clarification%20Inquiry" className="font-medium text-orange-600 dark:text-orange-400 hover:underline">
                     support@talkar.in
                   </a>
@@ -1176,7 +1176,7 @@ export default function OnboardingPage() {
             </div>
 
             {/* Clarification & Document Re-Upload Form */}
-            <form onSubmit={handleSubmitClarification} className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 shadow-xs space-y-5">
+            <form onSubmit={handleSubmitClarification} className="bg-white dark:bg-zinc-900 border border-border dark:border-zinc-800 rounded-2xl p-6 shadow-xs space-y-5">
               <div className="space-y-2">
                 <Label htmlFor="clarification-response" className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
                   Your Clarification / Response <span className="text-orange-500">*</span>
@@ -1187,7 +1187,7 @@ export default function OnboardingPage() {
                   value={clarificationText}
                   onChange={(e) => setClarificationText(e.target.value)}
                   placeholder="Provide answers to the team's questions, describe any updates to your call flow, or share additional business details..."
-                  className="bg-white dark:bg-zinc-950 border-zinc-200 dark:border-zinc-800 rounded-xl text-xs focus:ring-orange-500"
+                  className="bg-white dark:bg-zinc-950 border-border dark:border-zinc-800 rounded-xl text-xs focus:ring-orange-500"
                 />
               </div>
 
@@ -1202,7 +1202,7 @@ export default function OnboardingPage() {
                     className={`border border-dashed rounded-xl p-4 flex flex-col items-center justify-center text-center transition-all cursor-pointer ${
                       uploadedFiles.gst
                         ? "border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/20"
-                        : "border-zinc-300 dark:border-zinc-700 hover:border-zinc-400 bg-zinc-50 dark:bg-zinc-800/40"
+                        : "border-zinc-300 dark:border-zinc-700 hover:border-zinc-400 bg-card dark:bg-zinc-800/40"
                     }`}
                   >
                     <input
@@ -1216,13 +1216,13 @@ export default function OnboardingPage() {
                       <>
                         <Check className="w-5 h-5 text-emerald-600 mb-1" />
                         <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300 truncate max-w-[180px]">{uploadedFiles.gst.name}</p>
-                        <p className="text-[10px] text-zinc-500">Click to replace</p>
+                        <p className="text-[10px] text-muted-foreground">Click to replace</p>
                       </>
                     ) : (
                       <>
                         <UploadCloud className="w-5 h-5 text-orange-500 mb-1" />
                         <p className="text-xs font-medium text-zinc-800 dark:text-zinc-200">GST / Tax Document</p>
-                        <p className="text-[10px] text-zinc-500">PDF, JPG, PNG</p>
+                        <p className="text-[10px] text-muted-foreground">PDF, JPG, PNG</p>
                       </>
                     )}
                     {uploadProgress.gst > 0 && uploadProgress.gst < 100 && (
@@ -1237,7 +1237,7 @@ export default function OnboardingPage() {
                     className={`border border-dashed rounded-xl p-4 flex flex-col items-center justify-center text-center transition-all cursor-pointer ${
                       uploadedFiles.reg
                         ? "border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/20"
-                        : "border-zinc-300 dark:border-zinc-700 hover:border-zinc-400 bg-zinc-50 dark:bg-zinc-800/40"
+                        : "border-zinc-300 dark:border-zinc-700 hover:border-zinc-400 bg-card dark:bg-zinc-800/40"
                     }`}
                   >
                     <input
@@ -1251,13 +1251,13 @@ export default function OnboardingPage() {
                       <>
                         <Check className="w-5 h-5 text-emerald-600 mb-1" />
                         <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300 truncate max-w-[180px]">{uploadedFiles.reg.name}</p>
-                        <p className="text-[10px] text-zinc-500">Click to replace</p>
+                        <p className="text-[10px] text-muted-foreground">Click to replace</p>
                       </>
                     ) : (
                       <>
                         <UploadCloud className="w-5 h-5 text-orange-500 mb-1" />
                         <p className="text-xs font-medium text-zinc-800 dark:text-zinc-200">Business Registration</p>
-                        <p className="text-[10px] text-zinc-500">PDF, JPG, PNG</p>
+                        <p className="text-[10px] text-muted-foreground">PDF, JPG, PNG</p>
                       </>
                     )}
                     {uploadProgress.reg > 0 && uploadProgress.reg < 100 && (
@@ -1285,7 +1285,7 @@ export default function OnboardingPage() {
             <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
               <a
                 href="mailto:support@talkar.in?subject=Application%20Clarification%20Support"
-                className="inline-flex items-center justify-center gap-2 h-11 px-6 bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-900 font-medium rounded-xl text-xs transition-colors shadow-xs"
+                className="inline-flex items-center justify-center gap-2 h-11 px-6 bg-primary hover:bg-primary/90 text-primary-foreground font-medium rounded-xl text-xs transition-colors shadow-xs"
               >
                 <Mail className="w-4 h-4 text-orange-400 dark:text-orange-500" />
                 Email Support (support@talkar.in)
@@ -1310,17 +1310,17 @@ export default function OnboardingPage() {
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
                 Application in review
               </div>
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground dark:text-zinc-100">
                 We&apos;re setting up your phone line
               </h1>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400 max-w-md mx-auto leading-relaxed">
+              <p className="text-sm text-muted-foreground dark:text-muted-foreground max-w-md mx-auto leading-relaxed">
                 Our team is checking your details and preparing your voice agent. We usually finish within 2 to 4 hours.
               </p>
             </div>
 
             {/* Simple Step Timeline — Plain English, Zero Jargon */}
-            <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 shadow-xs">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 mb-5">
+            <div className="bg-white dark:bg-zinc-900 border border-border dark:border-zinc-800 rounded-2xl p-6 shadow-xs">
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground dark:text-muted-foreground mb-5">
                 What happens next
               </h3>
               <div className="space-y-6">
@@ -1330,10 +1330,10 @@ export default function OnboardingPage() {
                     <Check className="w-4 h-4" />
                   </div>
                   <div className="space-y-0.5">
-                    <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                    <p className="text-sm font-medium text-foreground dark:text-zinc-100">
                       Details received
                     </p>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    <p className="text-xs text-muted-foreground dark:text-muted-foreground">
                       Your business profile and call requirements are saved.
                     </p>
                   </div>
@@ -1346,14 +1346,14 @@ export default function OnboardingPage() {
                   </div>
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
-                      <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                      <p className="text-sm font-medium text-foreground dark:text-zinc-100">
                         Phone line & agent setup
                       </p>
                       <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-950/60 text-orange-700 dark:text-orange-400">
                         In progress
                       </span>
                     </div>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    <p className="text-xs text-muted-foreground dark:text-muted-foreground">
                       We assign your phone number and configure the agent greeting.
                     </p>
                   </div>
@@ -1361,14 +1361,14 @@ export default function OnboardingPage() {
 
                 {/* Step 3: Ready */}
                 <div className="flex items-start gap-3.5 opacity-60">
-                  <div className="w-7 h-7 rounded-full bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-400 flex items-center justify-center shrink-0 mt-0.5">
+                  <div className="w-7 h-7 rounded-full bg-zinc-100 dark:bg-zinc-800 border border-border dark:border-zinc-700 text-muted-foreground flex items-center justify-center shrink-0 mt-0.5">
                     <span className="text-xs font-semibold">3</span>
                   </div>
                   <div className="space-y-0.5">
-                    <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                    <p className="text-sm font-medium text-foreground dark:text-zinc-100">
                       Test call & launch
                     </p>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    <p className="text-xs text-muted-foreground dark:text-muted-foreground">
                       You&apos;ll get an email to test dial your agent and start taking calls.
                     </p>
                   </div>
@@ -1377,30 +1377,30 @@ export default function OnboardingPage() {
             </div>
 
             {/* Submission Summary Card */}
-            <div className="bg-zinc-50 dark:bg-zinc-900/50 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 text-xs space-y-2.5">
-              <div className="flex items-center justify-between text-zinc-500 dark:text-zinc-400 border-b border-zinc-200 dark:border-zinc-800 pb-2">
+            <div className="bg-card dark:bg-zinc-900/50 border border-border dark:border-zinc-800 rounded-xl p-4 text-xs space-y-2.5">
+              <div className="flex items-center justify-between text-muted-foreground dark:text-muted-foreground border-b border-border dark:border-zinc-800 pb-2">
                 <span className="font-medium text-zinc-700 dark:text-zinc-300">Submitted details</span>
                 <span>Active Submission</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-zinc-600 dark:text-zinc-400">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-zinc-600 dark:text-muted-foreground">
                 <div>
-                  <span className="text-zinc-400 dark:text-zinc-500">Business:</span>{" "}
+                  <span className="text-muted-foreground dark:text-muted-foreground">Business:</span>{" "}
                   <span className="font-medium text-zinc-800 dark:text-zinc-200">
                     {customerData?.organization?.name || formData.businessName || "Your Organization"}
                   </span>
                 </div>
                 <div>
-                  <span className="text-zinc-400 dark:text-zinc-500">Calls:</span>{" "}
+                  <span className="text-muted-foreground dark:text-muted-foreground">Calls:</span>{" "}
                   <span className="font-medium text-zinc-800 dark:text-zinc-200 capitalize">
                     {formData.useCaseType === "both" ? "Inbound & Outbound" : formData.useCaseType}
                   </span>
                 </div>
                 <div>
-                  <span className="text-zinc-400 dark:text-zinc-500">Languages:</span>{" "}
+                  <span className="text-muted-foreground dark:text-muted-foreground">Languages:</span>{" "}
                   <span className="font-medium text-zinc-800 dark:text-zinc-200">{formData.languages || "English, Hindi"}</span>
                 </div>
                 <div>
-                  <span className="text-zinc-400 dark:text-zinc-500">Volume:</span>{" "}
+                  <span className="text-muted-foreground dark:text-muted-foreground">Volume:</span>{" "}
                   <span className="font-medium text-zinc-800 dark:text-zinc-200">{formData.callVolume || "1,000 - 5,000"} calls/mo</span>
                 </div>
               </div>
@@ -1408,7 +1408,7 @@ export default function OnboardingPage() {
 
             {/* Direct human help */}
             <div className="text-center pt-1">
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="text-xs text-muted-foreground dark:text-muted-foreground">
                 Need to change anything? Email us at{" "}
                 <a href="mailto:support@talkar.in" className="text-orange-600 dark:text-orange-400 hover:underline font-medium">
                   support@talkar.in
@@ -1427,32 +1427,32 @@ export default function OnboardingPage() {
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 Application approved
               </div>
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground dark:text-zinc-100">
                 Activate your voice agent
               </h1>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400 max-w-md mx-auto leading-relaxed">
+              <p className="text-sm text-muted-foreground dark:text-muted-foreground max-w-md mx-auto leading-relaxed">
                 Your workspace is pre-configured. Complete the one-time line setup fee to receive your active phone number and dial in.
               </p>
             </div>
 
             {/* Minimal Invoice Card */}
-            <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 shadow-xs space-y-6">
+            <div className="bg-white dark:bg-zinc-900 border border-border dark:border-zinc-800 rounded-2xl p-6 shadow-xs space-y-6">
               <div className="flex items-start justify-between gap-4 pb-5 border-b border-zinc-100 dark:border-zinc-800">
                 <div className="space-y-1">
-                  <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                  <h3 className="text-base font-semibold text-foreground dark:text-zinc-100">
                     Dedicated Phone Line & Workspace
                   </h3>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  <p className="text-xs text-muted-foreground dark:text-muted-foreground">
                     {customerData?.onboarding_form?.integration_description || "Includes virtual number allocation, prompt calibration, and testing."}
                   </p>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-2xl font-bold text-zinc-900 dark:text-zinc-100">
+                  <div className="text-2xl font-bold text-foreground dark:text-zinc-100">
                     {customerData?.onboarding_form?.integration_fee_paise 
                       ? `₹${(customerData.onboarding_form.integration_fee_paise / 100).toLocaleString()}`
                       : "₹15,000"}
                   </div>
-                  <span className="text-[11px] text-zinc-400 font-mono">one-time</span>
+                  <span className="text-[11px] text-muted-foreground font-mono">one-time</span>
                 </div>
               </div>
 
@@ -1486,7 +1486,7 @@ export default function OnboardingPage() {
               >
                 <CreditCard className="w-4 h-4 mr-2" /> Pay Setup Fee & Activate
               </Button>
-              <p className="text-[11px] text-zinc-400 dark:text-zinc-500">
+              <p className="text-[11px] text-muted-foreground dark:text-muted-foreground">
                 Secure checkout via Razorpay · Instant activation upon completion
               </p>
             </div>
@@ -1510,40 +1510,40 @@ export default function OnboardingPage() {
                   <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
                   Application not approved
                 </div>
-                <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+                <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground dark:text-zinc-100">
                   Application Status Update
                 </h1>
-                <p className="text-sm text-zinc-500 dark:text-zinc-400 max-w-md mx-auto leading-relaxed">
+                <p className="text-sm text-muted-foreground dark:text-muted-foreground max-w-md mx-auto leading-relaxed">
                   We are unable to approve your voice agent onboarding application at this time based on our verification criteria.
                 </p>
               </div>
 
               {/* Rejection Details Card */}
-              <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 shadow-xs space-y-5">
+              <div className="bg-white dark:bg-zinc-900 border border-border dark:border-zinc-800 rounded-2xl p-6 shadow-xs space-y-5">
                 <div className="flex items-start gap-3.5">
                   <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
                     <XCircle className="w-5 h-5" />
                   </div>
                   <div className="space-y-1">
-                    <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                    <p className="text-sm font-semibold text-foreground dark:text-zinc-100">
                       Reason for Rejection
                     </p>
-                    <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                    <p className="text-xs text-zinc-600 dark:text-muted-foreground leading-relaxed">
                       {customerData?.rejection_reason || "Verification details did not satisfy our telecom compliance and verification policies."}
                     </p>
                   </div>
                 </div>
 
                 <div className="border-t border-zinc-100 dark:border-zinc-800 pt-4 space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between text-zinc-600 dark:text-zinc-400">
-                    <span className="text-zinc-400 dark:text-zinc-500">Reapplication Eligible In</span>
+                  <div className="flex items-center justify-between text-zinc-600 dark:text-muted-foreground">
+                    <span className="text-muted-foreground dark:text-muted-foreground">Reapplication Eligible In</span>
                     <span className={`font-semibold flex items-center gap-1.5 ${isEligible ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
                       <Clock className="w-3.5 h-3.5" />
                       {isEligible ? "Eligible now" : (customerData?.reapply_countdown || "30d 0h")}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-zinc-600 dark:text-zinc-400">
-                    <span className="text-zinc-400 dark:text-zinc-500">Registered Business</span>
+                  <div className="flex items-center justify-between text-zinc-600 dark:text-muted-foreground">
+                    <span className="text-muted-foreground dark:text-muted-foreground">Registered Business</span>
                     <span className="font-medium text-zinc-800 dark:text-zinc-200">
                       {customerData?.company_name || formData.businessName || "Your Organization"}
                     </span>
@@ -1582,7 +1582,7 @@ export default function OnboardingPage() {
                 )}
                 <a
                   href="mailto:support@talkar.in?subject=Application%20Rejection%20Inquiry"
-                  className="inline-flex items-center justify-center gap-2 h-11 px-6 bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-900 font-medium rounded-xl text-xs transition-colors shadow-xs"
+                  className="inline-flex items-center justify-center gap-2 h-11 px-6 bg-primary hover:bg-primary/90 text-primary-foreground font-medium rounded-xl text-xs transition-colors shadow-xs"
                 >
                   <Mail className="w-4 h-4 text-orange-400 dark:text-orange-500" />
                   Contact Support Team
@@ -1604,43 +1604,43 @@ export default function OnboardingPage() {
           <div className="max-w-xl mx-auto py-10 px-4 space-y-8">
             {/* Minimal Status Header */}
             <div className="text-center space-y-3">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-500/10 border border-zinc-500/20 text-zinc-700 dark:text-zinc-400 text-xs font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-zinc-500" />
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-muted/50 border border-zinc-500/20 text-zinc-700 dark:text-muted-foreground text-xs font-medium">
+                <span className="w-1.5 h-1.5 rounded-full bg-card0" />
                 Account Closed
               </div>
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground dark:text-zinc-100">
                 Workspace Decommissioned
               </h1>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400 max-w-md mx-auto leading-relaxed">
+              <p className="text-sm text-muted-foreground dark:text-muted-foreground max-w-md mx-auto leading-relaxed">
                 This account was permanently closed following prolonged suspension exceeding 45 days.
               </p>
             </div>
 
             {/* Churned Details Card */}
-            <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl p-6 shadow-xs space-y-5">
+            <div className="bg-white dark:bg-zinc-900 border border-border dark:border-zinc-800 rounded-2xl p-6 shadow-xs space-y-5">
               <div className="flex items-start gap-3.5">
-                <div className="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 flex items-center justify-center shrink-0">
-                  <ShieldAlert className="w-5 h-5 text-zinc-500" />
+                <div className="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-border dark:border-zinc-700 text-zinc-600 dark:text-muted-foreground flex items-center justify-center shrink-0">
+                  <ShieldAlert className="w-5 h-5 text-muted-foreground" />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                  <p className="text-sm font-semibold text-foreground dark:text-zinc-100">
                     Resource Release &amp; Closure Notice
                   </p>
-                  <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                  <p className="text-xs text-zinc-600 dark:text-muted-foreground leading-relaxed">
                     All reserved telephony lines (DIDs), speech models, and agent configurations associated with this organization have been released back to the telecom pool.
                   </p>
                 </div>
               </div>
 
               <div className="border-t border-zinc-100 dark:border-zinc-800 pt-4 space-y-2.5 text-xs">
-                <div className="flex items-center justify-between text-zinc-600 dark:text-zinc-400">
-                  <span className="text-zinc-400 dark:text-zinc-500">Account ID</span>
+                <div className="flex items-center justify-between text-zinc-600 dark:text-muted-foreground">
+                  <span className="text-muted-foreground dark:text-muted-foreground">Account ID</span>
                   <span className="font-mono text-zinc-700 dark:text-zinc-300">
                     {customerData?.id || dograhOrgId || "—"}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-zinc-600 dark:text-zinc-400">
-                  <span className="text-zinc-400 dark:text-zinc-500">Status</span>
+                <div className="flex items-center justify-between text-zinc-600 dark:text-muted-foreground">
+                  <span className="text-muted-foreground dark:text-muted-foreground">Status</span>
                   <span className="font-medium text-rose-600 dark:text-rose-400">Churned (Permanent)</span>
                 </div>
               </div>
@@ -1650,7 +1650,7 @@ export default function OnboardingPage() {
             <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
               <a
                 href="mailto:support@talkar.in?subject=Reopen%20Churned%20Account%20Inquiry"
-                className="inline-flex items-center justify-center gap-2 h-11 px-6 bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-900 font-medium rounded-xl text-xs transition-colors shadow-xs"
+                className="inline-flex items-center justify-center gap-2 h-11 px-6 bg-primary hover:bg-primary/90 text-primary-foreground font-medium rounded-xl text-xs transition-colors shadow-xs"
               >
                 <Mail className="w-4 h-4 text-orange-400 dark:text-orange-500" />
                 Contact Talkar Support

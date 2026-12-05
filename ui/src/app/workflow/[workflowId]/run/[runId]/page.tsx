@@ -14,7 +14,7 @@ import {
     Video,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import posthog from 'posthog-js';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -30,6 +30,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ConversationRailFrame, RealtimeFeedback, WorkflowRunLogs } from '@/components/workflow/conversation';
+import { CustomerTranscriptPanel } from '@/components/workflow/conversation/CustomerTranscriptPanel';
 import { PostHogEvent } from '@/constants/posthog-events';
 import { WORKFLOW_RUN_MODES } from '@/constants/workflowRunModes';
 import { useOrganizationTimezone } from '@/hooks/useOrganizationTimezone';
@@ -437,7 +438,7 @@ function SplitTracksSection({
 
         const playbackAudios = getPlaybackAudios(playbackMode);
         const { duration } = getAudioTimelineState(playbackAudios);
-        
+
         if (duration > 0) {
             const newTime = percentage * duration;
             if (userAudioRef.current) userAudioRef.current.currentTime = newTime;
@@ -547,7 +548,7 @@ function SplitTracksSection({
                 >
                     {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
                 </button>
-                <div 
+                <div
                     ref={timelineRef}
                     className={cn(
                         "relative h-24 min-w-0 flex-1 overflow-hidden rounded-lg border border-border/75 bg-secondary/15 transition-colors",
@@ -591,32 +592,29 @@ function RunMetricsSection({
     const metrics = getTranscriptMetrics(logs, gatheredContext);
 
     return (
-        <div className="border border-border bg-card/30 backdrop-blur-md rounded-xl p-5 shadow-xs space-y-4 text-left">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">Session Metrics</span>
-            <div className={`grid grid-cols-2 ${isAdmin ? 'md:grid-cols-5' : 'md:grid-cols-4'} gap-4`}>
-                <div className="space-y-1">
-                    <div className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider">Duration</div>
-                    <div className="text-lg font-black text-foreground">{formatDuration(costInfo?.call_duration_seconds)}</div>
-                </div>
-                <div className="space-y-1 border-l border-border/40 pl-4">
-                    <div className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider">User Turns</div>
-                    <div className="text-lg font-black text-foreground">{metrics.userTurns}</div>
-                </div>
-                <div className="space-y-1 border-l border-border/40 pl-4">
-                    <div className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider">Bot Turns</div>
-                    <div className="text-lg font-black text-foreground">{metrics.botTurns}</div>
-                </div>
-                <div className="space-y-1 border-l border-border/40 pl-4">
-                    <div className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider">Tool Calls</div>
-                    <div className="text-lg font-black text-foreground">{metrics.toolCalls}</div>
-                </div>
-                {isAdmin && (
-                    <div className="space-y-1 border-l border-border/40 pl-4">
-                        <div className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider">Visited Nodes</div>
-                        <div className="text-lg font-black text-foreground">{metrics.visitedNodes}</div>
-                    </div>
-                )}
+        <div className={`grid grid-cols-2 ${isAdmin ? 'md:grid-cols-5' : 'md:grid-cols-4'} divide-y md:divide-y-0 md:divide-x divide-border rounded-lg border border-border bg-card text-left`}>
+            <div className="p-4 space-y-1">
+                <div className="text-xs font-medium text-muted-foreground">Duration</div>
+                <div className="text-xl font-semibold tracking-tight tabular-nums text-foreground">{formatDuration(costInfo?.call_duration_seconds)}</div>
             </div>
+            <div className="p-4 space-y-1">
+                <div className="text-xs font-medium text-muted-foreground">Caller messages</div>
+                <div className="text-xl font-semibold tracking-tight tabular-nums text-foreground">{metrics.userTurns}</div>
+            </div>
+            <div className="p-4 space-y-1">
+                <div className="text-xs font-medium text-muted-foreground">Agent responses</div>
+                <div className="text-xl font-semibold tracking-tight tabular-nums text-foreground">{metrics.botTurns}</div>
+            </div>
+            <div className="p-4 space-y-1">
+                <div className="text-xs font-medium text-muted-foreground">Actions triggered</div>
+                <div className="text-xl font-semibold tracking-tight tabular-nums text-foreground">{metrics.toolCalls}</div>
+            </div>
+            {isAdmin && (
+                <div className="p-4 space-y-1 col-span-2 md:col-span-1">
+                    <div className="text-xs font-medium text-muted-foreground">Visited nodes</div>
+                    <div className="text-xl font-semibold tracking-tight tabular-nums text-foreground">{metrics.visitedNodes}</div>
+                </div>
+            )}
         </div>
     );
 }
@@ -786,6 +784,7 @@ function resolveRunNumbers(run: WorkflowRunResponse | null) {
 
 export default function WorkflowRunPage() {
     const params = useParams();
+    const router = useRouter();
     const [isLoading, setIsLoading] = useState(true);
     const auth = useAuth();
     const organizationTimezone = useOrganizationTimezone();
@@ -880,6 +879,16 @@ export default function WorkflowRunPage() {
     const runId = String(params.runId);
 
     if (isLoading) {
+        const INTERNAL_CONTEXT_KEY_RE = /^(uuid|call_uuid|request_uuid|plivo|provider|runtime_configuration|trigger_mode|telephony_|agent_identifier|workflow_uuid|call_sid|stream_sid|account_sid|workflow_run_id|workflow_id|organization_id|trace_url|token|auth|api_key|caller_number|called_number|is_outbound|campaign_id)/i;
+        const initialContextEntries: Array<[string, unknown]> = [];
+        if (workflowRun?.initial_context && typeof workflowRun.initial_context === "object") {
+            for (const [k, v] of Object.entries(workflowRun.initial_context)) {
+                if (v === null || v === undefined || v === "") continue;
+                if (!isAdmin && INTERNAL_CONTEXT_KEY_RE.test(k)) continue;
+                initialContextEntries.push([k, v]);
+            }
+        }
+
         returnValue = (
             <div className="h-full flex items-center justify-center">
                 <div className="w-full max-w-4xl p-6">
@@ -999,113 +1008,209 @@ export default function WorkflowRunPage() {
         const summarySource = (hasPostCallIntelligence ? postCallData : null) || inCallVariables || workflowRun?.extracted_data;
         const summaryKey = summarySource
             ? Object.keys(summarySource).find((k) => {
-                  const lower = k.toLowerCase();
-                  return lower.includes('summary') || lower.includes('overview') || lower.includes('notes');
-              })
+                const lower = k.toLowerCase();
+                return lower.includes('summary') || lower.includes('overview') || lower.includes('notes');
+            })
             : undefined;
         const summaryText =
             summaryKey && typeof summarySource?.[summaryKey] === 'string'
                 ? String(summarySource[summaryKey])
                 : null;
 
+        const callDisp =
+            (workflowRun?.gathered_context?.mapped_call_disposition as string | undefined) ||
+            (workflowRun?.gathered_context?.call_disposition as string | undefined);
+        const metrics = getTranscriptMetrics(workflowRun?.logs ?? null, workflowRun?.gathered_context ?? null);
+
+        const formatDetailLabel = (raw: string) =>
+            raw
+                .replace(/[_-]+/g, " ")
+                .replace(/([a-z])([A-Z])/g, "$1 $2")
+                .replace(/\b\w/g, (c) => c.toUpperCase());
+
+        const detailEntries: Array<[string, unknown]> = [];
+        const seenKeys = new Set<string>();
+        const addEntries = (obj: Record<string, unknown> | null | undefined) => {
+            if (!obj) return;
+            for (const [k, v] of Object.entries(obj)) {
+                if (v === null || v === undefined || v === "") continue;
+                const clean = k.toLowerCase().replace(/[\s_-]/g, "");
+                if (summaryText && (clean === "callsummary" || clean === "summary" || clean === "conversationsummary")) continue;
+                if (seenKeys.has(clean)) continue;
+                seenKeys.add(clean);
+                detailEntries.push([k, v]);
+            }
+        };
+        if (hasPostCallIntelligence) addEntries(postCallData);
+        if (hasExtractionVariables) addEntries(inCallVariables);
+
+        const INTERNAL_CONTEXT_KEY_RE = /^(uuid|call_uuid|request_uuid|plivo|provider|runtime_configuration|trigger_mode|telephony_|agent_identifier|workflow_uuid|call_sid|stream_sid|account_sid|workflow_run_id|workflow_id|organization_id|trace_url|token|auth|api_key|caller_number|called_number|is_outbound|campaign_id)/i;
+        const initialContextEntries: Array<[string, unknown]> = [];
+        if (workflowRun?.initial_context && typeof workflowRun.initial_context === "object") {
+            for (const [k, v] of Object.entries(workflowRun.initial_context)) {
+                if (v === null || v === undefined || v === "") continue;
+                if (!isAdmin && INTERNAL_CONTEXT_KEY_RE.test(k)) continue;
+                initialContextEntries.push([k, v]);
+            }
+        }
+
         returnValue = (
             <div className={`flex ${RUN_SHELL_HEIGHT_CLASS} min-h-0 w-full overflow-hidden bg-background`}>
                 <div className="min-w-0 flex-1 overflow-y-auto">
-                    <div className="mx-auto w-full max-w-5xl space-y-6 px-6 py-8">
-                        {/* Clean Typography Header Row */}
-                        <div className="flex items-center justify-between border-b border-border/40 pb-5 text-left">
-                            <div className="space-y-2">
-                                <div className="flex items-center gap-3">
-                                    <h1 className="text-xl font-bold tracking-tight text-foreground">{workflowName || "Voice Agent"}</h1>
-                                    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${isTextChatRun ? 'bg-sky-500/5 text-sky-500 border-sky-500/10' : 'bg-emerald-500/5 text-emerald-500 border-emerald-500/10'}`}>
-                                        {isTextChatRun ? 'Text Chat' : 'Completed Call'}
+                    <div className="mx-auto w-full max-w-4xl px-6 py-7 space-y-6 text-left">
+                        {/* Top Navigation & Actions Bar */}
+                        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between border-b border-border pb-5">
+                            <div className="space-y-1.5 min-w-0">
+                                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                    <button
+                                        type="button"
+                                        onClick={() => (typeof window !== "undefined" && window.history.length > 1 ? router.back() : router.push("/runs"))}
+                                        className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                                    >
+                                        ← Back
+                                    </button>
+                                    <Link href="/runs" className="hover:text-foreground transition-colors">
+                                        Call History
+                                    </Link>
+                                    <span>/</span>
+                                    <span className="tabular-nums text-foreground font-medium">#{runId}</span>
+                                    <span className="text-border">·</span>
+                                    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                                        <span className={`h-1.5 w-1.5 rounded-full ${isTextChatRun ? 'bg-sky-500' : 'bg-emerald-500'}`} />
+                                        {isTextChatRun ? 'Text Chat' : 'Completed'}
                                     </span>
                                 </div>
-                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
-                                    {workflowRun?.created_at && (
-                                        <span className="flex items-center gap-1.5">
-                                            <Clock className="w-3.5 h-3.5 text-muted-foreground/60" />
-                                            {formatDateTime(workflowRun.created_at, organizationTimezone)}
-                                        </span>
-                                    )}
-                                    <span className="text-border/60">•</span>
-                                    <span className="flex items-center gap-1">
-                                        <span className="text-muted-foreground/60 uppercase text-[9px] font-bold">Agent ID:</span>
-                                        <span className="font-mono font-bold text-foreground/80">{workflowId}</span>
-                                    </span>
-                                    <span className="text-border/60">•</span>
-                                    <span className="flex items-center gap-1">
-                                        <span className="text-muted-foreground/60 uppercase text-[9px] font-bold">Run ID:</span>
-                                        <span className="font-mono font-bold text-foreground/80">{runId}</span>
-                                    </span>
+                                <h1 className="text-lg font-semibold tracking-tight text-foreground truncate">
+                                    {workflowName || "Voice Agent"}
+                                </h1>
+                            </div>
+
+                            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+                                {!isTextChatRun && (
+                                    <>
+                                        <MediaPreviewButton
+                                            recordingUrl={workflowRun?.recording_url}
+                                            transcriptUrl={workflowRun?.transcript_url}
+                                            runId={Number(params.runId)}
+                                            onOpenPreview={openPreview}
+                                        />
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => downloadFile(workflowRun?.transcript_url ?? null)}
+                                            disabled={!workflowRun?.transcript_url || !auth.isAuthenticated}
+                                            className="h-8 text-xs font-medium gap-1.5"
+                                        >
+                                            <FileText className="w-3.5 h-3.5 text-muted-foreground" />
+                                            Transcript
+                                        </Button>
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => downloadFile(workflowRun?.recording_url ?? null)}
+                                            disabled={!workflowRun?.recording_url || !auth.isAuthenticated}
+                                            className="h-8 text-xs font-medium gap-1.5"
+                                        >
+                                            <Video className="w-3.5 h-3.5 text-muted-foreground" />
+                                            Audio
+                                        </Button>
+                                    </>
+                                )}
+                                {isAdmin && workflowRun?.gathered_context?.trace_url && (
+                                    <Button asChild variant="outline" size="sm" className="h-8 text-xs font-medium gap-1.5">
+                                        <a href={String(workflowRun.gathered_context.trace_url)} target="_blank" rel="noopener noreferrer">
+                                            <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
+                                            Trace
+                                        </a>
+                                    </Button>
+                                )}
+                                {isAdmin && (
+                                    <Button asChild variant="outline" size="sm" ref={customizeButtonRef as any} className="h-8 text-xs font-medium">
+                                        <Link href={`/workflow/${params.workflowId}`}>Customize Agent</Link>
+                                    </Button>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Unified Call Metadata & Metrics Strip */}
+                        <div className="rounded-lg border border-border bg-card divide-y divide-border">
+                            {/* Dedicated From / To Row */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-border">
+                                <div className="px-4 py-3.5 space-y-0.5">
+                                    <span className="text-[11px] text-muted-foreground">From</span>
+                                    <p className="text-sm font-medium text-foreground tabular-nums select-all">
+                                        {isTextChatRun ? "Web User" : (callerNumber || "—")}
+                                    </p>
+                                </div>
+                                <div className="px-4 py-3.5 space-y-0.5">
+                                    <span className="text-[11px] text-muted-foreground">To</span>
+                                    <p className="text-sm font-medium text-foreground tabular-nums select-all">
+                                        {isTextChatRun ? "Web Agent" : (calledNumber || "—")}
+                                    </p>
                                 </div>
                             </div>
-                            <Link href={`/workflow/${params.workflowId}`}>
-                                <Button
-                                    ref={customizeButtonRef}
-                                    className="h-8 rounded-lg bg-cta text-cta-foreground hover:bg-cta/90 shadow-sm font-bold text-xs cursor-pointer gap-1.5"
-                                >
-                                    <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                                    </svg>
-                                    Customize Agent
-                                </Button>
-                            </Link>
+
+                            {/* Direction, Outcome, Date & Time */}
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4">
+                                <div className="space-y-1">
+                                    <span className="text-[11px] text-muted-foreground">Direction</span>
+                                    <p className="text-sm font-medium text-foreground">
+                                        {isTextChatRun ? "Web Chat" : workflowRun?.call_type === "inbound" ? "Inbound" : "Outbound"}
+                                    </p>
+                                </div>
+                                <div className="space-y-1">
+                                    <span className="text-[11px] text-muted-foreground">Outcome</span>
+                                    <p className="text-sm font-medium text-foreground truncate">
+                                        {callDisp ? formatDetailLabel(callDisp) : "Completed"}
+                                    </p>
+                                </div>
+                                <div className="space-y-1">
+                                    <span className="text-[11px] text-muted-foreground">Date & Time</span>
+                                    <p className="text-sm font-medium text-foreground tabular-nums truncate">
+                                        {workflowRun?.created_at ? formatDateTime(workflowRun.created_at, organizationTimezone) : "—"}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className={`grid grid-cols-2 ${isAdmin ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} divide-y sm:divide-y-0 sm:divide-x divide-border bg-muted/20`}>
+                                <div className="px-4 py-3 flex items-center justify-between sm:block sm:space-y-0.5">
+                                    <span className="text-[11px] text-muted-foreground">Duration</span>
+                                    <p className="text-sm font-semibold tabular-nums text-foreground">{formatDuration(workflowRun?.cost_info?.call_duration_seconds)}</p>
+                                </div>
+                                <div className="px-4 py-3 flex items-center justify-between sm:block sm:space-y-0.5">
+                                    <span className="text-[11px] text-muted-foreground">Caller messages</span>
+                                    <p className="text-sm font-semibold tabular-nums text-foreground">{metrics.userTurns}</p>
+                                </div>
+                                <div className="px-4 py-3 flex items-center justify-between sm:block sm:space-y-0.5">
+                                    <span className="text-[11px] text-muted-foreground">Agent responses</span>
+                                    <p className="text-sm font-semibold tabular-nums text-foreground">{metrics.botTurns}</p>
+                                </div>
+                                <div className="px-4 py-3 flex items-center justify-between sm:block sm:space-y-0.5">
+                                    <span className="text-[11px] text-muted-foreground">Actions</span>
+                                    <p className="text-sm font-semibold tabular-nums text-foreground">{metrics.toolCalls}</p>
+                                </div>
+                                {isAdmin && (
+                                    <div className="px-4 py-3 flex items-center justify-between sm:block sm:space-y-0.5 col-span-2 sm:col-span-1">
+                                        <span className="text-[11px] text-muted-foreground">Nodes</span>
+                                        <p className="text-sm font-semibold tabular-nums text-foreground">{metrics.visitedNodes}</p>
+                                    </div>
+                                )}
+                            </div>
                         </div>
 
-                        {/* Session Actions Toolbar */}
-                        <div className="flex flex-wrap items-center gap-3 text-left">
-                            {!isTextChatRun && (
-                                <>
-                                    <MediaPreviewButton
-                                        recordingUrl={workflowRun?.recording_url}
-                                        transcriptUrl={workflowRun?.transcript_url}
-                                        runId={Number(params.runId)}
-                                        onOpenPreview={openPreview}
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={() => downloadFile(workflowRun?.transcript_url ?? null)}
-                                        disabled={!workflowRun?.transcript_url || !auth.isAuthenticated}
-                                        className="flex items-center gap-1.5 px-3 py-1.5 border border-border bg-card/30 hover:bg-muted text-xs font-semibold text-foreground rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-                                    >
-                                        <FileText className="w-3.5 h-3.5 text-muted-foreground" />
-                                        Transcript
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => downloadFile(workflowRun?.recording_url ?? null)}
-                                        disabled={!workflowRun?.recording_url || !auth.isAuthenticated}
-                                        className="flex items-center gap-1.5 px-3 py-1.5 border border-border bg-card/30 hover:bg-muted text-xs font-semibold text-foreground rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-                                    >
-                                        <Video className="w-3.5 h-3.5 text-muted-foreground" />
-                                        Full Recording
-                                    </button>
-                                </>
-                            )}
-                            {workflowRun?.gathered_context?.trace_url && (
-                                <a
-                                    href={String(workflowRun.gathered_context.trace_url)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="flex items-center gap-1.5 px-3 py-1.5 border border-border bg-card/30 hover:bg-muted text-xs font-semibold text-foreground rounded-lg transition-colors cursor-pointer"
-                                >
-                                    <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
-                                    View Trace
-                                </a>
-                            )}
-                        </div>
+                        {/* Editorial Call Summary */}
+                        {summaryText && (
+                            <div className="space-y-2">
+                                <h2 className="text-xs font-semibold text-muted-foreground">Summary</h2>
+                                <p className="border-l-2 border-border pl-4 text-sm text-foreground/90 leading-relaxed">
+                                    {summaryText}
+                                </p>
+                            </div>
+                        )}
 
-                        {/* Visual Call Direction Banner: Caller ──(Called)──> Destination */}
-                        <CallRoutingBanner
-                            callerNumber={callerNumber}
-                            calledNumber={calledNumber}
-                            callType={workflowRun?.call_type}
-                            mode={workflowRun?.mode}
-                            agentName={workflowName}
-                        />
-
-                        {/* Audio visualizer section or custom loader */}
+                        {/* Split Audio Tracks */}
                         {!isTextChatRun && hasSplitTracks && (
                             <SplitTracksSection
                                 userRecordingUrl={userSplitRecordingUrl as string}
@@ -1113,75 +1218,105 @@ export default function WorkflowRunPage() {
                             />
                         )}
 
-                        <RunMetricsSection
-                            costInfo={workflowRun?.cost_info ?? null}
-                            logs={workflowRun?.logs ?? null}
-                            gatheredContext={workflowRun?.gathered_context ?? null}
-                            isAdmin={isAdmin}
-                        />
+                        {/* Captured Information Key-Value Table */}
+                        {detailEntries.length > 0 && (
+                            <div className="space-y-2.5">
+                                <h2 className="text-xs font-semibold text-muted-foreground">Captured Details</h2>
+                                <div className="rounded-lg border border-border bg-card divide-y divide-border">
+                                    {detailEntries.map(([key, val]) => (
+                                        <div key={key} className="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4 px-4 py-3 text-xs">
+                                            <span className="font-medium text-muted-foreground">{formatDetailLabel(key)}</span>
+                                            <span className="sm:col-span-2 text-foreground break-words">
+                                                {typeof val === "object" ? JSON.stringify(val) : String(val)}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
 
-                        <div className="space-y-6">
-                            {/* Executive Summary Hero Banner */}
-                            {summaryText && (
-                                <ExecutiveSummaryHero
-                                    summary={summaryText}
-                                    callDisposition={workflowRun?.gathered_context?.call_disposition as string | null}
-                                    mappedDisposition={workflowRun?.gathered_context?.mapped_call_disposition as string | null}
-                                    isCompleted={workflowRun?.is_completed}
-                                    isPostCallIntelligence={hasPostCallIntelligence}
-                                />
-                            )}
+                        {/* QA Scorecard (if present) */}
+                        {workflowRun?.annotations && Object.keys(workflowRun.annotations).length > 0 && (
+                            <QaScorecardSection annotations={workflowRun.annotations} />
+                        )}
 
-                            {/* Section 1: Post-Call Intelligence (SHOW ONLY IF PRESENT) */}
-                            {hasPostCallIntelligence && postCallData && (
-                                <UniversalIntelligenceGrid
-                                    extractedData={postCallData}
-                                    schema={postCallSchema}
-                                    title="Post-Call Intelligence"
-                                    variant="pci"
-                                    excludeSummary={!!summaryText}
-                                />
-                            )}
+                        {/* Initial Context Key-Value Table (filtered for customers, full for admins) */}
+                        {initialContextEntries.length > 0 && (
+                            <div className="space-y-2.5">
+                                <h2 className="text-xs font-semibold text-muted-foreground">
+                                    {isAdmin ? "Initial Context" : "Lead & Call Context"}
+                                </h2>
+                                <div className="rounded-lg border border-border bg-card divide-y divide-border">
+                                    {initialContextEntries.map(([key, val]) => (
+                                        <div key={key} className="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4 px-4 py-3 text-xs">
+                                            <span className="font-medium text-muted-foreground">{formatDetailLabel(key)}</span>
+                                            <span className="sm:col-span-2 text-foreground break-words">
+                                                {typeof val === "object" ? JSON.stringify(val) : String(val)}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
 
-                            {/* Section 2: Extracted Variables (SHOW ONLY IF PRESENT) */}
-                            {hasExtractionVariables && inCallVariables && (
-                                <UniversalIntelligenceGrid
-                                    extractedData={inCallVariables}
-                                    title="Extracted Variables"
-                                    variant="variables"
-                                    excludeSummary={!hasPostCallIntelligence && !!summaryText}
-                                />
-                            )}
+                        {/* Admin-only internal traversal & raw JSON */}
+                        {isAdmin && workflowRun?.gathered_context && Object.keys(workflowRun.gathered_context).length > 0 && (
+                            <NodeJourneySection gatheredContext={workflowRun.gathered_context} />
+                        )}
 
-                            {/* Section 3: QA & Compliance Evaluation (SHOW ONLY IF PRESENT) */}
-                            {workflowRun?.annotations && Object.keys(workflowRun.annotations).length > 0 && (
-                                <QaScorecardSection annotations={workflowRun.annotations} />
-                            )}
-
-                            {/* Section 4: In-Call Traversal & Context (Node Journey, Disposition & Tags) */}
-                            {workflowRun?.gathered_context && Object.keys(workflowRun.gathered_context).length > 0 && (
-                                <NodeJourneySection gatheredContext={workflowRun.gathered_context} />
-                            )}
-
-                            {/* Section 5: Initial Session Context */}
-                            <BusinessJsonViewer
-                                title="Initial Session Context"
-                                context={workflowRun?.initial_context ?? null}
-                                isAdmin={isAdmin}
-                            />
-                        </div>
+                        {isAdmin && workflowRun && (
+                            <details className="rounded-lg border border-border bg-card">
+                                <summary className="cursor-pointer select-none px-4 py-3 text-xs font-semibold text-muted-foreground hover:text-foreground">
+                                    Raw Run JSON (Admin Only)
+                                </summary>
+                                <div className="border-t border-border p-4">
+                                    <pre className="max-h-96 overflow-auto rounded-md bg-muted/40 p-3 text-[11px] font-mono text-foreground/90">
+                                        {JSON.stringify(
+                                            {
+                                                id: runId,
+                                                workflow_id: workflowId,
+                                                call_type: workflowRun.call_type,
+                                                mode: workflowRun.mode,
+                                                is_completed: workflowRun.is_completed,
+                                                initial_context: workflowRun.initial_context,
+                                                gathered_context: workflowRun.gathered_context,
+                                                extracted_data: workflowRun.extracted_data,
+                                                annotations: workflowRun.annotations,
+                                                cost_info: workflowRun.cost_info,
+                                            },
+                                            null,
+                                            2
+                                        )}
+                                    </pre>
+                                </div>
+                            </details>
+                        )}
                     </div>
                 </div>
 
                 <div className="h-full min-h-0 w-[420px] shrink-0 border-l border-border bg-background p-5">
-                    <ConversationRailFrame className="h-full">
-                        <RealtimeFeedback mode="historical" logs={workflowRun?.logs ?? null} />
-                    </ConversationRailFrame>
+                    {isAdmin ? (
+                        <ConversationRailFrame className="h-full">
+                            <RealtimeFeedback mode="historical" logs={workflowRun?.logs ?? null} />
+                        </ConversationRailFrame>
+                    ) : (
+                        <CustomerTranscriptPanel logs={workflowRun?.logs ?? null} agentName={workflowName ?? undefined} />
+                    )}
                 </div>
             </div>
         );
     }
     else {
+        const INTERNAL_CONTEXT_KEY_RE = /^(uuid|call_uuid|request_uuid|plivo|provider|runtime_configuration|trigger_mode|telephony_|agent_identifier|workflow_uuid|call_sid|stream_sid|account_sid|workflow_run_id|workflow_id|organization_id|trace_url|token|auth|api_key|caller_number|called_number|is_outbound|campaign_id)/i;
+        const initialContextEntries: Array<[string, unknown]> = [];
+        if (workflowRun?.initial_context && typeof workflowRun.initial_context === "object") {
+            for (const [k, v] of Object.entries(workflowRun.initial_context)) {
+                if (v === null || v === undefined || v === "") continue;
+                if (!isAdmin && INTERNAL_CONTEXT_KEY_RE.test(k)) continue;
+                initialContextEntries.push([k, v]);
+            }
+        }
+
         returnValue = (
             <div className="flex h-full items-center justify-center p-6">
                 <Card className="w-full max-w-xl border-border">

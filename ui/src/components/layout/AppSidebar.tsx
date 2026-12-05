@@ -283,13 +283,16 @@ export function AppSidebar() {
               const group = item as SidebarGroupItem;
               return {
                 ...group,
-                items: group.items.filter(subItem => {
-                  const url = subItem.url;
-                  return url ? !TALKAR_CUSTOMER_HIDDEN_URLS.includes(url) : true;
-                })
+                items: group.items
+                  .map(subItem => (subItem.url === "/workflow" ? { ...subItem, url: "/agents" } : subItem))
+                  .filter(subItem => {
+                    const url = subItem.url;
+                    return url ? !TALKAR_CUSTOMER_HIDDEN_URLS.includes(url) : true;
+                  })
               };
             }
-            return item;
+            const single = item as SidebarSingleItem;
+            return single.url === "/workflow" ? { ...single, url: "/agents" } : item;
           }).filter(item => {
             if (item.type === "group") {
               return (item as SidebarGroupItem).items.length > 0;

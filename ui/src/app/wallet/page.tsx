@@ -724,7 +724,7 @@ export default function WalletPage() {
         </div>
       )}
 
-      {isZero && !isActivationNeeded && (
+      {isZero && !isActivationNeeded && (customerStatus === "active" || customerStatus === "suspended") && (
         <div className="border border-rose-500/20 bg-rose-500/5 dark:bg-rose-500/10 p-4 rounded-xl flex items-start gap-3.5 text-rose-800 dark:text-rose-300">
           <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
           <div>
@@ -736,7 +736,7 @@ export default function WalletPage() {
         </div>
       )}
 
-      {isLow && !isZero && (
+      {isLow && !isZero && (customerStatus === "active" || customerStatus === "suspended") && (
         <div className="border border-amber-500/20 bg-amber-500/5 dark:bg-amber-500/10 p-4 rounded-xl flex items-start gap-3.5 text-amber-800 dark:text-amber-300">
           <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
           <div>
@@ -1290,7 +1290,7 @@ export default function WalletPage() {
                   </div>
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <Check className="h-3.5 w-3.5 text-foreground" />
-                    <span>Premium ElevenLabs voice rate (₹18/min)</span>
+                    <span>Premium voice rate (₹18/min)</span>
                   </div>
                 </div>
               </div>

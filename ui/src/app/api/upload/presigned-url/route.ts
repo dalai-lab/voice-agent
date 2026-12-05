@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import fs from "node:fs/promises";
+import path from "node:path";
+import os from "node:os";
 import { getServerBackendUrl } from "@/lib/apiClient";
 import { getServerUser } from "@/lib/auth/server";
+
+const LOCAL_UPLOAD_DIR = path.join(os.tmpdir(), "talkar-onboarding-uploads");
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -92,10 +97,10 @@ export async function POST(request: NextRequest) {
       uploadUrl = `https://${s3Bucket}.s3.${s3Region}.amazonaws.com/${uniqueKey}`;
       fileUrl = `https://${s3Bucket}.s3.${s3Region}.amazonaws.com/${uniqueKey}`;
     } else {
-      // Local dev fallback: route PUT directly through Next.js
+      // Local dev fallback: route PUT & GET directly through Next.js
       const origin = request.nextUrl.origin || "http://localhost:3000";
       uploadUrl = `${origin}/api/upload/presigned-url?key=${encodeURIComponent(uniqueKey)}`;
-      fileUrl = `https://storage.talkar.ai/${uniqueKey}`;
+      fileUrl = `${origin}/api/upload/presigned-url?key=${encodeURIComponent(uniqueKey)}`;
     }
 
     return NextResponse.json({
@@ -119,7 +124,11 @@ export async function PUT(request: NextRequest) {
   // Support direct PUT uploads in local dev / mock scenarios
   try {
     const key = request.nextUrl.searchParams.get("key") || "unknown";
+    const safeKey = key.replace(/[^a-zA-Z0-9._/-]/g, "_").replace(/\.\./g, "_");
+    const targetPath = path.join(LOCAL_UPLOAD_DIR, safeKey);
     const body = await request.arrayBuffer().catch(() => new ArrayBuffer(0));
+    await fs.mkdir(path.dirname(targetPath), { recursive: true });
+    await fs.writeFile(targetPath, Buffer.from(body));
     return NextResponse.json({
       success: true,
       key,
@@ -130,5 +139,23 @@ export async function PUT(request: NextRequest) {
       { error: err.message || "Failed to process upload" },
       { status: 500 }
     );
+  }
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    const key = request.nextUrl.searchParams.get("key") || "";
+    const safeKey = key.replace(/[^a-zA-Z0-9._/-]/g, "_").replace(/\.\./g, "_");
+    const targetPath = path.join(LOCAL_UPLOAD_DIR, safeKey);
+    const data = await fs.readFile(targetPath);
+    const ext = path.extname(safeKey).toLowerCase();
+    const contentType =
+      ext === ".pdf" ? "application/pdf" : ext === ".png" ? "image/png" : "image/jpeg";
+    return new NextResponse(data, {
+      status: 200,
+      headers: { "Content-Type": contentType },
+    });
+  } catch {
+    return NextResponse.json({ error: "File not found" }, { status: 404 });
   }
 }

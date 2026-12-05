@@ -310,6 +310,25 @@ export function WorkflowRunsTable({
     }, [filteredRuns]);
 
     const handleRowClick = (runId: number, runWorkflowId: number) => {
+        if (typeof window !== 'undefined') {
+            try {
+                sessionStorage.setItem(
+                    'talkar_runs_snapshot',
+                    JSON.stringify({
+                        url: window.location.pathname + window.location.search,
+                        scrollY: window.scrollY,
+                        activeTab,
+                        runs,
+                        totalPages,
+                        totalCount,
+                        selectedRowId: runId,
+                        savedAt: Date.now(),
+                    })
+                );
+            } catch {
+                // ignore storage quota errors
+            }
+        }
         router.push(`/workflow/${runWorkflowId}/run/${runId}`);
     };
 
@@ -379,7 +398,7 @@ export function WorkflowRunsTable({
             {loading ? (
                 <div className="space-y-3">
                     {[1, 2, 3, 4].map((i) => (
-                        <div key={i} className="h-14 rounded-xl bg-card border border-border/60 animate-pulse" />
+                        <div key={i} className="h-12 rounded-lg bg-muted/40 border border-border/50" />
                     ))}
                 </div>
             ) : error ? (
@@ -387,96 +406,86 @@ export function WorkflowRunsTable({
                     {error}
                 </div>
             ) : visibleRuns.length === 0 ? (
-                <div className="flex flex-col items-center justify-center text-center py-16 px-6 max-w-sm mx-auto border border-border/60 bg-card rounded-xl shadow-xs">
+                <div className="flex flex-col items-center justify-center text-center py-16 px-6 max-w-sm mx-auto border border-border bg-card rounded-lg">
                     <Phone className="h-8 w-8 text-muted-foreground/30 stroke-1 mb-2" />
                     <p className="text-sm font-semibold text-foreground">No call logs found</p>
                     <p className="text-xs text-muted-foreground leading-relaxed mt-1">{emptyMessage}</p>
                 </div>
             ) : (
                 <div className="space-y-4">
-                    {/* Quick Filter & View Control Bar */}
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        {/* Status Filters */}
-                        <div className="flex items-center gap-1.5 p-1 bg-muted/30 border border-border/60 rounded-xl overflow-x-auto w-fit max-w-full">
-                            {(
-                                [
-                                    {
-                                        id: 'all' as const,
-                                        label: 'All Calls',
-                                        count: activeTab === 'all' && totalCount !== undefined ? totalCount : visibleRuns.length,
-                                    },
-                                    {
-                                        id: 'completed' as const,
-                                        label: 'Completed',
-                                        count: activeTab === 'completed' && totalCount !== undefined ? totalCount : visibleRuns.filter(r => r.is_completed).length,
-                                    },
-                                    {
-                                        id: 'in_progress' as const,
-                                        label: 'In Progress',
-                                        count: activeTab === 'in_progress' && totalCount !== undefined ? totalCount : visibleRuns.filter(r => !r.is_completed).length,
-                                    },
-                                    {
-                                        id: 'telephony' as const,
-                                        label: 'Telephony',
-                                        count: activeTab === 'telephony' && totalCount !== undefined ? totalCount : visibleRuns.filter(r => !isWebCall(r)).length,
-                                    },
-                                    {
-                                        id: 'web' as const,
-                                        label: 'Web Calls',
-                                        count: activeTab === 'web' && totalCount !== undefined ? totalCount : visibleRuns.filter(r => isWebCall(r)).length,
-                                    },
-                                ]
-                            ).map((tab) => {
-                                const isActive = activeTab === tab.id;
-                                return (
-                                    <button
-                                        key={tab.id}
-                                        type="button"
-                                        onClick={() => handleTabClick(tab.id)}
-                                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
-                                            isActive
-                                                ? "bg-background text-foreground font-semibold shadow-xs border border-border/70"
-                                                : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
-                                        }`}
-                                    >
-                                        <span>{tab.label}</span>
-                                        <span className={`text-xs px-2 py-0.5 rounded-full font-medium tabular-nums ${
-                                            isActive
-                                                ? "bg-muted text-foreground font-semibold"
-                                                : "bg-muted/60 text-muted-foreground"
-                                        }`}>
-                                            {tab.count}
-                                        </span>
-                                    </button>
-                                );
-                            })}
-                        </div>
+                    {/* Underline Tab Bar (Stripe / Linear style) */}
+                    <div className="border-b border-border flex items-center gap-6 overflow-x-auto">
+                        {(
+                            [
+                                {
+                                    id: 'all' as const,
+                                    label: 'All Calls',
+                                    count: activeTab === 'all' && totalCount !== undefined ? totalCount : visibleRuns.length,
+                                },
+                                {
+                                    id: 'completed' as const,
+                                    label: 'Completed',
+                                    count: activeTab === 'completed' && totalCount !== undefined ? totalCount : visibleRuns.filter(r => r.is_completed).length,
+                                },
+                                {
+                                    id: 'in_progress' as const,
+                                    label: 'In Progress',
+                                    count: activeTab === 'in_progress' && totalCount !== undefined ? totalCount : visibleRuns.filter(r => !r.is_completed).length,
+                                },
+                                {
+                                    id: 'telephony' as const,
+                                    label: 'Telephony',
+                                    count: activeTab === 'telephony' && totalCount !== undefined ? totalCount : visibleRuns.filter(r => !isWebCall(r)).length,
+                                },
+                                {
+                                    id: 'web' as const,
+                                    label: 'Web Calls',
+                                    count: activeTab === 'web' && totalCount !== undefined ? totalCount : visibleRuns.filter(r => isWebCall(r)).length,
+                                },
+                            ]
+                        ).map((tab) => {
+                            const isActive = activeTab === tab.id;
+                            return (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    onClick={() => handleTabClick(tab.id)}
+                                    className={`inline-flex items-center gap-2 pb-2.5 -mb-px text-xs transition-colors cursor-pointer whitespace-nowrap border-b-2 ${
+                                        isActive
+                                            ? "border-foreground text-foreground font-semibold"
+                                            : "border-transparent text-muted-foreground hover:text-foreground font-medium"
+                                    }`}
+                                >
+                                    <span>{tab.label}</span>
+                                    <span className={`text-[11px] px-1.5 py-0.5 rounded-md tabular-nums ${
+                                        isActive
+                                            ? "bg-muted text-foreground font-medium"
+                                            : "text-muted-foreground/80"
+                                    }`}>
+                                        {tab.count}
+                                    </span>
+                                </button>
+                            );
+                        })}
                     </div>
 
                     {/* Framed Modern Table Container */}
-                    <div className="w-full rounded-xl border border-border/70 bg-card overflow-hidden shadow-2xs">
+                    <div className="w-full rounded-lg border border-border bg-card overflow-hidden">
                         <div className="overflow-x-auto">
                             <Table>
                                 <TableHeader>
-                                    <TableRow className="bg-muted/30 border-b border-border/70 hover:bg-transparent">
-                                        <TableHead className="w-8 py-3.5 px-2 text-center"></TableHead>
-                                        <TableHead className="font-semibold text-xs text-muted-foreground py-3.5 px-3.5 w-14">ID</TableHead>
-                                        <TableHead className="font-semibold text-xs text-muted-foreground py-3.5 px-3.5 whitespace-nowrap min-w-[130px]">
-                                            Phone Number
-                                        </TableHead>
-                                        <TableHead className="font-semibold text-xs text-muted-foreground py-3.5 px-3.5 whitespace-nowrap min-w-[130px]">
-                                            Called Number
-                                        </TableHead>
+                                    <TableRow className="bg-muted/20 border-b border-border hover:bg-transparent">
+                                        <TableHead className="w-8 py-3 px-2 text-center"></TableHead>
+                                        <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap">Call</TableHead>
+                                        <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap">Participants</TableHead>
                                         {!workflowId && (
-                                            <TableHead className="font-semibold text-xs text-muted-foreground py-3.5 px-3.5 min-w-[160px]">
+                                            <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5">
                                                 Agent
                                             </TableHead>
                                         )}
-                                        <TableHead className="font-semibold text-xs text-muted-foreground py-3.5 px-3.5 w-28">Status</TableHead>
-                                        <TableHead className="font-semibold text-xs text-muted-foreground py-3.5 px-3.5 whitespace-nowrap min-w-[100px]">Time</TableHead>
-                                        <TableHead className="font-semibold text-xs text-muted-foreground py-3.5 px-3.5 w-24">Type</TableHead>
+                                        <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap">Outcome</TableHead>
                                         <TableHead
-                                            className="font-semibold text-xs text-muted-foreground py-3.5 px-3.5 cursor-pointer hover:bg-accent/40 select-none whitespace-nowrap w-24"
+                                            className="font-medium text-xs text-muted-foreground py-3 px-3.5 cursor-pointer hover:text-foreground select-none whitespace-nowrap"
                                             onClick={() => onSort?.('duration')}
                                         >
                                             <div className="flex items-center gap-1">
@@ -488,13 +497,12 @@ export function WorkflowRunsTable({
                                                 )}
                                             </div>
                                         </TableHead>
-                                        <TableHead className="font-semibold text-xs text-muted-foreground py-3.5 px-3.5 whitespace-nowrap min-w-[140px]">Disposition</TableHead>
 
                                         {/* Usage Column: Hidden per user preference (DO NOT REMOVE) */}
-                                        <TableHead className={showUsageColumn ? "font-semibold text-xs text-muted-foreground py-3.5 px-3.5 whitespace-nowrap min-w-[180px]" : "hidden"}>
+                                        <TableHead className={showUsageColumn ? "font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap" : "hidden"}>
                                             Usage
                                         </TableHead>
-                                        <TableHead className="font-semibold text-xs text-muted-foreground py-3.5 px-3.5 text-right pr-4 w-24 whitespace-nowrap">Actions</TableHead>
+                                        <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 text-right pr-4 w-24 whitespace-nowrap">Actions</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
@@ -513,15 +521,14 @@ export function WorkflowRunsTable({
                                     ) : (
                                         groupedRuns.map((group) => (
                                             <React.Fragment key={group.dateSection}>
-                                                <TableRow className="bg-muted/20 hover:bg-muted/20 border-y border-border/50">
-                                                    <TableCell colSpan={40} className="py-2.5 px-4">
-                                                        <div className="flex items-center gap-2">
-                                                            <Calendar className="h-3.5 w-3.5 text-muted-foreground/70" />
-                                                            <span className="font-semibold text-xs text-foreground/90">
+                                                <TableRow className="bg-muted/15 hover:bg-muted/15 border-y border-border/50">
+                                                    <TableCell colSpan={40} className="py-2 px-4">
+                                                        <div className="flex items-center gap-2 text-[11px]">
+                                                            <span className="font-medium text-foreground/80">
                                                                 {group.dateSection}
                                                             </span>
-                                                            <span className="text-xs text-muted-foreground/70 tabular-nums font-normal">
-                                                                • {group.items.length} {group.items.length === 1 ? 'call' : 'calls'}
+                                                            <span className="text-muted-foreground tabular-nums">
+                                                                · {group.items.length} {group.items.length === 1 ? 'call' : 'calls'}
                                                             </span>
                                                         </div>
                                                     </TableCell>
@@ -566,127 +573,106 @@ export function WorkflowRunsTable({
                                                                     )}
                                                                 </TableCell>
 
-                                                                {/* ID */}
-                                                                <TableCell className="text-xs text-muted-foreground/80 hover:text-foreground font-normal py-3 px-3.5 tabular-nums">
-                                                                    #{run.id}
-                                                                </TableCell>
-
-                                                                {/* Phone Number (Caller / From) */}
-                                                                        <TableCell className="py-3 px-3.5 whitespace-nowrap">
-                                                                            {callerNumber ? (
-                                                                                <span className="text-[13px] font-medium text-foreground tabular-nums select-all">
-                                                                                    {callerNumber}
-                                                                                </span>
-                                                                            ) : isWebMode ? (
-                                                                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-muted/60 text-muted-foreground border border-border/40">
-                                                                                    <Globe className="h-3 w-3 text-sky-500" />
-                                                                                    Web User
-                                                                                </span>
-                                                                            ) : (
-                                                                                <span className="text-xs text-muted-foreground/40 font-normal">—</span>
-                                                                            )}
-                                                                        </TableCell>
-
-                                                                        {/* Called Number (Destination / To) */}
-                                                                        <TableCell className="py-3 px-3.5 whitespace-nowrap">
-                                                                            {calledNumber ? (
-                                                                                <span className="text-[13px] font-normal text-muted-foreground tabular-nums select-all">
-                                                                                    {calledNumber}
-                                                                                </span>
-                                                                            ) : isWebMode ? (
-                                                                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-muted/30 text-muted-foreground/80 border border-border/30">
-                                                                                    <Globe className="h-3 w-3 text-muted-foreground/60" />
-                                                                                    Web Agent
-                                                                                </span>
-                                                                            ) : (
-                                                                                <span className="text-xs text-muted-foreground/40 font-normal">—</span>
-                                                                            )}
-                                                                        </TableCell>
-
-                                                                        {/* Agent Name */}
-                                                                        {!workflowId && (
-                                                                            <TableCell className="py-3 px-3.5 max-w-[220px]">
-                                                                                <span
-                                                                                    className="text-[13px] font-medium text-foreground truncate block hover:text-primary transition-colors"
-                                                                                    title={(run as any).workflow_name || `Agent #${run.workflow_id}`}
-                                                                                >
-                                                                                    {(run as any).workflow_name || `Agent #${run.workflow_id}`}
-                                                                                </span>
-                                                                            </TableCell>
-                                                                        )}
-
-                                                                        {/* Status */}
-                                                                        <TableCell className="py-3 px-3.5 whitespace-nowrap">
-                                                                            {run.is_completed ? (
-                                                                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                                                                                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                                                                                    Completed
-                                                                                </span>
-                                                                            ) : (
-                                                                                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20">
-                                                                                    <span className="h-1.5 w-1.5 rounded-full bg-sky-500 animate-pulse" />
-                                                                                    In Progress
-                                                                                </span>
-                                                                            )}
-                                                                        </TableCell>
-
-                                                                        {/* Time */}
-                                                                        <TableCell
-                                                                            className="text-[13px] text-muted-foreground whitespace-nowrap py-3 px-3.5 tabular-nums"
-                                                                            title={formatDateTime(run.created_at, organizationTimezone)}
-                                                                        >
-                                                                            {formatTimeOnly(run.created_at)}
-                                                                        </TableCell>
-
-                                                                        {/* Call Type */}
-                                                                        <TableCell className="py-3 px-3.5 whitespace-nowrap">
-                                                                            <div className="flex items-center gap-1.5 flex-wrap">
-                                                                                <CallTypeCell mode={run.mode} callType={run.call_type} />
-                                                                                {(() => {
-                                                                                    const initCtx = run.initial_context as Record<string, any> | undefined;
-                                                                                    const isRetry = initCtx?.is_retry;
-                                                                                    const attempt = initCtx?.retry_attempt;
-                                                                                    const reason = initCtx?.retry_reason;
-                                                                                    if (isRetry || attempt) {
-                                                                                        return (
-                                                                                            <span
-                                                                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30"
-                                                                                                title={reason ? `Retry #${attempt} due to ${reason}` : `Retry #${attempt}`}
-                                                                                        >
-                                                                                            Retry #{attempt || 1}
-                                                                                            {reason && <span className="font-normal opacity-80">({reason})</span>}
-                                                                                        </span>
-                                                                                    );
-                                                                                }
-                                                                                return null;
-                                                                            })()}
+                                                                {/* Call: ID + Type + Retry */}
+                                                                <TableCell className="py-2.5 px-3.5 whitespace-nowrap">
+                                                                    <div className="flex flex-col gap-0.5">
+                                                                        <div className="flex items-center gap-2">
+                                                                            <span className="text-[13px] font-medium text-foreground tabular-nums">#{run.id}</span>
+                                                                            <span className="text-[11px] text-muted-foreground">
+                                                                                {isWebMode ? "Web" : run.call_type === "inbound" ? "Inbound" : "Outbound"}
+                                                                            </span>
                                                                         </div>
-                                                                    </TableCell>
-
-                                                                    {/* Duration */}
-                                                                    <TableCell className="text-[13px] font-medium text-foreground whitespace-nowrap py-3 px-3.5 tabular-nums">
-                                                                        {formatCallDuration(durationSecs)}
-                                                                    </TableCell>
-
-                                                                    {/* Disposition */}
-                                                                    <TableCell className="py-3 px-3.5 whitespace-nowrap">
                                                                         {(() => {
-                                                                            const rawDisp =
-                                                                                (run.gathered_context?.mapped_call_disposition as string | undefined) ||
-                                                                                ((run as any).disposition as string | undefined) ||
-                                                                                (run.gathered_context?.call_disposition as string | undefined) ||
-                                                                                (run.gathered_context?.disposition as string | undefined);
-                                                                            if (rawDisp) {
-                                                                                const { label: dispLabel, className: dispClass } = getDispositionBadge(rawDisp);
+                                                                            const initCtx = run.initial_context as Record<string, any> | undefined;
+                                                                            const isRetry = initCtx?.is_retry;
+                                                                            const attempt = initCtx?.retry_attempt;
+                                                                            const reason = initCtx?.retry_reason;
+                                                                            if (isRetry || attempt) {
                                                                                 return (
-                                                                                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap shadow-2xs ${dispClass}`}>
-                                                                                        {dispLabel}
+                                                                                    <span
+                                                                                        className="text-[11px] text-amber-600 dark:text-amber-400"
+                                                                                        title={reason ? `Retry #${attempt} due to ${reason}` : `Retry #${attempt}`}
+                                                                                    >
+                                                                                        Retry #{attempt || 1}{reason ? ` · ${reason}` : ""}
                                                                                     </span>
                                                                                 );
                                                                             }
-                                                                            return <span className="text-xs text-muted-foreground/40 font-normal">—</span>;
+                                                                            return null;
                                                                         })()}
+                                                                    </div>
+                                                                </TableCell>
+
+                                                                {/* Participants (Primary + Secondary number) */}
+                                                                <TableCell className="py-2.5 px-3.5 whitespace-nowrap">
+                                                                    <div className="flex flex-col gap-0.5">
+                                                                        {isWebMode ? (
+                                                                            <>
+                                                                                <span className="text-[13px] font-medium text-foreground">Web User</span>
+                                                                                <span className="text-[11px] text-muted-foreground">Web Agent</span>
+                                                                            </>
+                                                                        ) : (
+                                                                            <>
+                                                                                <span className="text-[13px] font-medium text-foreground tabular-nums select-all">
+                                                                                    {calledNumber || callerNumber || "—"}
+                                                                                </span>
+                                                                                {callerNumber && calledNumber && (
+                                                                                    <span className="text-[11px] text-muted-foreground tabular-nums select-all">
+                                                                                        from {callerNumber}
+                                                                                    </span>
+                                                                                )}
+                                                                            </>
+                                                                        )}
+                                                                    </div>
+                                                                </TableCell>
+
+                                                                {/* Agent Name */}
+                                                                {!workflowId && (
+                                                                    <TableCell className="py-2.5 px-3.5 max-w-[260px]">
+                                                                        <span
+                                                                            className="text-[13px] font-medium text-foreground truncate block hover:text-primary transition-colors"
+                                                                            title={(run as any).workflow_name || `Agent #${run.workflow_id}`}
+                                                                        >
+                                                                            {(run as any).workflow_name || `Agent #${run.workflow_id}`}
+                                                                        </span>
                                                                     </TableCell>
+                                                                )}
+
+                                                                {/* Outcome (Status dot + Disposition) */}
+                                                                <TableCell className="py-2.5 px-3.5 whitespace-nowrap">
+                                                                    {(() => {
+                                                                        const rawDisp =
+                                                                            (run.gathered_context?.mapped_call_disposition as string | undefined) ||
+                                                                            ((run as any).disposition as string | undefined) ||
+                                                                            (run.gathered_context?.call_disposition as string | undefined) ||
+                                                                            (run.gathered_context?.disposition as string | undefined);
+                                                                        const label = rawDisp
+                                                                            ? getDispositionBadge(rawDisp).label
+                                                                            : run.is_completed
+                                                                                ? "Completed"
+                                                                                : "In Progress";
+                                                                        return (
+                                                                            <span className="inline-flex items-center gap-2 text-[13px] text-foreground/90">
+                                                                                <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${run.is_completed ? "bg-emerald-500" : "bg-sky-500"}`} />
+                                                                                {label}
+                                                                            </span>
+                                                                        );
+                                                                    })()}
+                                                                </TableCell>
+
+                                                                {/* Duration & Time */}
+                                                                <TableCell
+                                                                    className="py-2.5 px-3.5 whitespace-nowrap tabular-nums"
+                                                                    title={formatDateTime(run.created_at, organizationTimezone)}
+                                                                >
+                                                                    <div className="flex flex-col gap-0.5">
+                                                                        <span className="text-[13px] font-medium text-foreground">
+                                                                            {formatCallDuration(durationSecs)}
+                                                                        </span>
+                                                                        <span className="text-[11px] text-muted-foreground">
+                                                                            {formatTimeOnly(run.created_at)}
+                                                                        </span>
+                                                                    </div>
+                                                                </TableCell>
 
                                                                     {/* Usage Cell: Hidden per user preference (DO NOT REMOVE) */}
                                                                     <TableCell className={showUsageColumn ? "py-3 px-3.5" : "hidden"}>
@@ -712,7 +698,7 @@ export function WorkflowRunsTable({
                                                                         variant="ghost"
                                                                         size="icon"
                                                                         className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted"
-                                                                        onClick={() => router.push(`/workflow/${run.workflow_id}/run/${run.id}`)}
+                                                                        onClick={() => handleRowClick(run.id, run.workflow_id)}
                                                                         title="View Call Details"
                                                                     >
                                                                         <ArrowRight className="h-3.5 w-3.5" />

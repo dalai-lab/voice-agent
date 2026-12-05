@@ -63,65 +63,53 @@ export function OverviewAnalytics() {
             try {
                 setLoading(true);
 
-                // 1. Fetch Workflow Summary for active agents count
+                // Run all 5 dashboard queries in parallel instead of sequentially
+                const [summarySettled, campaignSettled, periodSettled, dailySettled, usageSettled] = await Promise.allSettled([
+                    getWorkflowsSummaryApiV1WorkflowSummaryGet(),
+                    getCampaignsApiV1CampaignGet(),
+                    getCurrentPeriodUsageApiV1OrganizationsUsageCurrentPeriodGet(),
+                    getDailyUsageBreakdownApiV1OrganizationsUsageDailyBreakdownGet({ query: { days: 14 } }),
+                    getUsageHistoryApiV1OrganizationsUsageRunsGet({ query: { limit: 50 } }),
+                ]);
+
                 let activeAgentsCount = 0;
-                try {
-                    const summaryRes = await getWorkflowsSummaryApiV1WorkflowSummaryGet();
-                    if (summaryRes.data) {
-                        activeAgentsCount = (summaryRes.data as any).active_count ?? (summaryRes.data as any).total_count ?? 0;
-                    }
-                } catch (e) {
-                    console.error("Failed to fetch workflow summary:", e);
+                if (summarySettled.status === "fulfilled" && summarySettled.value.data) {
+                    const sd = summarySettled.value.data as any;
+                    activeAgentsCount = sd.active_count ?? sd.total_count ?? 0;
                 }
 
-                // 2. Fetch Active Campaigns
-                try {
-                    const campaignRes = await getCampaignsApiV1CampaignGet();
-                    if (campaignRes.data) {
-                        const campaigns = (campaignRes.data as any).campaigns || campaignRes.data || [];
-                        setActiveCampaigns(campaigns.slice(0, 3));
-                    }
-                } catch (e) {
-                    console.error("Failed to fetch campaigns:", e);
+                if (campaignSettled.status === "fulfilled" && campaignSettled.value.data) {
+                    const cd = campaignSettled.value.data as any;
+                    const campaigns = cd.campaigns || cd || [];
+                    setActiveCampaigns(campaigns.slice(0, 3));
                 }
 
-
-                // 4. Fetch Period Usage & Daily Breakdown
-                const periodRes = await getCurrentPeriodUsageApiV1OrganizationsUsageCurrentPeriodGet();
-                const period = periodRes.data;
+                const period = periodSettled.status === "fulfilled" ? periodSettled.value.data : undefined;
 
                 let totalCallsFromDaily = 0;
-                try {
-                    const dailyRes = await getDailyUsageBreakdownApiV1OrganizationsUsageDailyBreakdownGet({
-                        query: { days: 14 }
-                    });
-                    if (dailyRes.data?.breakdown) {
-                        const formattedDaily = dailyRes.data.breakdown.map(day => {
-                            totalCallsFromDaily += day.call_count || 0;
-                            return {
-                                date: new Date(day.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
-                                Calls: day.call_count,
-                                Minutes: Math.round(day.minutes * 10) / 10
-                            };
-                        }).reverse();
-                        setDailyData(formattedDaily);
-                    }
-                } catch (e) {
-                    console.error("Failed to fetch daily breakdown:", e);
+                let hasDailyData = false;
+                if (dailySettled.status === "fulfilled" && dailySettled.value.data?.breakdown) {
+                    const formattedDaily = dailySettled.value.data.breakdown.map(day => {
+                        totalCallsFromDaily += day.call_count || 0;
+                        return {
+                            date: new Date(day.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+                            Calls: day.call_count,
+                            Minutes: Math.round(day.minutes * 10) / 10
+                        };
+                    }).reverse();
+                    hasDailyData = formattedDaily.length > 0;
+                    setDailyData(formattedDaily);
                 }
 
-                // 5. Fetch Usage History for Dispositions, Transfer Rate, Resolution & Recent Runs
-                const usageRes = await getUsageHistoryApiV1OrganizationsUsageRunsGet({
-                    query: { limit: 50 }
-                });
+                const usageRes = usageSettled.status === "fulfilled" ? usageSettled.value : null;
 
-                if (usageRes.data) {
+                if (usageRes?.data) {
                     const runs = usageRes.data.runs || [];
                     const totalCount = usageRes.data.total_count || runs.length;
                     setRecentRuns(runs.slice(0, 5));
 
                     // Fallback: If daily usage endpoint was empty or errored, aggregate daily trend from runs
-                    if (dailyData.length === 0 && runs.length > 0) {
+                    if (!hasDailyData && runs.length > 0) {
                         const dailyMap: Record<string, { calls: number; minutes: number }> = {};
                         runs.forEach(r => {
                             if (r.created_at) {
@@ -216,56 +204,46 @@ export function OverviewAnalytics() {
 
     return (
         <div className="space-y-6">
-            {/* Minimal KPI Cards Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                <div className="p-4 rounded-lg border border-border/50 bg-card flex items-center justify-between shadow-2xs">
-                    <div className="space-y-1">
-                        <p className="text-[11px] font-semibold text-muted-foreground tracking-wide uppercase">Total Calls</p>
-                        <p className="text-2xl font-bold tracking-tight text-foreground">{kpiData?.calls || 0}</p>
+            {/* Unified Business SaaS KPI Bar */}
+            <div className="grid grid-cols-2 lg:grid-cols-5 divide-y lg:divide-y-0 lg:divide-x divide-border rounded-lg border border-border bg-card">
+                <div className="p-4 sm:p-5 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+                        <span>Total calls</span>
+                        <Phone className="w-3.5 h-3.5 text-muted-foreground/60" />
                     </div>
-                    <div className="p-2.5 rounded-lg bg-pink-500/10 text-pink-600 dark:text-pink-400 border border-pink-500/20">
-                        <Phone className="w-4 h-4" />
-                    </div>
+                    <p className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">{kpiData?.calls || 0}</p>
                 </div>
 
-                <div className="p-4 rounded-lg border border-border/50 bg-card flex items-center justify-between shadow-2xs">
-                    <div className="space-y-1">
-                        <p className="text-[11px] font-semibold text-muted-foreground tracking-wide uppercase">Total Talk Time</p>
-                        <p className="text-2xl font-bold tracking-tight text-foreground">{kpiData?.talkTimeFormatted || "0m"}</p>
+                <div className="p-4 sm:p-5 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+                        <span>Talk time</span>
+                        <Clock className="w-3.5 h-3.5 text-muted-foreground/60" />
                     </div>
-                    <div className="p-2.5 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
-                        <Clock className="w-4 h-4" />
-                    </div>
+                    <p className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">{kpiData?.talkTimeFormatted || "0m"}</p>
                 </div>
 
-                <div className="p-4 rounded-lg border border-border/50 bg-card flex items-center justify-between shadow-2xs">
-                    <div className="space-y-1">
-                        <p className="text-[11px] font-semibold text-muted-foreground tracking-wide uppercase">Resolution Rate</p>
-                        <p className="text-2xl font-bold tracking-tight text-foreground">{kpiData?.resolutionRate || 0}%</p>
+                <div className="p-4 sm:p-5 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+                        <span>Resolution rate</span>
+                        <CheckCircle2 className="w-3.5 h-3.5 text-muted-foreground/60" />
                     </div>
-                    <div className="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                        <CheckCircle2 className="w-4 h-4" />
-                    </div>
+                    <p className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">{kpiData?.resolutionRate || 0}%</p>
                 </div>
 
-                <div className="p-4 rounded-lg border border-border/50 bg-card flex items-center justify-between shadow-2xs">
-                    <div className="space-y-1">
-                        <p className="text-[11px] font-semibold text-muted-foreground tracking-wide uppercase">Transfer Rate</p>
-                        <p className="text-2xl font-bold tracking-tight text-foreground">{kpiData?.transferRate || 0}%</p>
+                <div className="p-4 sm:p-5 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+                        <span>Transfer rate</span>
+                        <PhoneForwarded className="w-3.5 h-3.5 text-muted-foreground/60" />
                     </div>
-                    <div className="p-2.5 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-                        <PhoneForwarded className="w-4 h-4" />
-                    </div>
+                    <p className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">{kpiData?.transferRate || 0}%</p>
                 </div>
 
-                <div className="p-4 rounded-lg border border-border/50 bg-card flex items-center justify-between shadow-2xs sm:col-span-2 lg:col-span-1">
-                    <div className="space-y-1">
-                        <p className="text-[11px] font-semibold text-muted-foreground tracking-wide uppercase">Active Agents</p>
-                        <p className="text-2xl font-bold tracking-tight text-foreground">{kpiData?.activeAgents || 0}</p>
+                <div className="p-4 sm:p-5 space-y-1.5 col-span-2 lg:col-span-1">
+                    <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+                        <span>Active agents</span>
+                        <Bot className="w-3.5 h-3.5 text-muted-foreground/60" />
                     </div>
-                    <div className="p-2.5 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                        <Bot className="w-4 h-4" />
-                    </div>
+                    <p className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">{kpiData?.activeAgents || 0}</p>
                 </div>
             </div>
 
@@ -274,25 +252,26 @@ export function OverviewAnalytics() {
                 {/* 14-Day Call Activity Trend Chart */}
                 <div className="p-5 rounded-lg border border-border/50 bg-card shadow-2xs space-y-4">
                     <div className="flex items-center justify-between border-b border-border/30 pb-3">
-                        <h3 className="text-xs font-semibold text-foreground tracking-wide flex items-center gap-2">
-                            <TrendingUp className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                            Call Volume Trend (Last 14 Days)
+                        <h3 className="text-xs font-semibold text-foreground">
+                            Call volume
                         </h3>
+                        <span className="text-xs text-muted-foreground">Last 14 days</span>
                     </div>
-                    <div className="h-52 flex items-center justify-center">
+                    <div className="h-44 flex items-center justify-center">
                         {dailyData.length > 0 ? (
                             <ResponsiveContainer width="100%" height="100%">
-                                <AreaChart data={dailyData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                                <AreaChart data={dailyData} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
                                     <defs>
                                         <linearGradient id="callTrendGradient" x1="0" y1="0" x2="0" y2="1">
-                                            <stop offset="5%" stopColor="var(--primary)" stopOpacity={0.2} />
-                                            <stop offset="95%" stopColor="var(--primary)" stopOpacity={0.0} />
+                                            <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.18} />
+                                            <stop offset="100%" stopColor="#3b82f6" stopOpacity={0.0} />
                                         </linearGradient>
                                     </defs>
-                                    <CartesianGrid strokeDasharray="2 2" vertical={false} stroke="var(--border)" opacity={0.4} />
-                                    <XAxis dataKey="date" tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }} tickLine={false} axisLine={false} />
-                                    <YAxis tick={{ fontSize: 10, fill: 'var(--muted-foreground)' }} tickLine={false} axisLine={false} />
+                                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" opacity={0.5} />
+                                    <XAxis dataKey="date" minTickGap={24} tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} tickLine={false} axisLine={false} />
+                                    <YAxis tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} tickLine={false} axisLine={false} />
                                     <Tooltip
+                                        cursor={{ stroke: 'var(--border)', strokeWidth: 1 }}
                                         contentStyle={{
                                             backgroundColor: 'var(--popover)',
                                             borderColor: 'var(--border)',
@@ -301,8 +280,18 @@ export function OverviewAnalytics() {
                                             color: 'var(--popover-foreground)',
                                             boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)'
                                         }}
+                                        itemStyle={{ color: 'var(--popover-foreground)' }}
+                                        labelStyle={{ color: 'var(--popover-foreground)' }}
                                     />
-                                    <Area type="monotone" dataKey="Calls" stroke="var(--primary)" strokeWidth={1.5} fillOpacity={1} fill="url(#callTrendGradient)" />
+                                    <Area
+                                        type="monotone"
+                                        dataKey="Calls"
+                                        stroke="#3b82f6"
+                                        strokeWidth={2}
+                                        fillOpacity={1}
+                                        fill="url(#callTrendGradient)"
+                                        activeDot={{ r: 4, fill: '#3b82f6', stroke: 'var(--card)', strokeWidth: 2 }}
+                                    />
                                 </AreaChart>
                             </ResponsiveContainer>
                         ) : (
@@ -315,48 +304,83 @@ export function OverviewAnalytics() {
                     </div>
                 </div>
 
-                {/* Outcomes Breakdown Chart */}
-                {dispositionData.length > 0 ? (
-                    <div className="p-5 rounded-lg border border-border/50 bg-card shadow-2xs space-y-4">
-                        <div className="flex items-center justify-between border-b border-border/30 pb-3">
-                            <h3 className="text-xs font-semibold text-foreground tracking-wide">
-                                Top Call Outcomes
-                            </h3>
+                {/* Modern Donut + Ranked Outcomes Breakdown */}
+                {dispositionData.length > 0 ? (() => {
+                    const totalOutcomes = dispositionData.reduce((acc, d) => acc + d.value, 0) || 1;
+                    return (
+                        <div className="p-5 rounded-lg border border-border bg-card space-y-4">
+                            <div className="flex items-center justify-between border-b border-border/50 pb-3">
+                                <h3 className="text-xs font-semibold text-foreground">
+                                    Call outcomes
+                                </h3>
+                                <span className="text-xs text-muted-foreground tabular-nums">
+                                    {totalOutcomes} total
+                                </span>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                                <div className="h-44 relative flex items-center justify-center">
+                                    <ResponsiveContainer width="100%" height="100%">
+                                        <PieChart>
+                                            <Pie
+                                                data={dispositionData}
+                                                cx="50%"
+                                                cy="50%"
+                                                innerRadius={52}
+                                                outerRadius={68}
+                                                paddingAngle={4}
+                                                cornerRadius={6}
+                                                dataKey="value"
+                                                stroke="none"
+                                            >
+                                                {dispositionData.map((entry, index) => (
+                                                    <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+                                                ))}
+                                            </Pie>
+                                            <Tooltip
+                                                contentStyle={{
+                                                    backgroundColor: 'var(--popover)',
+                                                    borderColor: 'var(--border)',
+                                                    borderRadius: '6px',
+                                                    fontSize: '12px',
+                                                    color: 'var(--popover-foreground)',
+                                                    boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)'
+                                                }}
+                                                itemStyle={{ color: 'var(--popover-foreground)' }}
+                                                labelStyle={{ color: 'var(--popover-foreground)' }}
+                                            />
+                                        </PieChart>
+                                    </ResponsiveContainer>
+                                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                                        <span className="text-xl font-semibold tabular-nums text-foreground">{totalOutcomes}</span>
+                                        <span className="text-[11px] text-muted-foreground">calls</span>
+                                    </div>
+                                </div>
+
+                                <div className="space-y-2.5">
+                                    {dispositionData.map((entry, index) => {
+                                        const pct = Math.round((entry.value / totalOutcomes) * 100);
+                                        return (
+                                            <div key={entry.name} className="flex items-center justify-between text-xs">
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                    <span
+                                                        className="w-2 h-2 rounded-full shrink-0"
+                                                        style={{ backgroundColor: CHART_COLORS[index % CHART_COLORS.length] }}
+                                                    />
+                                                    <span className="text-foreground truncate">{entry.name}</span>
+                                                </div>
+                                                <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
+                                                    <span className="font-medium text-foreground">{entry.value}</span>
+                                                    <span className="text-muted-foreground w-8 text-right">{pct}%</span>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
                         </div>
-                        <div className="h-52 flex items-center justify-center">
-                            <ResponsiveContainer width="100%" height="100%">
-                                <PieChart>
-                                    <Pie
-                                        data={dispositionData}
-                                        cx="50%"
-                                        cy="45%"
-                                        innerRadius={50}
-                                        outerRadius={72}
-                                        paddingAngle={3}
-                                        dataKey="value"
-                                        stroke="var(--card)"
-                                        strokeWidth={2}
-                                    >
-                                        {dispositionData.map((entry, index) => (
-                                            <Cell key={`cell-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
-                                        ))}
-                                    </Pie>
-                                    <Tooltip
-                                        contentStyle={{
-                                            backgroundColor: 'var(--popover)',
-                                            borderColor: 'var(--border)',
-                                            borderRadius: '6px',
-                                            fontSize: '12px',
-                                            color: 'var(--popover-foreground)',
-                                            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)'
-                                        }}
-                                    />
-                                    <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
-                                </PieChart>
-                            </ResponsiveContainer>
-                        </div>
-                    </div>
-                ) : (
+                    );
+                })() : (
                     <div className="p-5 rounded-lg border border-border/50 bg-card shadow-2xs flex flex-col items-center justify-center text-center space-y-1.5 py-12">
                         <Phone className="w-5 h-5 text-muted-foreground/40" />
                         <p className="text-xs font-medium text-foreground">No call outcomes recorded yet</p>

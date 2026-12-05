@@ -1009,6 +1009,7 @@ async def get_customer_workflow_overview(
                 tools_by_uuid[str(t.tool_uuid)] = {
                     "name": t.name,
                     "icon": getattr(t, "icon", None),
+                    "icon_color": getattr(t, "icon_color", None),
                     "category": getattr(t, "category", None),
                 }
         except Exception:

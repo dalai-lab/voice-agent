@@ -19,7 +19,7 @@ interface CustomerTranscriptPanelProps {
     onActiveNodeChange?: (node: { id?: string; name?: string } | null) => void;
     onDownloadTranscript?: () => void;
     transitionToolNames?: Set<string>;
-    flowTools?: Array<{ name?: string; icon?: string; category?: string }>;
+    flowTools?: Array<{ name?: string; icon?: string; icon_color?: string; category?: string }>;
 }
 
 function formatMessageTime(ts?: string) {
@@ -489,6 +489,7 @@ export function CustomerTranscriptPanel({
                                             <ToolLogoBadge
                                                 name={tc.functionName}
                                                 icon={matchedTool?.icon}
+                                                iconColor={matchedTool?.icon_color}
                                                 category={matchedTool?.category}
                                                 size="sm"
                                             />

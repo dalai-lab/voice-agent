@@ -17,7 +17,7 @@ interface SafeNode {
     id: string;
     type: string;
     label: string;
-    tools?: Array<{ name?: string; icon?: string; category?: string }>;
+    tools?: Array<{ name?: string; icon?: string; icon_color?: string; category?: string }>;
 }
 
 interface SafeEdge {
@@ -448,6 +448,7 @@ export default function CustomerAgentDetailPage() {
                                                                 key={`${node.id}-tool-${tIdx}`}
                                                                 name={tool.name}
                                                                 icon={tool.icon}
+                                                                iconColor={tool.icon_color}
                                                                 category={tool.category}
                                                                 size="xs"
                                                             />

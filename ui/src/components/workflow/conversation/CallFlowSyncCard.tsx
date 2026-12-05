@@ -8,6 +8,7 @@ export interface FlowNodeTool {
     name?: string;
     label?: string;
     icon?: string;
+    icon_color?: string;
     category?: string;
 }
 
@@ -318,6 +319,7 @@ export function CallFlowSyncCard({
                                                     <ToolLogoBadge
                                                         name={label}
                                                         icon={tool.icon}
+                                                        iconColor={tool.icon_color}
                                                         category={tool.category}
                                                         size="xs"
                                                     />

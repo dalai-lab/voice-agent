@@ -73,8 +73,8 @@ export const TOOL_CATEGORIES: ToolCategoryConfig[] = [
         value: "http_api",
         label: "External HTTP API",
         description: "Make HTTP requests to external APIs",
-        icon: Globe,
-        iconName: "globe",
+        icon: Wrench,
+        iconName: "wrench",
         iconColor: "#3B82F6",
     },
     {

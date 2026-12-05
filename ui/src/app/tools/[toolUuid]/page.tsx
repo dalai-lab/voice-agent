@@ -16,6 +16,7 @@ import type {
     ToolResponse,
     UpdateToolRequest,
 } from "@/client/types.gen";
+import { ToolIconPicker } from "@/components/tools/ToolIconPicker";
 import {
     CredentialSelector,
     type HttpMethod,
@@ -52,6 +53,7 @@ import {
     type EndCallMessageType,
     type ExtendedTransferCallConfig,
     getCategoryConfig,
+    getToolFolder,
     getToolTypeLabel,
     MCP_URL_PATTERN,
     renderToolIcon,
@@ -850,60 +852,133 @@ const data = await response.json();`;
     const categoryConfig = getCategoryConfig(tool.category as ToolCategory);
 
     return (
-        <div className="min-h-screen">
-            <div className="container mx-auto px-4 py-8">
-                <div className="max-w-4xl mx-auto">
-                    {/* Header */}
-                    <div className="flex items-center justify-between mb-6">
-                        <div className="flex items-center gap-4">
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => router.push("/tools")}
-                            >
-                                <ArrowLeft className="w-4 h-4 mr-2" />
-                                Back
-                            </Button>
-                            <div className="flex items-center gap-3">
-                                <div
-                                    className="w-10 h-10 rounded-lg flex items-center justify-center"
-                                    style={{
-                                        backgroundColor: tool.icon_color || categoryConfig?.iconColor || "#3B82F6",
-                                    }}
-                                >
-                                    {renderToolIcon(tool.category)}
-                                </div>
-                                <div>
-                                    <h1 className="text-xl font-bold">{name}</h1>
-                                    <p className="text-sm text-muted-foreground">
-                                        {getToolTypeLabel(tool.category)}
-                                    </p>
-                                </div>
+        <div className="min-h-screen bg-background">
+            {/* Sticky Modern SaaS Header */}
+            <div className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur-xs">
+                <div className="max-w-6xl mx-auto px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => router.push("/tools")}
+                            className="h-8 px-2.5 text-xs gap-1.5 rounded-lg border-border/70 shrink-0"
+                        >
+                            <ArrowLeft className="w-3.5 h-3.5" />
+                            Tools
+                        </Button>
+                        <div className="h-5 w-px bg-border/70 shrink-0" />
+                        <ToolIconPicker
+                            compact
+                            icon={tool.icon || tool.category}
+                            iconColor={tool.icon_color || categoryConfig?.iconColor || "#3B82F6"}
+                            onChange={async (nextIcon, nextColor) => {
+                                try {
+                                    const accessToken = await getAccessToken();
+                                    const response = await updateToolApiV1ToolsToolUuidPut({
+                                        path: { tool_uuid: tool.tool_uuid },
+                                        body: { icon: nextIcon, icon_color: nextColor },
+                                        headers: { Authorization: `Bearer ${accessToken}` },
+                                    });
+                                    if (response.data) {
+                                        setTool(response.data);
+                                    }
+                                } catch (err) {
+                                    console.error("Failed to update tool logo:", err);
+                                }
+                            }}
+                        />
+                        <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                                <h1 className="text-base font-semibold tracking-tight text-foreground truncate">
+                                    {name || tool.name}
+                                </h1>
+                                {getToolFolder(tool.definition) && (
+                                    <span className="rounded-md border border-border/70 bg-muted/50 px-2 py-0.5 text-[10px] font-medium text-muted-foreground shrink-0">
+                                        {getToolFolder(tool.definition)}
+                                    </span>
+                                )}
                             </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            {isHttpApiTool && (
-                                <Button
-                                    variant="outline"
-                                    onClick={() => setShowCodeDialog(true)}
-                                >
-                                    <Code className="w-4 h-4 mr-2" />
-                                    View Code
-                                </Button>
-                            )}
-                            {TOOL_DOCUMENTATION_URLS[tool.category] && (
-                                <a
-                                    href={TOOL_DOCUMENTATION_URLS[tool.category]}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
-                                >
-                                    Docs
-                                    <ExternalLink className="h-3.5 w-3.5" />
-                                </a>
-                            )}
+                            <p className="text-[11px] text-muted-foreground">
+                                {getToolTypeLabel(tool.category)}
+                            </p>
                         </div>
                     </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                        {isHttpApiTool && (
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setShowCodeDialog(true)}
+                                className="h-8 text-xs gap-1.5 rounded-lg"
+                            >
+                                <Code className="w-3.5 h-3.5" />
+                                Code
+                            </Button>
+                        )}
+                        {isHttpApiTool && (
+                            hasUnsavedHttpChanges ? (
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <span className="inline-flex" tabIndex={0}>
+                                            <Button type="button" variant="outline" size="sm" disabled className="h-8 text-xs gap-1.5 rounded-lg">
+                                                <FlaskConical className="w-3.5 h-3.5" />
+                                                Test
+                                            </Button>
+                                        </span>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="bottom">
+                                        Save the tool before testing.
+                                    </TooltipContent>
+                                </Tooltip>
+                            ) : (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => setShowTestDialog(true)}
+                                    disabled={isSaving}
+                                    className="h-8 text-xs gap-1.5 rounded-lg"
+                                >
+                                    <FlaskConical className="w-3.5 h-3.5" />
+                                    Test
+                                </Button>
+                            )
+                        )}
+                        {TOOL_DOCUMENTATION_URLS[tool.category] && (
+                            <a
+                                href={TOOL_DOCUMENTATION_URLS[tool.category]}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                            >
+                                Docs
+                                <ExternalLink className="h-3 w-3" />
+                            </a>
+                        )}
+                        <Button
+                            onClick={handleSave}
+                            disabled={isSaving}
+                            size="sm"
+                            className="h-8 px-3.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold gap-1.5 cursor-pointer"
+                        >
+                            {isSaving ? (
+                                <>
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    Saving...
+                                </>
+                            ) : (
+                                <>
+                                    <Save className="w-3.5 h-3.5" />
+                                    Save Changes
+                                </>
+                            )}
+                        </Button>
+                    </div>
+                </div>
+            </div>
+
+            <div className="max-w-6xl mx-auto px-6 py-6 space-y-5">
 
                     {isBuiltinTool ? (
                         <BuiltinToolConfig
@@ -1110,7 +1185,7 @@ const data = await response.json();`;
                         </div>
                     )}
 
-                    <div className="flex justify-end gap-2 mt-6">
+                    <div className="sticky bottom-0 z-20 -mx-6 px-6 py-3 mt-6 border-t border-border bg-background/95 backdrop-blur-xs flex justify-end gap-2">
                         {isHttpApiTool && (
                             hasUnsavedHttpChanges ? (
                                 <Tooltip>
@@ -1138,7 +1213,7 @@ const data = await response.json();`;
                                 </Button>
                             )
                         )}
-                        <Button onClick={handleSave} disabled={isSaving}>
+                        <Button onClick={handleSave} disabled={isSaving} className="bg-orange-500 hover:bg-orange-600 text-white cursor-pointer">
                             {isSaving ? (
                                 <>
                                     <Loader2 className="w-4 h-4 mr-2 animate-spin" />
@@ -1147,12 +1222,11 @@ const data = await response.json();`;
                             ) : (
                                 <>
                                     <Save className="w-4 h-4 mr-2" />
-                                    Save
+                                    Save Changes
                                 </>
                             )}
                         </Button>
                     </div>
-                </div>
             </div>
 
             {/* Code View Dialog (only for HTTP API tools) */}

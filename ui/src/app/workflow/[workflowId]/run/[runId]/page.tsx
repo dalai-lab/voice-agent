@@ -1577,6 +1577,14 @@ export default function WorkflowRunPage() {
                                     visitedNodeIds={visitedNodeIds}
                                     visitedNodeNames={visitedNodeNames}
                                     nodeStartTimes={nodeStartTimes}
+                                    calledToolNames={
+                                        new Set(
+                                            (workflowRun?.logs?.realtime_feedback_events ?? [])
+                                                .filter((e) => e.type === "rtf-function-call-end" || e.type === "rtf-function-call-start")
+                                                .map((e) => (e.payload as any)?.function_name)
+                                                .filter((n): n is string => Boolean(n))
+                                        )
+                                    }
                                     onSeekToNode={(time) =>
                                         setSeekRequest((prev) => ({ time, seq: (prev?.seq ?? 0) + 1 }))
                                     }
@@ -1721,6 +1729,14 @@ export default function WorkflowRunPage() {
                                 audioSegments={audioSegments}
                                 audioDuration={audioDuration}
                                 onActiveNodeChange={setActiveFlowNode}
+                                flowTools={flowNodes.flatMap((n) => n.tools ?? [])}
+                                transitionToolNames={
+                                    new Set(
+                                        flowEdges
+                                            .map((e) => e.label?.toLowerCase().replace(/[_-]+/g, " ").trim())
+                                            .filter((l): l is string => Boolean(l))
+                                    )
+                                }
                                 onDownloadTranscript={
                                     workflowRun?.transcript_url
                                         ? () => downloadFile(workflowRun.transcript_url)

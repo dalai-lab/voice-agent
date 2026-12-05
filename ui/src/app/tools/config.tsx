@@ -2,6 +2,7 @@
 
 import { Calculator, Cog, Globe, type LucideIcon, PhoneForwarded, PhoneOff, Puzzle } from "lucide-react";
 import { type ReactNode } from "react";
+import { BrandSvgIcon, getSimpleIconBySlug } from "@/components/tools/ToolIconPicker";
 
 import type {
     CalculatorToolDefinition,
@@ -166,8 +167,12 @@ export function getToolIconColor(category: string, fallbackColor?: string): stri
     return config?.iconColor ?? fallbackColor ?? "#3B82F6";
 }
 
-export function renderToolIcon(category: string, className: string = "w-5 h-5 text-white"): ReactNode {
-    const Icon = getToolIcon(category);
+export function renderToolIcon(iconOrCategory: string, className: string = "w-4 h-4"): ReactNode {
+    const brand = getSimpleIconBySlug(iconOrCategory);
+    if (brand) {
+        return <BrandSvgIcon icon={brand} className={className} />;
+    }
+    const Icon = getToolIcon(iconOrCategory);
     return <Icon className={className} />;
 }
 
@@ -296,4 +301,58 @@ export function createToolDefinition(category: ToolCategory): ToolDefinition {
         default:
             return createHttpApiDefinition();
     }
+}
+
+export function getToolFolder(definition: unknown): string | null {
+    if (!definition || typeof definition !== "object") return null;
+    const f = (definition as Record<string, unknown>).folder;
+    return typeof f === "string" && f.trim() ? f.trim() : null;
+}
+
+export function withToolFolder<T extends Record<string, any>>(definition: T, folder: string | null): T {
+    const next: Record<string, any> = { ...definition };
+    if (folder && folder.trim()) {
+        next.folder = folder.trim();
+    } else {
+        delete next.folder;
+    }
+    return next as T;
+}
+
+export function getMcpToolsList(definition: unknown): string[] {
+    if (!definition || typeof definition !== "object") return [];
+    const cfg = (definition as Record<string, any>).config;
+    if (!cfg) return [];
+    if (Array.isArray(cfg.tools_filter) && cfg.tools_filter.length > 0) {
+        return cfg.tools_filter.filter((x: unknown): x is string => typeof x === "string" && x.trim().length > 0);
+    }
+    if (Array.isArray(cfg.discovered_tools)) {
+        return cfg.discovered_tools
+            .map((t: any) => (typeof t === "string" ? t : t?.name))
+            .filter((x: unknown): x is string => typeof x === "string" && x.trim().length > 0);
+    }
+    return [];
+}
+
+export function getMcpToolFolders(definition: unknown): Record<string, string> {
+    if (!definition || typeof definition !== "object") return {};
+    const cfg = (definition as Record<string, any>).config;
+    if (!cfg || typeof cfg.tool_folders !== "object" || !cfg.tool_folders) return {};
+    return cfg.tool_folders as Record<string, string>;
+}
+
+export function withMcpToolFolder<T extends Record<string, any>>(
+    definition: T,
+    mcpToolName: string,
+    folder: string | null
+): T {
+    const cfg = { ...(definition.config || {}) };
+    const nextMap: Record<string, string> = { ...(cfg.tool_folders || {}) };
+    if (folder && folder.trim()) {
+        nextMap[mcpToolName] = folder.trim();
+    } else {
+        delete nextMap[mcpToolName];
+    }
+    cfg.tool_folders = nextMap;
+    return { ...definition, config: cfg };
 }

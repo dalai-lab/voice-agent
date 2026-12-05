@@ -1,4 +1,5 @@
-import { PlusIcon, Trash2Icon } from "lucide-react";
+import { ChevronDown, PlusIcon, Search, Trash2Icon } from "lucide-react";
+import { useState } from "react";
 
 import type {
     DocumentResponseSchema,
@@ -134,15 +135,15 @@ export function PropertyInput({ spec, value, onChange, context, crossNodeVariabl
 
 function StackedLabel({ spec }: { spec: PropertySpec }) {
     return (
-        <>
-            <Label>
+        <div className="space-y-0.5">
+            <Label className="text-xs font-semibold text-foreground">
                 {spec.display_name}
-                {spec.required && <span className="text-destructive ml-1">*</span>}
+                {spec.required && <span className="text-orange-500 ml-1">*</span>}
             </Label>
             {spec.description && (
-                <Label className="text-xs text-muted-foreground">{spec.description}</Label>
+                <p className="text-[11px] text-muted-foreground leading-snug">{spec.description}</p>
             )}
-        </>
+        </div>
     );
 }
 
@@ -187,13 +188,14 @@ function StringWidget({ spec, value, onChange, crossNodeVariableInjectionEnabled
                     value={v}
                     onChange={(e) => onChange(e.target.value)}
                     placeholder={spec.placeholder ?? undefined}
-                    className="min-h-[220px] font-mono text-xs leading-relaxed resize-y"
+                    className="min-h-[160px] text-xs leading-relaxed resize-y bg-background"
                 />
             ) : (
                 <Input
                     value={v}
                     onChange={(e) => onChange(e.target.value)}
                     placeholder={spec.placeholder ?? undefined}
+                    className="h-8 text-xs bg-background"
                 />
             )}
             {showVariableHint && <VariableHint />}
@@ -234,9 +236,9 @@ function NumberWidget({ spec, value, onChange }: WidgetProps) {
 function BooleanWidget({ spec, value, onChange }: WidgetProps) {
     const v = !!value;
     return (
-        <div className="flex items-start justify-between gap-4 py-1.5">
-            <div className="flex flex-col gap-1 pr-4">
-                <Label htmlFor={`prop-${spec.name}`} className="font-semibold text-xs leading-none cursor-pointer text-foreground">
+        <div className="flex items-center justify-between gap-4 rounded-lg border border-border/70 bg-card/70 px-3.5 py-2.5">
+            <div className="flex flex-col gap-0.5 pr-2">
+                <Label htmlFor={`prop-${spec.name}`} className="font-medium text-xs leading-snug cursor-pointer text-foreground">
                     {spec.display_name}
                 </Label>
                 {spec.description && (
@@ -250,12 +252,16 @@ function BooleanWidget({ spec, value, onChange }: WidgetProps) {
     );
 }
 
-function OptionsWidget({ spec, value, onChange }: WidgetProps) {
+function OptionsWidget({ spec, value, onChange, compact }: WidgetProps & { compact?: boolean }) {
     return (
         <div className="grid gap-2">
-            <StackedLabel spec={spec} />
+            {!compact && <StackedLabel spec={spec} />}
             <select
-                className="border rounded-md p-2 text-sm bg-background"
+                className={
+                    compact
+                        ? "h-8 w-full rounded-md border border-border px-2 text-xs bg-background"
+                        : "h-9 rounded-md border border-border px-2.5 text-xs bg-background"
+                }
                 value={(value as string | number | undefined) ?? ""}
                 onChange={(e) => {
                     const raw = e.target.value;
@@ -314,6 +320,28 @@ function FixedCollectionWidget({
 }: WidgetProps & { context: RendererContext }) {
     const rows = (value as Array<Record<string, unknown>> | undefined) ?? [];
     const subProps = spec.properties ?? [];
+    const [searchQuery, setSearchQuery] = useState("");
+    const [expandedIndices, setExpandedIndices] = useState<Set<number>>(() =>
+        rows.length <= 2 ? new Set(rows.map((_, i) => i)) : new Set([0]),
+    );
+
+    const toggleRow = (idx: number) => {
+        setExpandedIndices((prev) => {
+            const next = new Set(prev);
+            if (next.has(idx)) next.delete(idx);
+            else next.add(idx);
+            return next;
+        });
+    };
+
+    const allExpanded = rows.length > 0 && rows.every((_, i) => expandedIndices.has(i));
+    const toggleAll = () => {
+        if (allExpanded) {
+            setExpandedIndices(new Set());
+        } else {
+            setExpandedIndices(new Set(rows.map((_, i) => i)));
+        }
+    };
 
     const handleRowChange = (idx: number, propName: string, propValue: unknown) => {
         const next = rows.map((row, i) =>
@@ -324,53 +352,254 @@ function FixedCollectionWidget({
 
     const handleRemove = (idx: number) => {
         onChange(rows.filter((_, i) => i !== idx));
+        setExpandedIndices((prev) => {
+            const next = new Set<number>();
+            prev.forEach((i) => {
+                if (i < idx) next.add(i);
+                else if (i > idx) next.add(i - 1);
+            });
+            return next;
+        });
     };
 
     const handleAdd = () => {
         const blank: Record<string, unknown> = {};
         for (const p of subProps) blank[p.name] = p.default ?? undefined;
+        const newIdx = rows.length;
         onChange([...rows, blank]);
+        setExpandedIndices((prev) => new Set([...prev, newIdx]));
     };
 
+    const q = searchQuery.trim().toLowerCase();
+    const indexedRows = rows
+        .map((row, idx) => ({ row, idx }))
+        .filter(({ row }) => {
+            if (!q) return true;
+            return Object.values(row).some(
+                (v) => typeof v === "string" && v.toLowerCase().includes(q),
+            );
+        });
+
     return (
-        <div className="grid gap-2">
-            <StackedLabel spec={spec} />
-            <div className="space-y-2">
-                {rows.map((row, idx) => (
-                    <div key={idx} className="border rounded-md p-2 bg-background space-y-2">
-                        <div className="flex items-start gap-2">
-                            <div className="flex-1 space-y-2">
-                                {subProps
-                                    .filter((sub) =>
-                                        evaluateDisplayOptions(sub.display_options, row),
-                                    )
-                                    .map((sub) => (
-                                        <PropertyInput
-                                            key={sub.name}
-                                            spec={sub}
-                                            value={row[sub.name]}
-                                            onChange={(v) =>
-                                                handleRowChange(idx, sub.name, v)
-                                            }
-                                            context={context}
-                                        />
-                                    ))}
-                            </div>
-                            <Button
-                                variant="outline"
-                                size="icon"
-                                onClick={() => handleRemove(idx)}
-                                aria-label={`Remove row ${idx + 1}`}
-                            >
-                                <Trash2Icon className="w-4 h-4" />
-                            </Button>
-                        </div>
+        <div className="space-y-3 min-w-0 w-full">
+            <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                        <Label className="text-xs font-semibold text-foreground">
+                            {spec.display_name}
+                            {spec.required && <span className="text-orange-500 ml-1">*</span>}
+                        </Label>
+                        {rows.length > 0 && (
+                            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums">
+                                {rows.length}
+                            </span>
+                        )}
                     </div>
-                ))}
-                <Button variant="outline" size="sm" className="w-fit" onClick={handleAdd}>
-                    <PlusIcon className="w-4 h-4 mr-1" /> Add
-                </Button>
+                    {spec.description && (
+                        <p className="text-[11px] text-muted-foreground leading-snug mt-0.5">{spec.description}</p>
+                    )}
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                    {rows.length > 1 && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                            onClick={toggleAll}
+                        >
+                            {allExpanded ? "Collapse all" : "Expand all"}
+                        </Button>
+                    )}
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2.5 text-xs gap-1"
+                        onClick={handleAdd}
+                    >
+                        <PlusIcon className="w-3.5 h-3.5" /> Add
+                    </Button>
+                </div>
             </div>
+
+            {/* At-a-glance variable pills + search */}
+            {rows.length > 0 && (
+                <div className="space-y-2">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                        {rows.map((row, idx) => {
+                            const label =
+                                (row.name as string | undefined) ||
+                                (row.key as string | undefined) ||
+                                `Item ${idx + 1}`;
+                            const isOpen = expandedIndices.has(idx);
+                            return (
+                                <button
+                                    key={idx}
+                                    type="button"
+                                    onClick={() => toggleRow(idx)}
+                                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                                        isOpen
+                                            ? "border-orange-500/50 bg-orange-500/10 text-orange-500"
+                                            : "border-border bg-muted/40 text-muted-foreground hover:text-foreground"
+                                    }`}
+                                >
+                                    {label}
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    {rows.length > 3 && (
+                        <div className="relative">
+                            <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                            <Input
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                placeholder="Filter variables..."
+                                className="h-7 pl-8 text-xs bg-background"
+                            />
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {rows.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-border bg-muted/10 px-4 py-5 text-center text-xs text-muted-foreground">
+                    No entries yet. Click <span className="font-medium text-foreground">+ Add</span> to define one.
+                </div>
+            ) : (
+                <div className="divide-y divide-border/70 rounded-lg border border-border overflow-hidden bg-background min-w-0">
+                    {indexedRows.map(({ row, idx }) => {
+                        const visibleSubs = subProps.filter((sub) =>
+                            evaluateDisplayOptions(sub.display_options, row),
+                        );
+                        const nameSub = visibleSubs.find((s) => s.name === "name" || s.name === "key");
+                        const typeSub = visibleSubs.find((s) => s.name === "type");
+                        const otherSubs = visibleSubs.filter(
+                            (s) => s.name !== nameSub?.name && s.name !== typeSub?.name,
+                        );
+                        const isExpanded = expandedIndices.has(idx);
+                        const displayName =
+                            (nameSub && (row[nameSub.name] as string | undefined)) || `Variable ${idx + 1}`;
+                        const displayType = typeSub ? (row[typeSub.name] as string | undefined) : undefined;
+                        const previewText =
+                            otherSubs
+                                .map((s) => row[s.name])
+                                .find((v) => typeof v === "string" && v.trim().length > 0) as string | undefined;
+
+                        return (
+                            <div key={idx} className="bg-background">
+                                {/* 1-line Summary Header */}
+                                <div
+                                    onClick={() => toggleRow(idx)}
+                                    className="flex items-center gap-2 px-3 py-2 cursor-pointer hover:bg-muted/30 transition-colors"
+                                >
+                                    <span className="h-4 w-4 rounded bg-muted text-[10px] font-semibold text-muted-foreground flex items-center justify-center shrink-0">
+                                        {idx + 1}
+                                    </span>
+                                    <span className="text-xs font-medium text-foreground truncate">
+                                        {displayName}
+                                    </span>
+                                    {displayType && (
+                                        <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground shrink-0">
+                                            {displayType}
+                                        </span>
+                                    )}
+                                    {!isExpanded && previewText && (
+                                        <span className="text-[11px] text-muted-foreground truncate flex-1 min-w-0">
+                                            — {previewText}
+                                        </span>
+                                    )}
+                                    <div className="ml-auto flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            onClick={() => handleRemove(idx)}
+                                            aria-label={`Remove row ${idx + 1}`}
+                                            className="h-6 w-6 text-muted-foreground hover:text-destructive"
+                                        >
+                                            <Trash2Icon className="w-3 h-3" />
+                                        </Button>
+                                        <button
+                                            type="button"
+                                            onClick={() => toggleRow(idx)}
+                                            className="h-6 w-6 flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
+                                        >
+                                            <ChevronDown
+                                                className={`h-3.5 w-3.5 transition-transform ${
+                                                    isExpanded ? "rotate-180" : ""
+                                                }`}
+                                            />
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Expanded Editor */}
+                                {isExpanded && (
+                                    <div className="px-3 pb-3 pt-1.5 border-t border-border/50 bg-muted/15 space-y-2">
+                                        {(nameSub || typeSub) && (
+                                            <div className="flex items-center gap-2">
+                                                {nameSub && (
+                                                    <div className="flex-1 min-w-0">
+                                                        <Input
+                                                            value={(row[nameSub.name] as string | undefined) ?? ""}
+                                                            onChange={(e) =>
+                                                                handleRowChange(idx, nameSub.name, e.target.value)
+                                                            }
+                                                            placeholder={nameSub.placeholder ?? nameSub.display_name}
+                                                            className="h-7 text-xs bg-background"
+                                                        />
+                                                    </div>
+                                                )}
+                                                {typeSub && (
+                                                    <div className="w-24 shrink-0">
+                                                        <OptionsWidget
+                                                            spec={{ ...typeSub, description: "" }}
+                                                            value={row[typeSub.name]}
+                                                            onChange={(v) =>
+                                                                handleRowChange(idx, typeSub.name, v)
+                                                            }
+                                                            compact
+                                                        />
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+                                        {otherSubs.map((sub) => {
+                                            if (sub.type === "string" && sub.editor !== "textarea") {
+                                                return (
+                                                    <Input
+                                                        key={sub.name}
+                                                        value={(row[sub.name] as string | undefined) ?? ""}
+                                                        onChange={(e) =>
+                                                            handleRowChange(idx, sub.name, e.target.value)
+                                                        }
+                                                        placeholder={sub.placeholder ?? sub.display_name}
+                                                        className="h-7 text-xs bg-background"
+                                                    />
+                                                );
+                                            }
+                                            return (
+                                                <PropertyInput
+                                                    key={sub.name}
+                                                    spec={sub}
+                                                    value={row[sub.name]}
+                                                    onChange={(v) =>
+                                                        handleRowChange(idx, sub.name, v)
+                                                    }
+                                                    context={context}
+                                                />
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
         </div>
     );
 }

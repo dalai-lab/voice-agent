@@ -54,7 +54,7 @@ export function useRealtimeWallet(): RealtimeWalletState {
       const [walletRes, subRes, txnRes] = await Promise.all([
         fetch(`/api/talkar/billing/wallet/by-org/${resolvedOrgId}`),
         fetch(`/api/talkar/billing/subscription/by-org/${resolvedOrgId}`),
-        fetch(`/api/talkar/billing/transactions/by-org/${resolvedOrgId}?limit=20`),
+        fetch(`/api/talkar/billing/transactions/by-org/${resolvedOrgId}?limit=100`),
       ]);
 
       if (walletRes.ok) {
@@ -83,8 +83,12 @@ export function useRealtimeWallet(): RealtimeWalletState {
           (t: any) => (typeof t?.amount_paise === "number" && t.amount_paise > 0) &&
             ["credit", "recharge", "topup", "razorpay", "manual_credit"].includes(String(t?.type || t?.transaction_type || "").toLowerCase())
         ) ?? txns.find((t: any) => typeof t?.amount_paise === "number" && t.amount_paise > 0);
-        if (lastCredit?.amount_paise) {
-          setLastRechargePaise(lastCredit.amount_paise);
+        const referencePeakPaise =
+          typeof lastCredit?.balance_after_paise === "number" && lastCredit.balance_after_paise > 0
+            ? lastCredit.balance_after_paise
+            : lastCredit?.amount_paise;
+        if (referencePeakPaise) {
+          setLastRechargePaise(referencePeakPaise);
         }
       }
 

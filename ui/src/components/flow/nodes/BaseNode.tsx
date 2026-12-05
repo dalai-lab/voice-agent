@@ -15,17 +15,17 @@ export const BaseNode = forwardRef<
     <div
         ref={ref}
         className={cn(
-            "relative rounded-xl border border-border bg-card text-card-foreground min-w-[300px] max-w-[380px] min-h-[130px] shadow-sm transition-all duration-200 select-none",
+            "relative rounded-xl border border-zinc-300/90 dark:border-zinc-700/80 bg-white dark:bg-zinc-900/95 text-card-foreground min-w-[260px] max-w-[340px] shadow-md dark:shadow-[0_4px_20px_rgba(0,0,0,0.45)] transition-all duration-200 select-none",
             className,
-            // Selected state - sharp, high contrast ring, no neon glow
-            selected ? "border-foreground ring-1 ring-foreground/20 shadow-md scale-[1.01]" : "",
+            // Selected state - crisp Talkar orange ring
+            selected ? "border-orange-500 dark:border-orange-500 ring-2 ring-orange-500/25 shadow-lg scale-[1.01]" : "",
             // Invalid state
-            invalid ? "border-destructive ring-1 ring-destructive/20" : "",
+            invalid ? "border-destructive dark:border-destructive ring-1 ring-destructive/20" : "",
             // Edge highlights
-            hovered_through_edge ? "border-foreground/80 ring-1 ring-foreground/10" : "",
-            !hovered_through_edge && selected_through_edge ? "border-foreground/60" : "",
-            runtimeActive ? "border-sky-500 ring-2 ring-sky-500/10" : "",
-            !selected_through_edge && !hovered_through_edge && "hover:border-foreground/40 hover:shadow-xs",
+            hovered_through_edge ? "border-orange-400 dark:border-orange-400 ring-1 ring-orange-400/20" : "",
+            !hovered_through_edge && selected_through_edge ? "border-zinc-400 dark:border-zinc-500" : "",
+            runtimeActive ? "border-sky-500 ring-2 ring-sky-500/20" : "",
+            !selected_through_edge && !hovered_through_edge && "hover:border-zinc-400 dark:hover:border-zinc-500 hover:shadow-lg",
         )}
         tabIndex={0}
         {...props}

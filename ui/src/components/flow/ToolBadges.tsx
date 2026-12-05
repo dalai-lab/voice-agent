@@ -49,31 +49,45 @@ export function ToolBadges({ toolUuids, onStaleUuidsDetected, mcpToolFilters }: 
         );
     }
 
+    const badges: Array<{ key: string; label: string; isMcpFn?: boolean }> = [];
+    for (const tool of selectedTools) {
+        const isMcp = tool.category === "mcp";
+        const enabledFns = isMcp ? (mcpToolFilters?.[tool.tool_uuid] ?? []) : [];
+        if (isMcp && enabledFns.length > 0) {
+            for (const fn of enabledFns) {
+                badges.push({ key: `${tool.tool_uuid}-${fn}`, label: fn, isMcpFn: true });
+            }
+        } else {
+            badges.push({ key: tool.tool_uuid, label: tool.name });
+        }
+    }
+
+    const MAX_VISIBLE = 2;
+    const visibleBadges = badges.slice(0, MAX_VISIBLE);
+    const hiddenCount = badges.length - visibleBadges.length;
+
     return (
-        <div className="flex flex-wrap gap-1">
-            {selectedTools.map((tool) => {
-                const isMcp = tool.category === "mcp";
-                const enabledFns = isMcp ? (mcpToolFilters?.[tool.tool_uuid] ?? []) : [];
-
-                if (isMcp && enabledFns.length > 0) {
-                    return enabledFns.map((fn) => (
-                        <Badge
-                            key={`${tool.tool_uuid}-${fn}`}
-                            variant="outline"
-                            className="text-xs flex items-center gap-1.5"
-                        >
-                            <span className="h-1.5 w-1.5 rounded-full bg-green-500 shrink-0" />
-                            {fn}
-                        </Badge>
-                    ));
-                }
-
-                return (
-                    <Badge key={tool.tool_uuid} variant="outline" className="text-xs">
-                        {tool.name}
-                    </Badge>
-                );
-            })}
+        <div className="flex flex-wrap items-center gap-1">
+            {visibleBadges.map((b) => (
+                <Badge
+                    key={b.key}
+                    variant="outline"
+                    className="text-[10px] font-medium px-1.5 py-0 h-5 flex items-center gap-1 max-w-[140px] truncate"
+                >
+                    {b.isMcpFn && (
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
+                    )}
+                    <span className="truncate">{b.label}</span>
+                </Badge>
+            ))}
+            {hiddenCount > 0 && (
+                <Badge
+                    variant="secondary"
+                    className="text-[10px] font-medium px-1.5 py-0 h-5 text-muted-foreground"
+                >
+                    +{hiddenCount} more
+                </Badge>
+            )}
         </div>
     );
 }

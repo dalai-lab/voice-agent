@@ -29,6 +29,17 @@ async def list_tools(status: str | None = "active") -> list[dict]:
             "name": t.name,
             "description": t.description or "",
             "category": t.category,
+            "status": t.status,
+            "folder": (t.definition or {}).get("folder"),
+            **(
+                {
+                    "tool_folders": (t.definition or {})
+                    .get("config", {})
+                    .get("tool_folders")
+                }
+                if t.category == "mcp"
+                else {}
+            ),
         }
         for t in tools
     ]

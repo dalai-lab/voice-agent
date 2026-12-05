@@ -1,4 +1,5 @@
-import { AlertCircle, ExternalLink } from "lucide-react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { AlertCircle, ExternalLink, X } from "lucide-react";
 import { ReactNode, useCallback, useEffect, useState } from "react";
 
 import { useWorkflowOptional } from "@/app/workflow/[workflowId]/contexts/WorkflowContext";
@@ -14,7 +15,6 @@ import {
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
 interface NodeEditDialogProps {
     open: boolean;
@@ -84,82 +84,105 @@ export const NodeEditDialog = ({
 
     return (
         <>
-            <Dialog open={open} onOpenChange={handleOpenChange}>
-                <DialogContent
-                    className="w-[94vw] sm:max-w-5xl h-[88vh] max-h-[900px] bg-background border border-border rounded-xl p-0 gap-0 shadow-lg flex flex-col overflow-hidden"
-                >
-                    {/* Header Container */}
-                    <div className="px-6 py-4 border-b border-border bg-card flex items-center justify-between shrink-0">
-                        <div className="space-y-1">
-                            <div className="flex items-center gap-3">
-                                <DialogTitle className="text-base font-bold tracking-tight text-foreground">{title}</DialogTitle>
-                                {isDirty && (
-                                    <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-500 border border-amber-500/20">
-                                        Unsaved changes
-                                    </span>
-                                )}
+            <DialogPrimitive.Root open={open} onOpenChange={handleOpenChange} modal={false}>
+                <DialogPrimitive.Portal>
+                    <DialogPrimitive.Content
+                        onOpenAutoFocus={(e) => e.preventDefault()}
+                        onInteractOutside={(e) => {
+                            // Keep docked inspector open when interacting with canvas or Radix popovers
+                            e.preventDefault();
+                        }}
+                        className="fixed right-0 top-0 bottom-0 z-40 w-[92vw] sm:w-[540px] lg:w-[600px] max-w-full bg-background border-l border-border shadow-2xl flex flex-col overflow-hidden data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right duration-200 focus:outline-none"
+                    >
+                        {/* Docked Inspector Header */}
+                        <div className="px-5 py-3.5 border-b border-border bg-card/80 flex items-center justify-between gap-3 shrink-0">
+                            <div className="space-y-0.5 min-w-0">
+                                <div className="flex items-center gap-2">
+                                    <DialogPrimitive.Title className="text-sm font-semibold tracking-tight text-foreground truncate">
+                                        {title}
+                                    </DialogPrimitive.Title>
+                                    {isDirty && (
+                                        <span className="inline-flex items-center gap-1 rounded-full bg-orange-500/10 px-2 py-0.5 text-[10px] font-semibold text-orange-500 border border-orange-500/25 shrink-0">
+                                            <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
+                                            Unsaved
+                                        </span>
+                                    )}
+                                </div>
+                                <DialogPrimitive.Description className="text-[11px] text-muted-foreground truncate">
+                                    Canvas stays live on the left while editing.
+                                </DialogPrimitive.Description>
                             </div>
-                            <DialogDescription className="text-xs text-muted-foreground">
-                                Configure the settings and runtime prompts for this node in your workflow.
-                            </DialogDescription>
-                        </div>
 
-                        <div className="flex items-center gap-4 pr-6">
-                            {documentationUrl && (
-                                <a
-                                    href={documentationUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="flex items-center gap-1.5 text-xs font-semibold text-cta hover:text-cta/80 transition-colors"
+                            <div className="flex items-center gap-2 shrink-0">
+                                {documentationUrl && (
+                                    <a
+                                        href={documentationUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                                    >
+                                        Docs
+                                        <ExternalLink className="h-3 w-3" />
+                                    </a>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => handleOpenChange(false)}
+                                    aria-label="Close inspector"
+                                    className="h-7 w-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
                                 >
-                                    Docs
-                                    <ExternalLink className="h-3.5 w-3.5" />
-                                </a>
-                            )}
+                                    <X className="h-4 w-4" />
+                                </button>
+                            </div>
                         </div>
-                    </div>
 
-                    {/* Invalid State Alert Banner */}
-                    {nodeData.invalid && nodeData.validationMessage && (
-                        <div className="mx-6 mt-4 flex items-center gap-2 rounded-lg bg-destructive/10 p-3 text-xs text-destructive border border-destructive/20 font-medium shrink-0">
-                            <AlertCircle className="h-4 w-4 shrink-0" />
-                            <span>{nodeData.validationMessage}</span>
+                        {/* Invalid State Alert Banner */}
+                        {nodeData.invalid && nodeData.validationMessage && (
+                            <div className="mx-5 mt-3 flex items-center gap-2 rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive border border-destructive/20 font-medium shrink-0">
+                                <AlertCircle className="h-4 w-4 shrink-0" />
+                                <span>{nodeData.validationMessage}</span>
+                            </div>
+                        )}
+
+                        {/* Scrollable Inspector Body */}
+                        <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden px-5 pb-5 pt-0">
+                            {children}
                         </div>
-                    )}
 
-                    {/* Form Content - Spacious Scrollable Body */}
-                    <div className="flex-1 overflow-y-auto p-6 md:p-8 space-y-6">
-                        {children}
-                    </div>
+                        {error && (
+                            <div className="mx-5 mb-3 flex items-center gap-2 rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive border border-destructive/20 font-medium shrink-0">
+                                <AlertCircle className="h-4 w-4 shrink-0" />
+                                <span>{error}</span>
+                            </div>
+                        )}
 
-                    {error && (
-                        <div className="mx-6 mb-4 flex items-center gap-2 rounded-lg bg-destructive/10 p-3 text-xs text-destructive border border-destructive/20 font-medium shrink-0">
-                            <AlertCircle className="h-4 w-4 shrink-0" />
-                            <span>{error}</span>
+                        {/* Sticky Footer */}
+                        <div className="px-5 py-3 border-t border-border bg-card/80 flex items-center justify-between gap-3 shrink-0">
+                            <span className="text-[11px] text-muted-foreground hidden sm:inline">
+                                <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px]">⌘S</kbd> to save
+                            </span>
+                            <div className="flex items-center gap-2 ml-auto">
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="px-3.5 h-8 text-xs rounded-lg font-medium"
+                                    onClick={isDirty ? () => setShowDiscardAlert(true) : handleClose}
+                                >
+                                    Cancel
+                                </Button>
+                                <Button
+                                    onClick={handleSave}
+                                    size="sm"
+                                    className="px-4 h-8 text-xs rounded-lg bg-orange-500 text-white hover:bg-orange-600 shadow-sm font-semibold transition-all cursor-pointer"
+                                    disabled={readOnly}
+                                >
+                                    {readOnly ? "Read Only" : "Save Changes"}
+                                </Button>
+                            </div>
                         </div>
-                    )}
-
-                    {/* Footer Container */}
-                    <div className="px-6 py-4 border-t border-border bg-card flex items-center justify-end gap-3 shrink-0">
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            className="px-4 h-9 text-xs rounded-lg font-medium"
-                            onClick={isDirty ? () => setShowDiscardAlert(true) : handleClose}
-                        >
-                            Cancel
-                        </Button>
-                        <Button
-                            onClick={handleSave}
-                            size="sm"
-                            className="px-5 h-9 text-xs rounded-lg bg-cta text-cta-foreground hover:bg-cta/90 shadow-sm font-semibold transition-all cursor-pointer"
-                            disabled={readOnly}
-                        >
-                            {readOnly ? "Read Only" : "Save Changes"}
-                        </Button>
-                    </div>
-                </DialogContent>
-            </Dialog>
+                    </DialogPrimitive.Content>
+                </DialogPrimitive.Portal>
+            </DialogPrimitive.Root>
 
             {/* Discard changes confirmation dialog */}
             <AlertDialog open={showDiscardAlert} onOpenChange={setShowDiscardAlert}>

@@ -1,7 +1,7 @@
 "use client";
 
 import { format } from "date-fns";
-import { AlertTriangle, ArrowLeft, BookA, Brain, CalendarIcon, ChevronRight, Clipboard, Download, ExternalLink, FileDown, Fingerprint, HelpCircle, Loader2, Mic, Pause, PhoneOff, Play, Plus, Rocket, Settings, Trash2Icon, Upload, Variable, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookA, Brain, CalendarIcon, ChevronRight, Clipboard, Cpu, Download, ExternalLink, FileDown, Fingerprint, HelpCircle, Loader2, Mic, Pause, PhoneOff, Play, Plus, Rocket, Settings, SlidersHorizontal, Trash2Icon, Upload, Variable, Volume2, X } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -103,19 +103,24 @@ VOICEMAIL SYSTEM (respond "VOICEMAIL"):
 
 Respond with ONLY "CONVERSATION" if a person answered, or "VOICEMAIL" if it's voicemail/recording.`;
 
-// Sidebar navigation items
+// Sidebar navigation items grouped by domain
 const NAV_ITEMS = [
-    { id: "general", label: "General", icon: Settings },
-    { id: "models", label: "Model Overrides", icon: Brain },
-    { id: "variables", label: "Template Variables", icon: Variable },
-    { id: "dictionary", label: "Dictionary", icon: BookA },
-    { id: "pci", label: "Intelligence", icon: Brain },
-    { id: "voicemail", label: "Voicemail Detection", icon: PhoneOff },
-    { id: "recordings", label: "Recordings", icon: Mic },
-    { id: "deployment", label: "Add to Website", icon: Rocket },
-    { id: "report", label: "Report", icon: FileDown },
-    { id: "identity", label: "Agent UUID", icon: Fingerprint },
+    { id: "general", label: "General", icon: Settings, group: "Core" },
+    { id: "models", label: "Model Overrides", icon: Brain, group: "Core" },
+    { id: "turn_detection", label: "Turn Detection & VAD", icon: SlidersHorizontal, group: "Voice & Audio" },
+    { id: "ambient", label: "Ambient Noise", icon: Volume2, group: "Voice & Audio" },
+    { id: "voicemail", label: "Voicemail Detection", icon: PhoneOff, group: "Voice & Audio" },
+    { id: "recordings", label: "Recordings", icon: Mic, group: "Voice & Audio" },
+    { id: "dictionary", label: "Dictionary", icon: BookA, group: "Voice & Audio" },
+    { id: "ai_context", label: "Context & Memory", icon: Cpu, group: "Data & AI" },
+    { id: "variables", label: "Template Variables", icon: Variable, group: "Data & AI" },
+    { id: "pci", label: "Intelligence", icon: Brain, group: "Data & AI" },
+    { id: "deployment", label: "Add to Website", icon: Rocket, group: "Distribution" },
+    { id: "report", label: "Report", icon: FileDown, group: "Distribution" },
+    { id: "identity", label: "Agent UUID", icon: Fingerprint, group: "Distribution" },
 ];
+
+const NAV_GROUPS = ["Core", "Voice & Audio", "Data & AI", "Distribution"] as const;
 
 // ---------------------------------------------------------------------------
 // Section: Report
@@ -286,12 +291,14 @@ function GeneralSection({
     workflowId,
     enableDtmf,
     onSave,
+    activeSubsection = "general",
 }: {
     workflowConfigurations: WorkflowConfigurations;
     workflowName: string;
     workflowId: number;
     enableDtmf: boolean;
     onSave: (configurations: WorkflowConfigurations, workflowName: string, enableDtmf?: boolean) => Promise<void>;
+    activeSubsection?: "general" | "turn_detection" | "ambient" | "ai_context";
 }) {
     const { externalPbxIntegrationsEnabled } = useOrgConfig();
     const [name, setName] = useState(workflowName);
@@ -552,951 +559,1145 @@ function GeneralSection({
         }
     };
 
+    const subsectionMeta = {
+        general: {
+            title: "General",
+            description: "Agent identity, keypad DTMF, call duration limits, and PBX integrations.",
+            icon: Settings,
+        },
+        turn_detection: {
+            title: "Turn Detection & VAD",
+            description: "Conversational pacing, speech end detection, noise floor, and interruption handling.",
+            icon: SlidersHorizontal,
+        },
+        ambient: {
+            title: "Ambient Noise",
+            description: "Background ambient audio and volume mixing for natural-sounding calls.",
+            icon: Volume2,
+        },
+        ai_context: {
+            title: "Context & Memory",
+            description: "Transcript timestamps, context compaction, variable injection, and LLM warmup.",
+            icon: Cpu,
+        },
+    }[activeSubsection];
+    const SubsectionIcon = subsectionMeta.icon;
+
     return (
-        <Card id="general">
-            <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                    <Settings className="h-4 w-4" />
-                    General
-                </CardTitle>
-                <CardDescription>Agent name, call behavior, and turn detection.{" "}
-                    <a href={SETTINGS_DOCUMENTATION_URLS.general} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 underline">Learn more <ExternalLink className="h-3 w-3" /></a>
-                </CardDescription>
+        <div id={activeSubsection} className="rounded-xl border border-border bg-card text-card-foreground">
+            <CardHeader className="border-b border-border/60 px-6 py-4">
+                <div className="flex items-start justify-between gap-4">
+                    <div className="space-y-1 min-w-0">
+                        <CardTitle className="flex items-center gap-2 text-base font-semibold tracking-tight">
+                            <SubsectionIcon className="h-4 w-4 text-orange-500 shrink-0" />
+                            {subsectionMeta.title}
+                        </CardTitle>
+                        <CardDescription className="text-xs text-muted-foreground">
+                            {subsectionMeta.description}
+                        </CardDescription>
+                    </div>
+                    <a
+                        href={SETTINGS_DOCUMENTATION_URLS.general}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                    >
+                        Docs
+                        <ExternalLink className="h-3 w-3" />
+                    </a>
+                </div>
             </CardHeader>
-            <CardContent className="space-y-6">
-                {/* Agent Name */}
-                <div className="space-y-2">
-                    <Label htmlFor="workflow_name" className="text-sm font-medium">Agent Name</Label>
-                    <Input
-                        id="workflow_name"
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        placeholder="Enter Agent name"
-                    />
-                </div>
-
-                <Separator />
-
-                {/* Keypad DTMF Input */}
-                <div className="space-y-4">
-                    <div>
-                        <h3 className="text-sm font-medium">Keypad DTMF Input</h3>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Allows callers to enter digits via their phone keypad. Multi-digit inputs like PINs are automatically buffered and submitted when the caller presses # or stops typing for 3 seconds (Supported only on Plivo).
-                        </p>
-                    </div>
-                    <div className="flex items-center justify-between">
-                        <Label htmlFor="dtmf-enabled" className="text-sm">Enable Keypad Inputs</Label>
-                        <Switch
-                            id="dtmf-enabled"
-                            checked={dtmfEnabled}
-                            onCheckedChange={setDtmfEnabled}
-                        />
-                    </div>
-                </div>
-
-
-                <Separator />
-
-                {/* Ambient Noise */}
-                <div className="space-y-4">
-                    <div>
-                        <h3 className="text-sm font-medium">Ambient Noise</h3>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Add background ambient noise to make the conversation sound more natural.
-                        </p>
-                    </div>
-                    <div className="flex items-center justify-between">
-                        <Label htmlFor="ambient-noise-enabled" className="text-sm">Use Ambient Noise</Label>
-                        <Switch
-                            id="ambient-noise-enabled"
-                            checked={ambientNoiseConfig.enabled}
-                            onCheckedChange={(checked) =>
-                                setAmbientNoiseConfig((prev) => ({ ...prev, enabled: checked }))
-                            }
-                        />
-                    </div>
-                    {ambientNoiseConfig.enabled && (
-                        <div className="space-y-4">
-                            <div className="space-y-2">
-                                <Label htmlFor="ambient-volume" className="text-xs">Volume</Label>
+            <CardContent className="p-6 space-y-5">
+                {activeSubsection === "general" && (
+                    <>
+                        {/* Agent Identity */}
+                        <div className="rounded-xl border border-border bg-card/50 p-4 space-y-3">
+                            <div className="border-b border-border/60 pb-2.5">
+                                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                    Agent Identity
+                                </h3>
+                                <p className="text-[11px] text-muted-foreground mt-0.5">
+                                    Display name used across workflows, call logs, and analytics.
+                                </p>
+                            </div>
+                            <div className="space-y-1.5">
+                                <Label htmlFor="workflow_name" className="text-xs font-medium">Agent Name</Label>
                                 <Input
-                                    id="ambient-volume"
-                                    type="number"
-                                    step="0.1"
-                                    min="0"
-                                    max="1"
-                                    value={ambientNoiseConfig.volume}
-                                    onChange={(e) => {
-                                        const value = parseFloat(e.target.value);
-                                        if (!isNaN(value)) setAmbientNoiseConfig((prev) => ({ ...prev, volume: value }));
-                                    }}
+                                    id="workflow_name"
+                                    value={name}
+                                    onChange={(e) => setName(e.target.value)}
+                                    placeholder="Enter Agent name"
+                                    className="h-9 text-xs bg-background"
                                 />
                             </div>
+                        </div>
 
-                            {/* Custom Audio File */}
-                            <div className="space-y-2">
-                                <Label className="text-xs">Custom Audio File</Label>
-                                <p className="text-xs text-muted-foreground">
-                                    Upload your own audio file or use the default office ambience.
+                        {/* Keypad DTMF Input (hidden, preserved for compatibility) */}
+                        <div className="hidden" aria-hidden="true">
+                            <div className="space-y-4">
+                                <div>
+                                    <h3 className="text-sm font-medium">Keypad DTMF Input</h3>
+                                    <p className="text-xs text-muted-foreground mt-0.5">
+                                        Allows callers to enter digits via their phone keypad. Multi-digit inputs like PINs are automatically buffered and submitted when the caller presses # or stops typing for 3 seconds (Supported only on Plivo).
+                                    </p>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                    <Label htmlFor="dtmf-enabled" className="text-sm">Enable Keypad Inputs</Label>
+                                    <Switch
+                                        id="dtmf-enabled"
+                                        checked={dtmfEnabled}
+                                        onCheckedChange={setDtmfEnabled}
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    </>
+                )}
+
+                {activeSubsection === "ambient" && (
+                    <>
+                        {/* Ambient Noise */}
+                        <div className="space-y-4">
+                            <div>
+                                <h3 className="text-sm font-medium">Ambient Noise</h3>
+                                <p className="text-xs text-muted-foreground mt-0.5">
+                                    Add background ambient noise to make the conversation sound more natural.
                                 </p>
-
-                                {ambientNoiseConfig.storage_key ? (
-                                    <div className="flex items-center gap-2 rounded-md border p-2 bg-muted/10">
-                                        <code className="text-xs bg-muted px-1.5 py-0.5 rounded font-mono truncate flex-1">
-                                            {ambientNoiseConfig.original_filename || "Custom audio"}
-                                        </code>
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="ghost"
-                                            className="h-6 w-6 p-0 shrink-0"
-                                            onClick={async () => {
-                                                try {
-                                                    await togglePlayback(
-                                                        "ambient-noise",
-                                                        ambientNoiseConfig.storage_key!,
-                                                        ambientNoiseConfig.storage_backend,
-                                                    );
-                                                } catch {
-                                                    setAudioUploadError("Failed to play audio");
-                                                }
-                                            }}
-                                        >
-                                            {playingId === "ambient-noise" ? (
-                                                <Pause className="w-3.5 h-3.5" />
-                                            ) : (
-                                                <Play className="w-3.5 h-3.5" />
-                                            )}
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            variant="ghost"
-                                            className="h-6 w-6 p-0 shrink-0"
-                                            onClick={handleRemoveCustomAudio}
-                                        >
-                                            <X className="w-3.5 h-3.5" />
-                                        </Button>
-                                    </div>
-                                ) : (
-                                    <div>
-                                        <input
-                                            ref={ambientFileInputRef}
-                                            type="file"
-                                            accept="audio/*"
+                            </div>
+                            <div className="flex items-center justify-between">
+                                <Label htmlFor="ambient-noise-enabled" className="text-sm">Use Ambient Noise</Label>
+                                <Switch
+                                    id="ambient-noise-enabled"
+                                    checked={ambientNoiseConfig.enabled}
+                                    onCheckedChange={(checked) =>
+                                        setAmbientNoiseConfig((prev) => ({ ...prev, enabled: checked }))
+                                    }
+                                />
+                            </div>
+                            {ambientNoiseConfig.enabled && (
+                                <div className="space-y-4">
+                                    <div className="space-y-2">
+                                        <Label htmlFor="ambient-volume" className="text-xs">Volume</Label>
+                                        <Input
+                                            id="ambient-volume"
+                                            type="number"
+                                            step="0.1"
+                                            min="0"
+                                            max="1"
+                                            value={ambientNoiseConfig.volume}
                                             onChange={(e) => {
-                                                const file = e.target.files?.[0];
-                                                if (file) handleAmbientFileUpload(file);
+                                                const value = parseFloat(e.target.value);
+                                                if (!isNaN(value)) setAmbientNoiseConfig((prev) => ({ ...prev, volume: value }));
                                             }}
-                                            className="hidden"
                                         />
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            size="sm"
-                                            className="text-sm font-normal"
-                                            onClick={() => ambientFileInputRef.current?.click()}
-                                            disabled={isUploadingAudio}
-                                        >
-                                            {isUploadingAudio ? (
-                                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                                            ) : (
-                                                <Upload className="w-4 h-4 mr-2" />
-                                            )}
-                                            {isUploadingAudio ? "Uploading..." : "Upload audio file (max 10MB)"}
-                                        </Button>
                                     </div>
-                                )}
 
-                                {audioUploadError && (
-                                    <p className="text-xs text-destructive">{audioUploadError}</p>
-                                )}
+                                    {/* Custom Audio File */}
+                                    <div className="space-y-2">
+                                        <Label className="text-xs">Custom Audio File</Label>
+                                        <p className="text-xs text-muted-foreground">
+                                            Upload your own audio file or use the default office ambience.
+                                        </p>
 
-                                {!ambientNoiseConfig.storage_key && (
-                                    <p className="text-xs text-muted-foreground italic">
-                                        Using default office ambience
-                                    </p>
-                                )}
-                            </div>
-                        </div>
-                    )}
-                </div>
+                                        {ambientNoiseConfig.storage_key ? (
+                                            <div className="flex items-center gap-2 rounded-md border p-2 bg-muted/10">
+                                                <code className="text-xs bg-muted px-1.5 py-0.5 rounded font-mono truncate flex-1">
+                                                    {ambientNoiseConfig.original_filename || "Custom audio"}
+                                                </code>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    className="h-6 w-6 p-0 shrink-0"
+                                                    onClick={async () => {
+                                                        try {
+                                                            await togglePlayback(
+                                                                "ambient-noise",
+                                                                ambientNoiseConfig.storage_key!,
+                                                                ambientNoiseConfig.storage_backend,
+                                                            );
+                                                        } catch {
+                                                            setAudioUploadError("Failed to play audio");
+                                                        }
+                                                    }}
+                                                >
+                                                    {playingId === "ambient-noise" ? (
+                                                        <Pause className="w-3.5 h-3.5" />
+                                                    ) : (
+                                                        <Play className="w-3.5 h-3.5" />
+                                                    )}
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    className="h-6 w-6 p-0 shrink-0"
+                                                    onClick={handleRemoveCustomAudio}
+                                                >
+                                                    <X className="w-3.5 h-3.5" />
+                                                </Button>
+                                            </div>
+                                        ) : (
+                                            <div>
+                                                <input
+                                                    ref={ambientFileInputRef}
+                                                    type="file"
+                                                    accept="audio/*"
+                                                    onChange={(e) => {
+                                                        const file = e.target.files?.[0];
+                                                        if (file) handleAmbientFileUpload(file);
+                                                    }}
+                                                    className="hidden"
+                                                />
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="text-sm font-normal"
+                                                    onClick={() => ambientFileInputRef.current?.click()}
+                                                    disabled={isUploadingAudio}
+                                                >
+                                                    {isUploadingAudio ? (
+                                                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                                    ) : (
+                                                        <Upload className="w-4 h-4 mr-2" />
+                                                    )}
+                                                    {isUploadingAudio ? "Uploading..." : "Upload audio file (max 10MB)"}
+                                                </Button>
+                                            </div>
+                                        )}
 
-                <Separator />
+                                        {audioUploadError && (
+                                            <p className="text-xs text-destructive">{audioUploadError}</p>
+                                        )}
 
-                {/* Turn Detection */}
-                <div className="space-y-5">
-                    <div>
-                        <h3 className="text-sm font-medium">Turn Detection</h3>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Configure conversational pacing and speech end detection.
-                        </p>
-                    </div>
-
-                    {/* Conversational Pacing Slider */}
-                    <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                            <Label htmlFor="turn_silence_timeout_secs" className="text-xs font-medium flex items-center gap-1.5">
-                                Silence Before Responding
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <HelpCircle className="h-3.5 w-3.5 text-muted-foreground cursor-help" />
-                                    </TooltipTrigger>
-                                    <TooltipContent className="max-w-xs">
-                                        How long the agent pauses after speech before answering. Shorter pauses feel snappier, while longer pauses allow callers who pause mid-sentence to keep speaking.
-                                    </TooltipContent>
-                                </Tooltip>
-                            </Label>
-                            <span className="text-xs font-mono font-medium text-primary bg-primary/10 px-2 py-0.5 rounded">
-                                {turnSilenceTimeoutSecs.toFixed(2)}s ({getPacingLabel(turnSilenceTimeoutSecs)})
-                            </span>
-                        </div>
-                        <input
-                            id="turn_silence_timeout_secs"
-                            type="range"
-                            min="0.3"
-                            max="2.5"
-                            step="0.05"
-                            value={turnSilenceTimeoutSecs}
-                            onChange={(e) => {
-                                const val = parseFloat(e.target.value);
-                                setTurnSilenceTimeoutSecs(val);
-                            }}
-                            className="w-full accent-primary h-2 bg-muted rounded-lg cursor-pointer"
-                        />
-                        <div className="flex justify-between text-[10px] text-muted-foreground px-0.5">
-                            <span>0.3s (Snappy)</span>
-                            <span>0.8s (Natural)</span>
-                            <span>2.5s (Relaxed)</span>
-                        </div>
-                    </div>
-
-                    {/* Detection Strategy */}
-                    <div className="space-y-2">
-                        <Label htmlFor="turn_stop_strategy" className="text-xs font-medium">Detection Strategy</Label>
-                        <Select
-                            value={turnStopStrategy}
-                            onValueChange={(value: TurnStopStrategy) => setTurnStopStrategy(value)}
-                        >
-                            <SelectTrigger id="turn_stop_strategy">
-                                <SelectValue placeholder="Select strategy" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="transcription">Transcription-based</SelectItem>
-                                <SelectItem value="turn_analyzer">Smart Turn Analyzer</SelectItem>
-                            </SelectContent>
-                        </Select>
-                        <p className="text-[11px] text-muted-foreground">
-                            {turnStopStrategy === "transcription"
-                                ? "Ends turn when transcription indicates completion."
-                                : "Uses ML model to detect semantic end of turn."}
-                        </p>
-                    </div>
-
-                    {turnStopStrategy === "turn_analyzer" && (
-                        <div className="space-y-2">
-                            <Label htmlFor="smart_turn_stop_secs" className="text-xs">
-                                Incomplete Turn Timeout (seconds)
-                            </Label>
-                            <Input
-                                id="smart_turn_stop_secs"
-                                type="number"
-                                step="0.5"
-                                min="0.5"
-                                max="10"
-                                value={smartTurnStopSecs}
-                                onChange={(e) => {
-                                    const value = parseFloat(e.target.value);
-                                    if (!isNaN(value) && value >= 0.5) setSmartTurnStopSecs(value);
-                                }}
-                            />
-                            <p className="text-xs text-muted-foreground">
-                                Max silence duration before ending an incomplete turn. Default: 2 seconds
-                            </p>
-                        </div>
-                    )}
-
-                    {/* Boost Short Affirmations Switch */}
-                    <div className="flex items-center justify-between rounded-lg border border-border p-3 bg-muted/20">
-                        <div className="space-y-0.5 pr-4">
-                            <div className="flex items-center gap-1.5">
-                                <Label htmlFor="boost_affirmations" className="text-xs font-medium cursor-pointer">
-                                    Boost Short Affirmations
-                                </Label>
-                                <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <HelpCircle className="h-3.5 w-3.5 text-muted-foreground cursor-help" />
-                                    </TooltipTrigger>
-                                    <TooltipContent className="max-w-xs">
-                                        Acoustically biases recognition for short single-word answers ("Yes", "No", "Yeah", "Sure", "Okay") so callers answering quickly are never ignored.
-                                    </TooltipContent>
-                                </Tooltip>
-                            </div>
-                            <p className="text-[11px] text-muted-foreground">
-                                Biases speech models to prioritize short conversational confirmations.
-                            </p>
-                        </div>
-                        <Switch
-                            id="boost_affirmations"
-                            checked={boostAffirmations}
-                            onCheckedChange={(checked) => setBoostAffirmations(checked)}
-                        />
-                    </div>
-
-                    {/* Dynamic Noise Floor Baseline Card */}
-                    <div className="flex items-center justify-between p-4 border rounded-lg bg-card">
-                        <div className="space-y-0.5 max-w-[80%]">
-                            <div className="flex items-center gap-2">
-                                <Label htmlFor="dynamic_noise_floor" className="text-sm font-medium cursor-pointer">
-                                    Dynamic Noise Floor Baseline
-                                </Label>
-                                <Badge variant="outline" className="text-xs font-normal text-emerald-600 border-emerald-500/30">
-                                    Adaptive VAD
-                                </Badge>
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                                Continuously measures ambient room noise and floats the volume threshold. Enables soft speech and quiet affirmations in bedrooms while automatically rejecting loud fans, cars, and office chatter.
-                            </p>
-                        </div>
-                        <Switch
-                            id="dynamic_noise_floor"
-                            checked={dynamicNoiseFloor}
-                            onCheckedChange={setDynamicNoiseFloor}
-                        />
-                    </div>
-
-                    {/* Smart Asymmetric Interruption Protection Card */}
-                    <div className="p-4 border rounded-lg bg-card space-y-3">
-                        <div className="flex items-center justify-between">
-                            <div className="space-y-0.5 max-w-[80%]">
-                                <div className="flex items-center gap-2">
-                                    <Label htmlFor="enable_asymmetric_vad" className="text-sm font-medium cursor-pointer">
-                                        Smart Asymmetric Interruption Protection
-                                    </Label>
-                                    <Badge variant="outline" className="text-xs font-normal text-blue-600 border-blue-500/30">
-                                        Opt-In
-                                    </Badge>
+                                        {!ambientNoiseConfig.storage_key && (
+                                            <p className="text-xs text-muted-foreground italic">
+                                                Using default office ambience
+                                            </p>
+                                        )}
+                                    </div>
                                 </div>
-                                <p className="text-xs text-muted-foreground">
-                                    Prevents background murmurs from cutting off the agent while keeping 1-word instant barge-in for the caller.
+                            )}
+                        </div>
+                    </>
+                )}
+
+                {activeSubsection === "turn_detection" && (
+                    <div className="space-y-4">
+                        {/* 1. Response Pacing & Turn Completion */}
+                        <div className="rounded-xl border border-border bg-card/50 p-4 space-y-4">
+                            <div className="border-b border-border/60 pb-2.5">
+                                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                    Response Pacing &amp; Turn Completion
+                                </h3>
+                                <p className="text-[11px] text-muted-foreground mt-0.5">
+                                    Control how quickly the agent detects that the caller has finished speaking.
                                 </p>
                             </div>
-                            <Switch
-                                id="enable_asymmetric_vad"
-                                checked={enableAsymmetricVad}
-                                onCheckedChange={setEnableAsymmetricVad}
-                            />
-                        </div>
-                        {enableAsymmetricVad && (
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t">
-                                <div className="space-y-1">
-                                    <div className="flex justify-between text-xs">
-                                        <Label htmlFor="asymmetric_volume_boost">Interruption Vol Boost</Label>
-                                        <span className="font-mono text-primary">+{asymmetricVolumeBoost.toFixed(2)}</span>
-                                    </div>
-                                    <input
-                                        id="asymmetric_volume_boost"
-                                        type="range"
-                                        step="0.01"
-                                        min="0.05"
-                                        max="0.35"
-                                        value={asymmetricVolumeBoost}
-                                        onChange={(e) => setAsymmetricVolumeBoost(parseFloat(e.target.value))}
-                                        className="w-full accent-primary h-2 bg-muted rounded-lg cursor-pointer"
-                                    />
-                                </div>
-                                <div className="space-y-1">
-                                    <div className="flex justify-between text-xs">
-                                        <Label htmlFor="asymmetric_start_secs">Interruption Duration</Label>
-                                        <span className="font-mono text-primary">{asymmetricStartSecs.toFixed(2)}s</span>
-                                    </div>
-                                    <input
-                                        id="asymmetric_start_secs"
-                                        type="range"
-                                        step="0.01"
-                                        min="0.18"
-                                        max="0.45"
-                                        value={asymmetricStartSecs}
-                                        onChange={(e) => setAsymmetricStartSecs(parseFloat(e.target.value))}
-                                        className="w-full accent-primary h-2 bg-muted rounded-lg cursor-pointer"
-                                    />
-                                </div>
-                                <div className="space-y-1">
-                                    <div className="flex justify-between text-xs">
-                                        <Label htmlFor="asymmetric_confidence_boost">Confidence Boost</Label>
-                                        <span className="font-mono text-primary">+{asymmetricConfidenceBoost.toFixed(2)}</span>
-                                    </div>
-                                    <input
-                                        id="asymmetric_confidence_boost"
-                                        type="range"
-                                        step="0.01"
-                                        min="0.02"
-                                        max="0.25"
-                                        value={asymmetricConfidenceBoost}
-                                        onChange={(e) => setAsymmetricConfidenceBoost(parseFloat(e.target.value))}
-                                        className="w-full accent-primary h-2 bg-muted rounded-lg cursor-pointer"
-                                    />
-                                </div>
-                                {allowTranscriptionFallback && (
-                                    <p className="sm:col-span-3 text-[11px] text-amber-600 dark:text-amber-400">
-                                        Recommended: Turn off &ldquo;Allow Transcription Fallback&rdquo; in noisy environments so STT murmurs cannot bypass acoustic gating.
-                                    </p>
-                                )}
-                            </div>
-                        )}
-                    </div>
 
-                    {/* Collapsible Advanced Acoustic Controls */}
-                    <Collapsible open={advancedAcousticsOpen} onOpenChange={setAdvancedAcousticsOpen} className="border rounded-lg p-3 bg-muted/10 space-y-3">
-                        <CollapsibleTrigger asChild>
-                            <button
-                                type="button"
-                                className="flex items-center justify-between w-full text-xs font-medium text-foreground hover:text-primary transition-colors cursor-pointer"
-                            >
-                                <span className="flex items-center gap-1.5">
-                                    <ChevronRight className={cn("h-4 w-4 transition-transform text-muted-foreground", advancedAcousticsOpen && "rotate-90")} />
-                                    Advanced Acoustic Controls (Silero VAD & Watchdog)
-                                </span>
-                                <span className="text-[11px] text-muted-foreground">
-                                    {advancedAcousticsOpen ? "Hide" : "Customize"}
-                                </span>
-                            </button>
-                        </CollapsibleTrigger>
-                        <CollapsibleContent className="space-y-4 pt-2">
+                            {/* Conversational Pacing Slider */}
                             <div className="space-y-2">
                                 <div className="flex items-center justify-between">
-                                    <Label htmlFor="user_turn_stop_timeout" className="text-xs font-medium flex items-center gap-1.5">
-                                        Safety Watchdog Timeout
+                                    <Label htmlFor="turn_silence_timeout_secs" className="text-xs font-medium flex items-center gap-1.5">
+                                        Silence Before Responding
                                         <Tooltip>
                                             <TooltipTrigger asChild>
                                                 <HelpCircle className="h-3.5 w-3.5 text-muted-foreground cursor-help" />
                                             </TooltipTrigger>
                                             <TooltipContent className="max-w-xs">
-                                                Hard ceiling timeout (seconds). Forces the agent to reply if the speech recognizer hangs or fails to emit an end-of-speech token (e.g. on quiet 1-word responses or line static).
+                                                How long the agent pauses after speech before answering. Shorter pauses feel snappier, while longer pauses allow callers who pause mid-sentence to keep speaking.
                                             </TooltipContent>
                                         </Tooltip>
                                     </Label>
+                                    <span className="text-xs font-mono font-medium text-orange-500 bg-orange-500/10 border border-orange-500/20 px-2 py-0.5 rounded-md tabular-nums">
+                                        {turnSilenceTimeoutSecs.toFixed(2)}s · {getPacingLabel(turnSilenceTimeoutSecs)}
+                                    </span>
                                 </div>
-                                <div className="flex items-center gap-2">
-                                    <Input
-                                        id="user_turn_stop_timeout"
-                                        type="number"
-                                        step="0.5"
-                                        min="1.0"
-                                        max="15.0"
-                                        value={userTurnStopTimeout}
-                                        onChange={(e) => {
-                                            const val = parseFloat(e.target.value);
-                                            if (!isNaN(val) && val >= 1.0 && val <= 15.0) {
-                                                setUserTurnStopTimeout(val);
-                                            }
-                                        }}
-                                    />
-                                    <span className="text-xs text-muted-foreground shrink-0">sec</span>
-                                </div>
-                                <p className="text-[11px] text-muted-foreground">
-                                    Prevents dead air when callers say short words (1.0s–15.0s).
-                                </p>
-                            </div>
-
-                            <div className="pt-2">
-                                <LiveVadTester
-                                    vadMinVolume={vadMinVolume}
-                                    vadConfidence={vadConfidence}
-                                    dynamicNoiseFloor={dynamicNoiseFloor}
-                                    enableAsymmetricVad={enableAsymmetricVad}
-                                    asymmetricSpeakingVolumeBoost={asymmetricVolumeBoost}
-                                    asymmetricSpeakingStartSecs={asymmetricStartSecs}
-                                    asymmetricSpeakingConfidenceBoost={asymmetricConfidenceBoost}
-                                    sampleRate={8000}
+                                <input
+                                    id="turn_silence_timeout_secs"
+                                    type="range"
+                                    min="0.3"
+                                    max="2.5"
+                                    step="0.05"
+                                    value={turnSilenceTimeoutSecs}
+                                    onChange={(e) => {
+                                        const val = parseFloat(e.target.value);
+                                        setTurnSilenceTimeoutSecs(val);
+                                    }}
+                                    className="w-full accent-orange-500 h-1.5 bg-muted rounded-lg cursor-pointer"
                                 />
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                                <div className="space-y-1.5">
-                                    <div className="flex items-center justify-between">
-                                        <div className="flex items-center gap-1">
-                                            <Label htmlFor="vad_min_volume" className="text-xs">
-                                                Volume Floor
-                                            </Label>
-                                            <Tooltip>
-                                                <TooltipTrigger asChild>
-                                                    <HelpCircle className="h-3 w-3 text-muted-foreground cursor-help" />
-                                                </TooltipTrigger>
-                                                <TooltipContent className="max-w-xs">
-                                                    RMS volume threshold (0.05 – 0.80). Lower values detect quiet speech and soft whispers over PSTN telephone connections.
-                                                </TooltipContent>
-                                            </Tooltip>
-                                        </div>
-                                        <span className="text-[11px] font-mono text-primary font-medium">
-                                            {vadMinVolume.toFixed(2)}
-                                        </span>
-                                    </div>
-                                    <input
-                                        id="vad_min_volume"
-                                        type="range"
-                                        step="0.01"
-                                        min="0.05"
-                                        max="0.80"
-                                        value={vadMinVolume}
-                                        onChange={(e) => {
-                                            const val = parseFloat(e.target.value);
-                                            if (!isNaN(val)) {
-                                                setVadMinVolume(val);
-                                            }
-                                        }}
-                                        className="w-full accent-primary h-2 bg-muted rounded-lg cursor-pointer"
-                                    />
-                                    <div className="flex justify-between text-[10px] text-muted-foreground px-0.5">
-                                        <span>0.05 (Quiet)</span>
-                                        <span>0.80</span>
-                                    </div>
-                                </div>
-
-                                <div className="space-y-1.5">
-                                    <div className="flex items-center justify-between">
-                                        <div className="flex items-center gap-1">
-                                            <Label htmlFor="vad_confidence" className="text-xs">
-                                                Neural Confidence
-                                            </Label>
-                                            <Tooltip>
-                                                <TooltipTrigger asChild>
-                                                    <HelpCircle className="h-3 w-3 text-muted-foreground cursor-help" />
-                                                </TooltipTrigger>
-                                                <TooltipContent className="max-w-xs">
-                                                    Silero ML probability threshold (0.30 – 0.90). Lower catches faint voice; higher rejects background babble.
-                                                </TooltipContent>
-                                            </Tooltip>
-                                        </div>
-                                        <span className="text-[11px] font-mono text-primary font-medium">
-                                            {vadConfidence.toFixed(2)}
-                                        </span>
-                                    </div>
-                                    <input
-                                        id="vad_confidence"
-                                        type="range"
-                                        step="0.01"
-                                        min="0.30"
-                                        max="0.90"
-                                        value={vadConfidence}
-                                        onChange={(e) => {
-                                            const val = parseFloat(e.target.value);
-                                            if (!isNaN(val)) {
-                                                setVadConfidence(val);
-                                            }
-                                        }}
-                                        className="w-full accent-primary h-2 bg-muted rounded-lg cursor-pointer"
-                                    />
-                                    <div className="flex justify-between text-[10px] text-muted-foreground px-0.5">
-                                        <span>0.30 (Sensitive)</span>
-                                        <span>0.90</span>
-                                    </div>
-                                </div>
-
-                                <div className="space-y-1.5">
-                                    <div className="flex items-center justify-between">
-                                        <div className="flex items-center gap-1">
-                                            <Label htmlFor="vad_stop_secs" className="text-xs">
-                                                VAD Silence Hold
-                                            </Label>
-                                            <Tooltip>
-                                                <TooltipTrigger asChild>
-                                                    <HelpCircle className="h-3 w-3 text-muted-foreground cursor-help" />
-                                                </TooltipTrigger>
-                                                <TooltipContent className="max-w-xs">
-                                                    Silence duration before VAD marks speech ended (0.10s – 1.00s). Default: 0.25s.
-                                                </TooltipContent>
-                                            </Tooltip>
-                                        </div>
-                                        <span className="text-[11px] font-mono text-primary font-medium">
-                                            {vadStopSecs.toFixed(2)}s
-                                        </span>
-                                    </div>
-                                    <input
-                                        id="vad_stop_secs"
-                                        type="range"
-                                        step="0.05"
-                                        min="0.10"
-                                        max="1.00"
-                                        value={vadStopSecs}
-                                        onChange={(e) => {
-                                            const val = parseFloat(e.target.value);
-                                            if (!isNaN(val)) {
-                                                setVadStopSecs(val);
-                                            }
-                                        }}
-                                        className="w-full accent-primary h-2 bg-muted rounded-lg cursor-pointer"
-                                    />
-                                    <div className="flex justify-between text-[10px] text-muted-foreground px-0.5">
-                                        <span>0.10s</span>
-                                        <span>1.00s</span>
-                                    </div>
+                                <div className="flex justify-between text-[10px] text-muted-foreground px-0.5">
+                                    <span>0.3s (Snappy)</span>
+                                    <span>0.8s (Natural)</span>
+                                    <span>2.5s (Relaxed)</span>
                                 </div>
                             </div>
 
-                            {/* Allow STT Transcription Fallback Toggle */}
-                            <div className="flex items-center justify-between rounded-lg border border-border p-3 bg-muted/20 mt-3">
+                            {/* Detection Strategy */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-border/60">
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="turn_stop_strategy" className="text-xs font-medium">Detection Strategy</Label>
+                                    <Select
+                                        value={turnStopStrategy}
+                                        onValueChange={(value: TurnStopStrategy) => setTurnStopStrategy(value)}
+                                    >
+                                        <SelectTrigger id="turn_stop_strategy" className="h-8 text-xs bg-background">
+                                            <SelectValue placeholder="Select strategy" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="transcription" className="text-xs">Transcription-based</SelectItem>
+                                            <SelectItem value="turn_analyzer" className="text-xs">Smart Turn Analyzer</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                    <p className="text-[11px] text-muted-foreground">
+                                        {turnStopStrategy === "transcription"
+                                            ? "Ends turn when transcription indicates completion."
+                                            : "Uses ML model to detect semantic end of turn."}
+                                    </p>
+                                </div>
+
+                                {turnStopStrategy === "turn_analyzer" && (
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="smart_turn_stop_secs" className="text-xs font-medium">
+                                            Incomplete Turn Timeout (s)
+                                        </Label>
+                                        <Input
+                                            id="smart_turn_stop_secs"
+                                            type="number"
+                                            step="0.5"
+                                            min="0.5"
+                                            max="10"
+                                            value={smartTurnStopSecs}
+                                            onChange={(e) => {
+                                                const value = parseFloat(e.target.value);
+                                                if (!isNaN(value) && value >= 0.5) setSmartTurnStopSecs(value);
+                                            }}
+                                            className="h-8 text-xs bg-background"
+                                        />
+                                        <p className="text-[11px] text-muted-foreground">
+                                            Max silence before ending an incomplete turn (default: 2s).
+                                        </p>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Boost Short Affirmations Switch */}
+                            <div className="flex items-center justify-between pt-3 border-t border-border/60">
                                 <div className="space-y-0.5 pr-4">
                                     <div className="flex items-center gap-1.5">
-                                        <Label htmlFor="allow_transcription_fallback" className="text-xs font-medium cursor-pointer">
-                                            STT Transcription Fallback
+                                        <Label htmlFor="boost_affirmations" className="text-xs font-medium cursor-pointer">
+                                            Boost Short Affirmations
                                         </Label>
                                         <Tooltip>
                                             <TooltipTrigger asChild>
                                                 <HelpCircle className="h-3.5 w-3.5 text-muted-foreground cursor-help" />
                                             </TooltipTrigger>
                                             <TooltipContent className="max-w-xs">
-                                                When enabled, if Silero VAD misses quiet speech, incoming speech-to-text words will still rescue and open the turn. When disabled (Strict Acoustic Mode), turns can ONLY be opened by physical Silero VAD detection, completely ignoring background chatter and ghost transcripts.
+                                                Acoustically biases recognition for short single-word answers (&ldquo;Yes&rdquo;, &ldquo;No&rdquo;, &ldquo;Yeah&rdquo;, &ldquo;Sure&rdquo;, &ldquo;Okay&rdquo;) so callers answering quickly are never ignored.
                                             </TooltipContent>
                                         </Tooltip>
                                     </div>
                                     <p className="text-[11px] text-muted-foreground">
-                                        Allow speech-to-text to rescue missed turns if Silero VAD was silent. Disable for strict noise rejection.
+                                        Biases speech models to prioritize short conversational confirmations.
                                     </p>
                                 </div>
                                 <Switch
-                                    id="allow_transcription_fallback"
-                                    checked={allowTranscriptionFallback}
-                                    onCheckedChange={(checked) => setAllowTranscriptionFallback(checked)}
+                                    id="boost_affirmations"
+                                    checked={boostAffirmations}
+                                    onCheckedChange={(checked) => setBoostAffirmations(checked)}
                                 />
                             </div>
-                        </CollapsibleContent>
-                    </Collapsible>
-                </div>
+                        </div>
 
-                <Separator />
+                        {/* 2. Barge-In & Interruption */}
+                        <div className="rounded-xl border border-border bg-card/50 p-4 space-y-4">
+                            <div className="border-b border-border/60 pb-2.5">
+                                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                    Barge-In &amp; Interruption
+                                </h3>
+                                <p className="text-[11px] text-muted-foreground mt-0.5">
+                                    Configure when user speech should interrupt the agent while it is speaking.
+                                </p>
+                            </div>
 
-                {/* Interruption */}
-                <div className="space-y-4">
-                    <div>
-                        <h3 className="text-sm font-medium">Interruption</h3>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Configure when user speech should interrupt the agent while it is speaking.
-                        </p>
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="turn_start_strategy" className="text-xs">Interruption Strategy</Label>
-                        <Select
-                            value={turnStartStrategy}
-                            onValueChange={(value: TurnStartStrategy) => setTurnStartStrategy(value)}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="turn_start_strategy" className="text-xs font-medium">Interruption Strategy</Label>
+                                    <Select
+                                        value={turnStartStrategy}
+                                        onValueChange={(value: TurnStartStrategy) => setTurnStartStrategy(value)}
+                                    >
+                                        <SelectTrigger id="turn_start_strategy" className="h-8 text-xs bg-background">
+                                            <SelectValue placeholder="Select strategy" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {TURN_START_STRATEGY_OPTIONS.map((option) => (
+                                                <SelectItem key={option.value} value={option.value} className="text-xs">
+                                                    {option.label}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                    <p className="text-[11px] text-muted-foreground">
+                                        {selectedTurnStartStrategy?.description}
+                                        {turnStartStrategy === "provisional_vad" && (
+                                            <span className="ml-2 inline-flex rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                                Experimental
+                                            </span>
+                                        )}
+                                    </p>
+                                </div>
+
+                                {turnStartStrategy === "min_words" && (
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="turn_start_min_words" className="text-xs font-medium">
+                                            Minimum Words Before Interruption
+                                        </Label>
+                                        <Input
+                                            id="turn_start_min_words"
+                                            type="number"
+                                            step="1"
+                                            min="1"
+                                            max="10"
+                                            value={turnStartMinWords}
+                                            onChange={(e) => {
+                                                const value = parseInt(e.target.value);
+                                                if (!isNaN(value) && value >= 1) setTurnStartMinWords(value);
+                                            }}
+                                            className="h-8 text-xs bg-background"
+                                        />
+                                        <p className="text-[11px] text-muted-foreground">
+                                            Transcribed words needed to interrupt while speaking (default: {DEFAULT_TURN_START_MIN_WORDS}).
+                                        </p>
+                                    </div>
+                                )}
+
+                                {turnStartStrategy === "provisional_vad" && (
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="provisional_vad_pause_secs" className="text-xs font-medium">
+                                            Provisional Pause (seconds)
+                                        </Label>
+                                        <Input
+                                            id="provisional_vad_pause_secs"
+                                            type="number"
+                                            step="0.1"
+                                            min="0.1"
+                                            max="5"
+                                            value={provisionalVadPauseSecs}
+                                            onChange={(e) => {
+                                                const value = parseFloat(e.target.value);
+                                                if (!isNaN(value) && value >= 0.1) setProvisionalVadPauseSecs(value);
+                                            }}
+                                            className="h-8 text-xs bg-background"
+                                        />
+                                        <p className="text-[11px] text-muted-foreground">
+                                            Seconds to pause audio while waiting for transcript confirmation (default: {DEFAULT_PROVISIONAL_VAD_PAUSE_SECS}).
+                                        </p>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* 3. Collapsible Advanced Turn & Acoustic Settings */}
+                        <Collapsible
+                            open={advancedAcousticsOpen}
+                            onOpenChange={setAdvancedAcousticsOpen}
+                            className="rounded-xl border border-border bg-card/60 shadow-sm overflow-hidden transition-colors"
                         >
-                            <SelectTrigger id="turn_start_strategy">
-                                <SelectValue placeholder="Select strategy" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {TURN_START_STRATEGY_OPTIONS.map((option) => (
-                                    <SelectItem key={option.value} value={option.value}>
-                                        {option.label}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                        <p className="text-xs text-muted-foreground">
-                            {selectedTurnStartStrategy?.description}
-                            {turnStartStrategy === "provisional_vad" && (
-                                <span className="ml-2 inline-flex rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-                                    Experimental
-                                </span>
-                            )}
-                        </p>
-                    </div>
-                    {turnStartStrategy === "min_words" && (
-                        <div className="space-y-2">
-                            <Label htmlFor="turn_start_min_words" className="text-xs">
-                                Minimum Words Before Interruption
-                            </Label>
-                            <Input
-                                id="turn_start_min_words"
-                                type="number"
-                                step="1"
-                                min="1"
-                                max="10"
-                                value={turnStartMinWords}
-                                onChange={(e) => {
-                                    const value = parseInt(e.target.value);
-                                    if (!isNaN(value) && value >= 1) setTurnStartMinWords(value);
-                                }}
-                            />
-                            <p className="text-xs text-muted-foreground">
-                                Number of transcribed words needed to interrupt while the bot is speaking. Default: {DEFAULT_TURN_START_MIN_WORDS}
-                            </p>
-                        </div>
-                    )}
-                    {turnStartStrategy === "provisional_vad" && (
-                        <div className="space-y-2">
-                            <Label htmlFor="provisional_vad_pause_secs" className="text-xs">
-                                Provisional Pause (seconds)
-                            </Label>
-                            <Input
-                                id="provisional_vad_pause_secs"
-                                type="number"
-                                step="0.1"
-                                min="0.1"
-                                max="5"
-                                value={provisionalVadPauseSecs}
-                                onChange={(e) => {
-                                    const value = parseFloat(e.target.value);
-                                    if (!isNaN(value) && value >= 0.1) setProvisionalVadPauseSecs(value);
-                                }}
-                            />
-                            <p className="text-xs text-muted-foreground">
-                                Seconds to pause bot audio while waiting for transcript confirmation. Default: {DEFAULT_PROVISIONAL_VAD_PAUSE_SECS}
-                            </p>
-                        </div>
-                    )}
-                </div>
+                            <CollapsibleTrigger asChild>
+                                <button
+                                    type="button"
+                                    className="flex items-center justify-between w-full px-4 py-3.5 text-left hover:bg-muted/40 transition-colors cursor-pointer group"
+                                >
+                                    <div className="flex items-center gap-3 min-w-0">
+                                        <div className={cn(
+                                            "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors",
+                                            advancedAcousticsOpen
+                                                ? "border-orange-500/30 bg-orange-500/10 text-orange-500"
+                                                : "border-border bg-muted/40 text-muted-foreground group-hover:text-foreground"
+                                        )}>
+                                            <ChevronRight className={cn("h-4 w-4 transition-transform duration-200", advancedAcousticsOpen && "rotate-90")} />
+                                        </div>
+                                        <div className="min-w-0">
+                                            <div className="flex items-center gap-2">
+                                                <span className="text-xs font-semibold text-foreground">
+                                                    Advanced Turn &amp; Acoustic Settings
+                                                </span>
+                                                <Badge variant="outline" className="text-[10px] font-normal px-1.5 py-0 text-muted-foreground">
+                                                    Silero VAD
+                                                </Badge>
+                                            </div>
+                                            <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+                                                Silero VAD thresholds, live tester, adaptive noise floor, asymmetric barge-in &amp; fallback timeouts
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <span className={cn(
+                                        "ml-3 shrink-0 rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors",
+                                        advancedAcousticsOpen
+                                            ? "bg-orange-500/10 text-orange-500"
+                                            : "bg-muted text-muted-foreground group-hover:text-foreground"
+                                    )}>
+                                        {advancedAcousticsOpen ? "Hide" : "Customize"}
+                                    </span>
+                                </button>
+                            </CollapsibleTrigger>
+                            <CollapsibleContent className="space-y-4 px-4 pb-4 pt-3 border-t border-border/60 bg-muted/10">
+                                {/* Sub-group A: Silero VAD Thresholds & Live Tester */}
+                                <div className="rounded-lg border bg-card p-3.5 space-y-4">
+                                    <div>
+                                        <h4 className="text-xs font-semibold text-foreground">Silero VAD Acoustic Thresholds</h4>
+                                        <p className="text-[11px] text-muted-foreground">
+                                            Fine-tune raw voice activity sensitivity and test against your microphone below.
+                                        </p>
+                                    </div>
 
-                <Separator />
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-center justify-between">
+                                                <div className="flex items-center gap-1">
+                                                    <Label htmlFor="vad_min_volume" className="text-xs">
+                                                        Volume Floor
+                                                    </Label>
+                                                    <Tooltip>
+                                                        <TooltipTrigger asChild>
+                                                            <HelpCircle className="h-3 w-3 text-muted-foreground cursor-help" />
+                                                        </TooltipTrigger>
+                                                        <TooltipContent className="max-w-xs">
+                                                            RMS volume threshold (0.05 – 0.80). Lower values detect quiet speech and soft whispers over PSTN telephone connections.
+                                                        </TooltipContent>
+                                                    </Tooltip>
+                                                </div>
+                                                <span className="text-[11px] font-mono text-orange-500 font-medium">
+                                                    {vadMinVolume.toFixed(2)}
+                                                </span>
+                                            </div>
+                                            <input
+                                                id="vad_min_volume"
+                                                type="range"
+                                                step="0.01"
+                                                min="0.05"
+                                                max="0.80"
+                                                value={vadMinVolume}
+                                                onChange={(e) => {
+                                                    const val = parseFloat(e.target.value);
+                                                    if (!isNaN(val)) {
+                                                        setVadMinVolume(val);
+                                                    }
+                                                }}
+                                                className="w-full accent-orange-500 h-1.5 bg-muted rounded-lg cursor-pointer"
+                                            />
+                                            <div className="flex justify-between text-[10px] text-muted-foreground px-0.5">
+                                                <span>0.05 (Quiet)</span>
+                                                <span>0.80</span>
+                                            </div>
+                                        </div>
 
-                {/* Transcript */}
-                <div className="space-y-4">
-                    <div>
-                        <h3 className="text-sm font-medium">Transcript</h3>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Include start and stop timestamps for each speaker in the uploaded transcript.
-                        </p>
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-center justify-between">
+                                                <div className="flex items-center gap-1">
+                                                    <Label htmlFor="vad_confidence" className="text-xs">
+                                                        Neural Confidence
+                                                    </Label>
+                                                    <Tooltip>
+                                                        <TooltipTrigger asChild>
+                                                            <HelpCircle className="h-3 w-3 text-muted-foreground cursor-help" />
+                                                        </TooltipTrigger>
+                                                        <TooltipContent className="max-w-xs">
+                                                            Silero ML probability threshold (0.30 – 0.90). Lower catches faint voice; higher rejects background babble.
+                                                        </TooltipContent>
+                                                    </Tooltip>
+                                                </div>
+                                                <span className="text-[11px] font-mono text-orange-500 font-medium">
+                                                    {vadConfidence.toFixed(2)}
+                                                </span>
+                                            </div>
+                                            <input
+                                                id="vad_confidence"
+                                                type="range"
+                                                step="0.01"
+                                                min="0.30"
+                                                max="0.90"
+                                                value={vadConfidence}
+                                                onChange={(e) => {
+                                                    const val = parseFloat(e.target.value);
+                                                    if (!isNaN(val)) {
+                                                        setVadConfidence(val);
+                                                    }
+                                                }}
+                                                className="w-full accent-orange-500 h-1.5 bg-muted rounded-lg cursor-pointer"
+                                            />
+                                            <div className="flex justify-between text-[10px] text-muted-foreground px-0.5">
+                                                <span>0.30 (Sensitive)</span>
+                                                <span>0.90</span>
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-center justify-between">
+                                                <div className="flex items-center gap-1">
+                                                    <Label htmlFor="vad_stop_secs" className="text-xs">
+                                                        VAD Silence Hold
+                                                    </Label>
+                                                    <Tooltip>
+                                                        <TooltipTrigger asChild>
+                                                            <HelpCircle className="h-3 w-3 text-muted-foreground cursor-help" />
+                                                        </TooltipTrigger>
+                                                        <TooltipContent className="max-w-xs">
+                                                            Silence duration before VAD marks speech ended (0.10s – 1.00s). Default: 0.25s.
+                                                        </TooltipContent>
+                                                    </Tooltip>
+                                                </div>
+                                                <span className="text-[11px] font-mono text-orange-500 font-medium">
+                                                    {vadStopSecs.toFixed(2)}s
+                                                </span>
+                                            </div>
+                                            <input
+                                                id="vad_stop_secs"
+                                                type="range"
+                                                step="0.05"
+                                                min="0.10"
+                                                max="1.00"
+                                                value={vadStopSecs}
+                                                onChange={(e) => {
+                                                    const val = parseFloat(e.target.value);
+                                                    if (!isNaN(val)) {
+                                                        setVadStopSecs(val);
+                                                    }
+                                                }}
+                                                className="w-full accent-orange-500 h-1.5 bg-muted rounded-lg cursor-pointer"
+                                            />
+                                            <div className="flex justify-between text-[10px] text-muted-foreground px-0.5">
+                                                <span>0.10s</span>
+                                                <span>1.00s</span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="pt-1">
+                                        <LiveVadTester
+                                            vadMinVolume={vadMinVolume}
+                                            vadConfidence={vadConfidence}
+                                            dynamicNoiseFloor={dynamicNoiseFloor}
+                                            enableAsymmetricVad={enableAsymmetricVad}
+                                            asymmetricSpeakingVolumeBoost={asymmetricVolumeBoost}
+                                            asymmetricSpeakingStartSecs={asymmetricStartSecs}
+                                            asymmetricSpeakingConfidenceBoost={asymmetricConfidenceBoost}
+                                            sampleRate={8000}
+                                        />
+                                    </div>
+                                </div>
+
+                                {/* Sub-group B: Noise & Barge-In Protection */}
+                                <div className="space-y-3">
+                                    <div className="flex items-center justify-between p-3.5 border rounded-lg bg-card">
+                                        <div className="space-y-0.5 max-w-[80%]">
+                                            <div className="flex items-center gap-2">
+                                                <Label htmlFor="dynamic_noise_floor" className="text-xs font-medium cursor-pointer">
+                                                    Dynamic Noise Floor Baseline
+                                                </Label>
+                                                <Badge variant="outline" className="text-[10px] font-normal text-emerald-600 border-emerald-500/30">
+                                                    Adaptive VAD
+                                                </Badge>
+                                            </div>
+                                            <p className="text-[11px] text-muted-foreground">
+                                                Continuously measures ambient room noise and floats the volume threshold. Enables soft speech in quiet rooms while rejecting fans, traffic, and office chatter.
+                                            </p>
+                                        </div>
+                                        <Switch
+                                            id="dynamic_noise_floor"
+                                            checked={dynamicNoiseFloor}
+                                            onCheckedChange={setDynamicNoiseFloor}
+                                        />
+                                    </div>
+
+                                    <div className="p-3.5 border rounded-lg bg-card space-y-3">
+                                        <div className="flex items-center justify-between">
+                                            <div className="space-y-0.5 max-w-[80%]">
+                                                <div className="flex items-center gap-2">
+                                                    <Label htmlFor="enable_asymmetric_vad" className="text-xs font-medium cursor-pointer">
+                                                        Smart Asymmetric Interruption Protection
+                                                    </Label>
+                                                    <Badge variant="outline" className="text-[10px] font-normal text-blue-600 border-blue-500/30">
+                                                        Opt-In
+                                                    </Badge>
+                                                </div>
+                                                <p className="text-[11px] text-muted-foreground">
+                                                    Prevents background murmurs from cutting off the agent while keeping 1-word instant barge-in for the caller.
+                                                </p>
+                                            </div>
+                                            <Switch
+                                                id="enable_asymmetric_vad"
+                                                checked={enableAsymmetricVad}
+                                                onCheckedChange={setEnableAsymmetricVad}
+                                            />
+                                        </div>
+                                        {enableAsymmetricVad && (
+                                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2.5 border-t">
+                                                <div className="space-y-1">
+                                                    <div className="flex justify-between text-xs">
+                                                        <Label htmlFor="asymmetric_volume_boost">Interruption Vol Boost</Label>
+                                                        <span className="font-mono text-orange-500">+{asymmetricVolumeBoost.toFixed(2)}</span>
+                                                    </div>
+                                                    <input
+                                                        id="asymmetric_volume_boost"
+                                                        type="range"
+                                                        step="0.01"
+                                                        min="0.05"
+                                                        max="0.35"
+                                                        value={asymmetricVolumeBoost}
+                                                        onChange={(e) => setAsymmetricVolumeBoost(parseFloat(e.target.value))}
+                                                        className="w-full accent-orange-500 h-1.5 bg-muted rounded-lg cursor-pointer"
+                                                    />
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <div className="flex justify-between text-xs">
+                                                        <Label htmlFor="asymmetric_start_secs">Interruption Duration</Label>
+                                                        <span className="font-mono text-orange-500">{asymmetricStartSecs.toFixed(2)}s</span>
+                                                    </div>
+                                                    <input
+                                                        id="asymmetric_start_secs"
+                                                        type="range"
+                                                        step="0.01"
+                                                        min="0.18"
+                                                        max="0.45"
+                                                        value={asymmetricStartSecs}
+                                                        onChange={(e) => setAsymmetricStartSecs(parseFloat(e.target.value))}
+                                                        className="w-full accent-orange-500 h-1.5 bg-muted rounded-lg cursor-pointer"
+                                                    />
+                                                </div>
+                                                <div className="space-y-1">
+                                                    <div className="flex justify-between text-xs">
+                                                        <Label htmlFor="asymmetric_confidence_boost">Confidence Boost</Label>
+                                                        <span className="font-mono text-orange-500">+{asymmetricConfidenceBoost.toFixed(2)}</span>
+                                                    </div>
+                                                    <input
+                                                        id="asymmetric_confidence_boost"
+                                                        type="range"
+                                                        step="0.01"
+                                                        min="0.02"
+                                                        max="0.25"
+                                                        value={asymmetricConfidenceBoost}
+                                                        onChange={(e) => setAsymmetricConfidenceBoost(parseFloat(e.target.value))}
+                                                        className="w-full accent-orange-500 h-1.5 bg-muted rounded-lg cursor-pointer"
+                                                    />
+                                                </div>
+                                                {allowTranscriptionFallback && (
+                                                    <p className="sm:col-span-3 text-[11px] text-amber-600 dark:text-amber-400">
+                                                        Recommended: Turn off &ldquo;Allow Transcription Fallback&rdquo; in noisy environments so STT murmurs cannot bypass acoustic gating.
+                                                    </p>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* Sub-group C: Fallback & Safety Timeouts */}
+                                <div className="rounded-lg border bg-card p-3.5 space-y-3.5">
+                                    <div className="flex items-center justify-between">
+                                        <div className="space-y-0.5 pr-4">
+                                            <div className="flex items-center gap-1.5">
+                                                <Label htmlFor="allow_transcription_fallback" className="text-xs font-medium cursor-pointer">
+                                                    STT Transcription Fallback
+                                                </Label>
+                                                <Tooltip>
+                                                    <TooltipTrigger asChild>
+                                                        <HelpCircle className="h-3.5 w-3.5 text-muted-foreground cursor-help" />
+                                                    </TooltipTrigger>
+                                                    <TooltipContent className="max-w-xs">
+                                                        When enabled, if Silero VAD misses quiet speech, incoming speech-to-text words will still rescue and open the turn. When disabled (Strict Acoustic Mode), turns can ONLY be opened by physical Silero VAD detection, completely ignoring background chatter and ghost transcripts.
+                                                    </TooltipContent>
+                                                </Tooltip>
+                                            </div>
+                                            <p className="text-[11px] text-muted-foreground">
+                                                Allow speech-to-text to rescue missed turns if Silero VAD was silent. Disable for strict noise rejection.
+                                            </p>
+                                        </div>
+                                        <Switch
+                                            id="allow_transcription_fallback"
+                                            checked={allowTranscriptionFallback}
+                                            onCheckedChange={(checked) => setAllowTranscriptionFallback(checked)}
+                                        />
+                                    </div>
+
+                                    <div className="pt-3 border-t space-y-1.5">
+                                        <div className="flex items-center justify-between">
+                                            <Label htmlFor="user_turn_stop_timeout" className="text-xs font-medium flex items-center gap-1.5">
+                                                Safety Watchdog Timeout
+                                                <Tooltip>
+                                                    <TooltipTrigger asChild>
+                                                        <HelpCircle className="h-3.5 w-3.5 text-muted-foreground cursor-help" />
+                                                    </TooltipTrigger>
+                                                    <TooltipContent className="max-w-xs">
+                                                        Hard ceiling timeout (seconds). Forces the agent to reply if the speech recognizer hangs or fails to emit an end-of-speech token (e.g. on quiet 1-word responses or line static).
+                                                    </TooltipContent>
+                                                </Tooltip>
+                                            </Label>
+                                            <div className="flex items-center gap-1.5">
+                                                <Input
+                                                    id="user_turn_stop_timeout"
+                                                    type="number"
+                                                    step="0.5"
+                                                    min="1.0"
+                                                    max="15.0"
+                                                    value={userTurnStopTimeout}
+                                                    onChange={(e) => {
+                                                        const val = parseFloat(e.target.value);
+                                                        if (!isNaN(val) && val >= 1.0 && val <= 15.0) {
+                                                            setUserTurnStopTimeout(val);
+                                                        }
+                                                    }}
+                                                    className="h-7 w-20 text-xs text-right bg-background"
+                                                />
+                                                <span className="text-xs text-muted-foreground shrink-0">sec</span>
+                                            </div>
+                                        </div>
+                                        <p className="text-[11px] text-muted-foreground">
+                                            Hard ceiling timeout to prevent dead air when callers say short words (1.0s–15.0s).
+                                        </p>
+                                    </div>
+                                </div>
+                            </CollapsibleContent>
+                        </Collapsible>
                     </div>
-                    <div className="flex items-center justify-between">
-                        <Label htmlFor="transcript-end-timestamps-enabled" className="text-sm">
-                            Enhanced Timestamped Transcript
-                        </Label>
-                        <Switch
-                            id="transcript-end-timestamps-enabled"
-                            checked={includeTranscriptEndTimestamps}
-                            onCheckedChange={setIncludeTranscriptEndTimestamps}
-                        />
-                    </div>
-                    <div className="rounded-md border bg-muted/20 p-3">
-                        <pre className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
-                            {`[2026-07-06T10:00:00.000Z -> 2026-07-06T10:00:04.800Z] assistant: Can you confirm your date of birth?
+                )}
+
+                {activeSubsection === "ai_context" && (
+                    <>
+                        {/* Transcript */}
+                        <div className="space-y-4">
+                            <div>
+                                <h3 className="text-sm font-medium">Transcript</h3>
+                                <p className="text-xs text-muted-foreground mt-0.5">
+                                    Include start and stop timestamps for each speaker in the uploaded transcript.
+                                </p>
+                            </div>
+                            <div className="flex items-center justify-between">
+                                <Label htmlFor="transcript-end-timestamps-enabled" className="text-sm">
+                                    Enhanced Timestamped Transcript
+                                </Label>
+                                <Switch
+                                    id="transcript-end-timestamps-enabled"
+                                    checked={includeTranscriptEndTimestamps}
+                                    onCheckedChange={setIncludeTranscriptEndTimestamps}
+                                />
+                            </div>
+                            <div className="rounded-md border bg-muted/20 p-3">
+                                <pre className="whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
+                                    {`[2026-07-06T10:00:00.000Z -> 2026-07-06T10:00:04.800Z] assistant: Can you confirm your date of birth?
 [2026-07-06T10:00:06.200Z -> 2026-07-06T10:00:08.700Z] user: January fifth, nineteen ninety.`}
-                        </pre>
-                    </div>
-                </div>
+                                </pre>
+                            </div>
+                        </div>
 
-                <Separator />
+                        <Separator />
 
-                {/* Context Compaction */}
-                <div className="space-y-4">
-                    <div>
-                        <h3 className="text-sm font-medium">Context Compaction</h3>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Automatically summarize conversation context when transitioning between nodes. Not applicable in Realtime mode - the speech-to-speech service manages its own conversation state and this setting is ignored.
-                        </p>
-                    </div>
-                    <div className="flex items-center justify-between">
-                        <Label htmlFor="context-compaction-enabled" className="text-sm">
-                            Enable Context Compaction
-                        </Label>
-                        <Switch
-                            id="context-compaction-enabled"
-                            checked={contextCompactionEnabled}
-                            onCheckedChange={setContextCompactionEnabled}
-                        />
-                    </div>
-                </div>
+                        {/* Context Compaction */}
+                        <div className="space-y-4">
+                            <div>
+                                <h3 className="text-sm font-medium">Context Compaction</h3>
+                                <p className="text-xs text-muted-foreground mt-0.5">
+                                    Automatically summarize conversation context when transitioning between nodes. Not applicable in Realtime mode - the speech-to-speech service manages its own conversation state and this setting is ignored.
+                                </p>
+                            </div>
+                            <div className="flex items-center justify-between">
+                                <Label htmlFor="context-compaction-enabled" className="text-sm">
+                                    Enable Context Compaction
+                                </Label>
+                                <Switch
+                                    id="context-compaction-enabled"
+                                    checked={contextCompactionEnabled}
+                                    onCheckedChange={setContextCompactionEnabled}
+                                />
+                            </div>
+                        </div>
 
-                <Separator />
+                        <Separator />
 
-                {/* Cross-Node Variable Injection Section */}
-                <div className="space-y-4">
-                    <div>
-                        <h3 className="text-sm font-medium">Cross-Node Variable Injection</h3>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            When enabled, allows you to reference variables extracted from earlier nodes in prompts using <code>{`{{ gathered_context.* }}`}</code> syntax.
-                        </p>
-                    </div>
-                    <div className="flex items-center justify-between">
-                        <Label htmlFor="cross-node-variable-injection-enabled" className="text-sm">
-                            Enable Cross-Node Variable Injection
-                        </Label>
-                        <Switch
-                            id="cross-node-variable-injection-enabled"
-                            checked={crossNodeVariableInjectionEnabled}
-                            onCheckedChange={setCrossNodeVariableInjectionEnabled}
-                        />
-                    </div>
-                    {crossNodeVariableInjectionEnabled && (
-                        <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3">
-                            <div className="flex">
-                                <AlertTriangle className="h-4 w-4 text-amber-500 mt-0.5 mr-2 shrink-0" />
-                                <div className="text-xs text-amber-600/90 dark:text-amber-500/90">
-                                    <p className="font-semibold mb-1">Timing Warning</p>
-                                    <p>
-                                        When this is enabled, the agent will <strong>wait synchronously</strong> for any pending background extraction tasks from the previous node to finish before generating its next reply. This ensures variables like <code>{`{{gathered_context.name}}`}</code> are fully resolved before being spoken, but it may artificially delay the agent&apos;s response time if your extraction model is slow.
+                        {/* Cross-Node Variable Injection Section */}
+                        <div className="space-y-4">
+                            <div>
+                                <h3 className="text-sm font-medium">Cross-Node Variable Injection</h3>
+                                <p className="text-xs text-muted-foreground mt-0.5">
+                                    When enabled, allows you to reference variables extracted from earlier nodes in prompts using <code>{`{{ gathered_context.* }}`}</code> syntax.
+                                </p>
+                            </div>
+                            <div className="flex items-center justify-between">
+                                <Label htmlFor="cross-node-variable-injection-enabled" className="text-sm">
+                                    Enable Cross-Node Variable Injection
+                                </Label>
+                                <Switch
+                                    id="cross-node-variable-injection-enabled"
+                                    checked={crossNodeVariableInjectionEnabled}
+                                    onCheckedChange={setCrossNodeVariableInjectionEnabled}
+                                />
+                            </div>
+                            {crossNodeVariableInjectionEnabled && (
+                                <div className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3">
+                                    <div className="flex">
+                                        <AlertTriangle className="h-4 w-4 text-amber-500 mt-0.5 mr-2 shrink-0" />
+                                        <div className="text-xs text-amber-600/90 dark:text-amber-500/90">
+                                            <p className="font-semibold mb-1">Timing Warning</p>
+                                            <p>
+                                                When this is enabled, the agent will <strong>wait synchronously</strong> for any pending background extraction tasks from the previous node to finish before generating its next reply. This ensures variables like <code>{`{{gathered_context.name}}`}</code> are fully resolved before being spoken, but it may artificially delay the agent&apos;s response time if your extraction model is slow.
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        <Separator />
+
+                        {/* LLM Connection Warmup Section */}
+                        <div className="space-y-4">
+                            <div>
+                                <h3 className="text-sm font-medium">LLM Connection Warmup</h3>
+                                <p className="text-xs text-muted-foreground mt-0.5">
+                                    Pre-warms the LLM provider's HTTP/TLS connection during the greeting,
+                                    eliminating the ~800ms cold-start delay on the first user turn.
+                                    Disable only if your provider bills per-request or applies strict
+                                    rate limits.
+                                </p>
+                            </div>
+                            <div className="flex items-center justify-between">
+                                <Label htmlFor="llm-connection-warmup-enabled" className="text-sm">
+                                    Enable LLM Connection Warmup
+                                </Label>
+                                <Switch
+                                    id="llm-connection-warmup-enabled"
+                                    checked={llmConnectionWarmupEnabled}
+                                    onCheckedChange={setLlmConnectionWarmupEnabled}
+                                />
+                            </div>
+                            {!llmConnectionWarmupEnabled && (
+                                <p className="text-xs text-amber-600 dark:text-amber-400">
+                                    ⚠ Disabled — the first user turn may experience ~800ms additional latency.
+                                </p>
+                            )}
+                        </div>
+                    </>
+                )}
+
+                {activeSubsection === "general" && (
+                    <>
+                        {/* Call Management */}
+                        <div className="rounded-xl border border-border bg-card/50 p-4 space-y-4">
+                            <div className="border-b border-border/60 pb-2.5">
+                                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                    Call Management
+                                </h3>
+                                <p className="text-[11px] text-muted-foreground mt-0.5">
+                                    Configure call duration limits and caller idle timeout settings.
+                                </p>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                {/* Max Call Duration */}
+                                <div className="rounded-lg border border-border/80 bg-background/70 p-3.5 space-y-3">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <Label htmlFor="max_call_duration" className="text-xs font-medium">
+                                            Max Call Duration
+                                        </Label>
+                                        <span className="text-[11px] font-mono font-medium text-orange-500 bg-orange-500/10 border border-orange-500/20 px-2 py-0.5 rounded-md tabular-nums">
+                                            {maxCallDuration >= 60
+                                                ? `${Math.floor(maxCallDuration / 60)}m${maxCallDuration % 60 > 0 ? ` ${maxCallDuration % 60}s` : ""}`
+                                                : `${maxCallDuration}s`}
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <Input
+                                            id="max_call_duration"
+                                            type="number"
+                                            min="1"
+                                            value={maxCallDuration}
+                                            onChange={(e) => {
+                                                const value = parseInt(e.target.value);
+                                                if (!isNaN(value) && value > 0) setMaxCallDuration(value);
+                                            }}
+                                            className="h-8 text-xs font-mono bg-background"
+                                        />
+                                        <span className="text-[11px] text-muted-foreground shrink-0">sec</span>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        {[
+                                            { label: "5m", value: 300 },
+                                            { label: "10m", value: 600 },
+                                            { label: "15m", value: 900 },
+                                            { label: "30m", value: 1800 },
+                                        ].map((preset) => (
+                                            <button
+                                                key={preset.value}
+                                                type="button"
+                                                onClick={() => setMaxCallDuration(preset.value)}
+                                                className={cn(
+                                                    "rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer",
+                                                    maxCallDuration === preset.value
+                                                        ? "border-orange-500/40 bg-orange-500/10 text-orange-500"
+                                                        : "border-border/70 bg-muted/30 text-muted-foreground hover:text-foreground hover:bg-muted/60"
+                                                )}
+                                            >
+                                                {preset.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <p className="text-[11px] text-muted-foreground">
+                                        Hard cap before disconnecting. Default: 600s (10 min).
+                                    </p>
+                                </div>
+
+                                {/* Max User Idle Timeout */}
+                                <div className="rounded-lg border border-border/80 bg-background/70 p-3.5 space-y-3">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <Label htmlFor="max_user_idle_timeout" className="text-xs font-medium">
+                                            Caller Idle Timeout
+                                        </Label>
+                                        <span className="text-[11px] font-mono font-medium text-orange-500 bg-orange-500/10 border border-orange-500/20 px-2 py-0.5 rounded-md tabular-nums">
+                                            {maxUserIdleTimeout}s
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <Input
+                                            id="max_user_idle_timeout"
+                                            type="number"
+                                            min="1"
+                                            value={maxUserIdleTimeout}
+                                            onChange={(e) => {
+                                                const value = parseInt(e.target.value);
+                                                if (!isNaN(value) && value > 0) setMaxUserIdleTimeout(value);
+                                            }}
+                                            className="h-8 text-xs font-mono bg-background"
+                                        />
+                                        <span className="text-[11px] text-muted-foreground shrink-0">sec</span>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        {[5, 10, 15, 30].map((presetSec) => (
+                                            <button
+                                                key={presetSec}
+                                                type="button"
+                                                onClick={() => setMaxUserIdleTimeout(presetSec)}
+                                                className={cn(
+                                                    "rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer",
+                                                    maxUserIdleTimeout === presetSec
+                                                        ? "border-orange-500/40 bg-orange-500/10 text-orange-500"
+                                                        : "border-border/70 bg-muted/30 text-muted-foreground hover:text-foreground hover:bg-muted/60"
+                                                )}
+                                            >
+                                                {presetSec}s
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <p className="text-[11px] text-muted-foreground">
+                                        Silence before prompting or ending. Default: 10s.
                                     </p>
                                 </div>
                             </div>
                         </div>
-                    )}
-                </div>
 
-                <Separator />
+                        {externalPbxIntegrationsEnabled && (
+                            <>
+                                <Separator />
 
-                {/* LLM Connection Warmup Section */}
-                <div className="space-y-4">
-                    <div>
-                        <h3 className="text-sm font-medium">LLM Connection Warmup</h3>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Pre-warms the LLM provider's HTTP/TLS connection during the greeting,
-                            eliminating the ~800ms cold-start delay on the first user turn.
-                            Disable only if your provider bills per-request or applies strict
-                            rate limits.
-                        </p>
-                    </div>
-                    <div className="flex items-center justify-between">
-                        <Label htmlFor="llm-connection-warmup-enabled" className="text-sm">
-                            Enable LLM Connection Warmup
-                        </Label>
-                        <Switch
-                            id="llm-connection-warmup-enabled"
-                            checked={llmConnectionWarmupEnabled}
-                            onCheckedChange={setLlmConnectionWarmupEnabled}
-                        />
-                    </div>
-                    {!llmConnectionWarmupEnabled && (
-                        <p className="text-xs text-amber-600 dark:text-amber-400">
-                            ⚠ Disabled — the first user turn may experience ~800ms additional latency.
-                        </p>
-                    )}
-                </div>
-
-                <Separator />
-
-                {/* Call Management */}
-                <div className="space-y-4">
-                    <div>
-                        <h3 className="text-sm font-medium">Call Management</h3>
-                        <p className="text-xs text-muted-foreground mt-0.5">
-                            Configure call duration limits and idle timeout settings.
-                        </p>
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
-                        <div className="space-y-2">
-                            <Label htmlFor="max_call_duration" className="text-xs">Max Call Duration (seconds)</Label>
-                            <Input
-                                id="max_call_duration"
-                                type="number"
-                                min="1"
-                                value={maxCallDuration}
-                                onChange={(e) => {
-                                    const value = parseInt(e.target.value);
-                                    if (!isNaN(value) && value > 0) setMaxCallDuration(value);
-                                }}
-                            />
-                            <p className="text-xs text-muted-foreground">Default: 600 (10 minutes)</p>
-                        </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="max_user_idle_timeout" className="text-xs">
-                                Max User Idle Timeout (seconds)
-                            </Label>
-                            <Input
-                                id="max_user_idle_timeout"
-                                type="number"
-                                min="1"
-                                value={maxUserIdleTimeout}
-                                onChange={(e) => {
-                                    const value = parseInt(e.target.value);
-                                    if (!isNaN(value) && value > 0) setMaxUserIdleTimeout(value);
-                                }}
-                            />
-                            <p className="text-xs text-muted-foreground">Default: 10 seconds</p>
-                        </div>
-                    </div>
-                </div>
-
-                {externalPbxIntegrationsEnabled && (
-                    <>
-                        <Separator />
-
-                        {/* External PBX Field Updates */}
-                        <div className="space-y-4">
-                            <div>
-                                <h3 className="text-sm font-medium">External PBX Field Updates</h3>
-                                <p className="text-xs text-muted-foreground mt-0.5">
-                                    Optionally copy final gathered-context values into provider-native fields before transfer or hangup.
-                                </p>
-                            </div>
-                            <div className="flex items-center justify-between">
-                                <Label className="text-sm">Field Mappings</Label>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => setExternalPbxFieldMappings((current) => [
-                                        ...current,
-                                        { context_path: "", destination_field: "" },
-                                    ])}
-                                >
-                                    <Plus className="mr-1 h-4 w-4" /> Add mapping
-                                </Button>
-                            </div>
-                            <div className="space-y-2">
-                                {externalPbxFieldMappings.map((mapping, index) => (
-                                    <div key={index} className="grid grid-cols-[1fr_1fr_auto] gap-2">
-                                        <Input
-                                            aria-label={`Gathered context field ${index + 1}`}
-                                            value={mapping.context_path}
-                                            onChange={(event) => setExternalPbxFieldMappings((current) =>
-                                                current.map((item, itemIndex) =>
-                                                    itemIndex === index
-                                                        ? { ...item, context_path: event.target.value }
-                                                        : item,
-                                                )
-                                            )}
-                                            placeholder="qualified"
-                                        />
-                                        <Input
-                                            aria-label={`External PBX destination field ${index + 1}`}
-                                            value={mapping.destination_field}
-                                            onChange={(event) => setExternalPbxFieldMappings((current) =>
-                                                current.map((item, itemIndex) =>
-                                                    itemIndex === index
-                                                        ? { ...item, destination_field: event.target.value }
-                                                        : item,
-                                                )
-                                            )}
-                                            placeholder="address3"
-                                        />
+                                {/* External PBX Field Updates */}
+                                <div className="space-y-4">
+                                    <div>
+                                        <h3 className="text-sm font-medium">External PBX Field Updates</h3>
+                                        <p className="text-xs text-muted-foreground mt-0.5">
+                                            Optionally copy final gathered-context values into provider-native fields before transfer or hangup.
+                                        </p>
+                                    </div>
+                                    <div className="flex items-center justify-between">
+                                        <Label className="text-sm">Field Mappings</Label>
                                         <Button
                                             type="button"
-                                            variant="ghost"
-                                            size="icon"
-                                            aria-label={`Remove external PBX field mapping ${index + 1}`}
-                                            onClick={() => setExternalPbxFieldMappings((current) =>
-                                                current.filter((_, itemIndex) => itemIndex !== index)
-                                            )}
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => setExternalPbxFieldMappings((current) => [
+                                                ...current,
+                                                { context_path: "", destination_field: "" },
+                                            ])}
                                         >
-                                            <Trash2Icon className="h-4 w-4" />
+                                            <Plus className="mr-1 h-4 w-4" /> Add mapping
                                         </Button>
                                     </div>
-                                ))}
-                                {externalPbxFieldMappings.length === 0 && (
-                                    <p className="text-xs text-muted-foreground">
-                                        No external fields will be updated. Context names may be direct extracted-variable names or paths such as extracted_variables.qualified.
-                                    </p>
-                                )}
-                                {!externalPbxFieldMappingsValid && (
-                                    <p className="text-xs text-destructive">
-                                        Each mapping needs a context field and a destination field containing only letters, numbers, and underscores.
-                                    </p>
-                                )}
-                            </div>
-                        </div>
+                                    <div className="space-y-2">
+                                        {externalPbxFieldMappings.map((mapping, index) => (
+                                            <div key={index} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+                                                <Input
+                                                    aria-label={`Gathered context field ${index + 1}`}
+                                                    value={mapping.context_path}
+                                                    onChange={(event) => setExternalPbxFieldMappings((current) =>
+                                                        current.map((item, itemIndex) =>
+                                                            itemIndex === index
+                                                                ? { ...item, context_path: event.target.value }
+                                                                : item,
+                                                        )
+                                                    )}
+                                                    placeholder="qualified"
+                                                />
+                                                <Input
+                                                    aria-label={`External PBX destination field ${index + 1}`}
+                                                    value={mapping.destination_field}
+                                                    onChange={(event) => setExternalPbxFieldMappings((current) =>
+                                                        current.map((item, itemIndex) =>
+                                                            itemIndex === index
+                                                                ? { ...item, destination_field: event.target.value }
+                                                                : item,
+                                                        )
+                                                    )}
+                                                    placeholder="address3"
+                                                />
+                                                <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    aria-label={`Remove external PBX field mapping ${index + 1}`}
+                                                    onClick={() => setExternalPbxFieldMappings((current) =>
+                                                        current.filter((_, itemIndex) => itemIndex !== index)
+                                                    )}
+                                                >
+                                                    <Trash2Icon className="h-4 w-4" />
+                                                </Button>
+                                            </div>
+                                        ))}
+                                        {externalPbxFieldMappings.length === 0 && (
+                                            <p className="text-xs text-muted-foreground">
+                                                No external fields will be updated. Context names may be direct extracted-variable names or paths such as extracted_variables.qualified.
+                                            </p>
+                                        )}
+                                        {!externalPbxFieldMappingsValid && (
+                                            <p className="text-xs text-destructive">
+                                                Each mapping needs a context field and a destination field containing only letters, numbers, and underscores.
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                            </>
+                        )}
                     </>
                 )}
             </CardContent>
-            <CardFooter className="justify-end gap-3 border-t pt-6">
-                {isDirty && <span className="text-xs text-muted-foreground">Unsaved changes</span>}
+            <CardFooter className="flex items-center justify-between gap-3 border-t border-border/60 px-6 py-3.5">
+                <div className="text-xs text-muted-foreground">
+                    {isDirty ? (
+                        <span className="inline-flex items-center gap-1.5 text-foreground">
+                            <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
+                            Unsaved changes
+                        </span>
+                    ) : (
+                        "Saved"
+                    )}
+                </div>
                 <Button
                     onClick={handleSave}
                     disabled={isSaving || !isDirty || (externalPbxIntegrationsEnabled && !externalPbxFieldMappingsValid)}
+                    className="h-8 rounded-lg bg-orange-500 px-3.5 text-xs font-medium text-white hover:bg-orange-600 cursor-pointer disabled:opacity-40"
                 >
-                    {isSaving ? "Saving..." : "Save General Settings"}
+                    {isSaving ? "Saving..." : "Save changes"}
                 </Button>
             </CardFooter>
-        </Card>
+        </div>
     );
 }
 
@@ -2373,50 +2574,101 @@ function WorkflowSettingsInner({
 
     return (
         <div className="min-h-screen bg-background text-foreground">
-            {/* Header */}
-            <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-border bg-card px-6 py-4">
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => confirmNavigate(() => router.push(`/workflow/${workflowId}`))}
-                    className="h-8 w-8 rounded-lg"
-                >
-                    <ArrowLeft className="h-4 w-4" />
-                </Button>
-                <div>
-                    <p className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider">Workflow Settings</p>
-                    <h1 className="text-sm font-bold text-foreground tracking-tight">{workflowName || workflow.name}</h1>
+            {/* Sticky Header */}
+            <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur-xs">
+                <div className="mx-auto max-w-6xl px-6 py-3.5 flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => confirmNavigate(() => router.push(`/workflow/${workflowId}`))}
+                            className="h-8 px-2.5 text-xs gap-1.5 rounded-lg border-border/70 shrink-0"
+                        >
+                            <ArrowLeft className="h-3.5 w-3.5" />
+                            Editor
+                        </Button>
+                        <div className="h-5 w-px bg-border/70 shrink-0" />
+                        <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                                <h1 className="text-sm font-semibold text-foreground tracking-tight truncate">
+                                    {workflowName || workflow.name}
+                                </h1>
+                                {dirtySections.size > 0 && (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-orange-500/10 border border-orange-500/25 px-2 py-0.5 text-[10px] font-semibold text-orange-500 shrink-0">
+                                        <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
+                                        Unsaved
+                                    </span>
+                                )}
+                            </div>
+                            <p className="text-[11px] text-muted-foreground">
+                                Agent Configuration &amp; Settings
+                            </p>
+                        </div>
+                    </div>
                 </div>
             </header>
 
-            {/* Left Nav + Content Workspace */}
-            <div className="mx-auto flex max-w-5xl gap-8 px-6 py-8">
-                {/* Left Sidebar Navigation */}
-                <aside className="w-48 shrink-0">
-                    <div className="sticky top-24 space-y-1">
-                        <p className="mb-3 text-[10px] font-bold uppercase tracking-wider text-muted-foreground/60 pl-2.5">
-                            Configuration
-                        </p>
-                        {NAV_ITEMS.map((item) => {
-                            const Icon = item.icon;
-                            const isDirty = dirtySections.has(item.id);
+            {/* Mobile horizontal section pills */}
+            <div className="md:hidden sticky top-[61px] z-10 border-b border-border bg-background/95 backdrop-blur-xs px-4 py-2 overflow-x-auto">
+                <div className="flex items-center gap-1.5">
+                    {NAV_ITEMS.map((item) => {
+                        const Icon = item.icon;
+                        const isActive = activeSection === item.id;
+                        return (
+                            <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => setActiveSection(item.id)}
+                                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${isActive
+                                    ? "bg-orange-500/10 text-orange-500 border border-orange-500/30"
+                                    : "text-muted-foreground hover:text-foreground"
+                                    }`}
+                            >
+                                <Icon className="h-3.5 w-3.5" />
+                                {item.label}
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+
+            {/* Left Grouped Nav + Content Workspace */}
+            <div className="mx-auto flex max-w-6xl gap-8 px-6 py-6">
+                {/* Sticky Grouped Left Sidebar Navigation */}
+                <aside className="hidden md:block w-56 shrink-0">
+                    <div className="sticky top-20 space-y-5">
+                        {NAV_GROUPS.map((groupName) => {
+                            const items = NAV_ITEMS.filter((n) => n.group === groupName);
                             return (
-                                <button
-                                    key={item.id}
-                                    onClick={() => setActiveSection(item.id)}
-                                    className={`w-full flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-semibold transition-all duration-150 cursor-pointer ${activeSection === item.id
-                                        ? "bg-foreground/[0.04] text-foreground dark:bg-foreground/[0.06]"
-                                        : "text-muted-foreground hover:text-foreground hover:bg-foreground/[0.01]"
-                                        }`}
-                                >
-                                    <div className="flex items-center gap-2">
-                                        <Icon className="h-4 w-4 shrink-0" />
-                                        <span>{item.label}</span>
-                                    </div>
-                                    {isDirty && (
-                                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500 shadow-xs" />
-                                    )}
-                                </button>
+                                <div key={groupName} className="space-y-1">
+                                    <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+                                        {groupName}
+                                    </p>
+                                    {items.map((item) => {
+                                        const Icon = item.icon;
+                                        const isDirty = dirtySections.has(item.id);
+                                        const isActive = activeSection === item.id;
+                                        return (
+                                            <button
+                                                key={item.id}
+                                                type="button"
+                                                onClick={() => setActiveSection(item.id)}
+                                                className={`w-full flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${isActive
+                                                    ? "bg-orange-500/10 text-orange-500 font-semibold"
+                                                    : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+                                                    }`}
+                                            >
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                                                    <span className="truncate">{item.label}</span>
+                                                </div>
+                                                {isDirty && (
+                                                    <span className="h-1.5 w-1.5 rounded-full bg-orange-500 shrink-0" />
+                                                )}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
                             );
                         })}
                     </div>
@@ -2426,16 +2678,20 @@ function WorkflowSettingsInner({
                 <div className="min-w-0 flex-1">
                     {resolvedWorkflowConfigurationsForRender && (
                         <div className="space-y-6">
-                            {/* General Section */}
-                            {activeSection === "general" && (
-                                <GeneralSection
-                                    workflowConfigurations={resolvedWorkflowConfigurationsForRender}
-                                    workflowName={workflowName || workflow.name}
-                                    workflowId={workflowId}
-                                    enableDtmf={(workflow as any).enable_dtmf ?? false}
-                                    onSave={saveWorkflowConfigurations}
-                                />
-                            )}
+                            {/* General, Turn Detection, Ambient Noise, Context & Memory */}
+                            {(activeSection === "general" ||
+                                activeSection === "turn_detection" ||
+                                activeSection === "ambient" ||
+                                activeSection === "ai_context") && (
+                                    <GeneralSection
+                                        workflowConfigurations={resolvedWorkflowConfigurationsForRender}
+                                        workflowName={workflowName || workflow.name}
+                                        workflowId={workflowId}
+                                        enableDtmf={(workflow as any).enable_dtmf ?? false}
+                                        onSave={saveWorkflowConfigurations}
+                                        activeSubsection={activeSection}
+                                    />
+                                )}
 
                             {/* Models Override Section */}
                             {activeSection === "models" && (
@@ -2483,48 +2739,74 @@ function WorkflowSettingsInner({
 
                             {/* Recordings Section */}
                             {activeSection === "recordings" && (
-                                <Card id="recordings" className="border border-border bg-card rounded-xl shadow-xs">
-                                    <CardHeader>
-                                        <CardTitle className="flex items-center gap-2 text-base">
-                                            <Mic className="h-4 w-4" />
-                                            Recordings
-                                        </CardTitle>
-                                        <CardDescription>
-                                            Recordings are now managed at the organization level and shared across all agents.
-                                            Use <code className="rounded bg-muted px-1 text-xs">@</code> in prompt fields to insert them.{" "}
-                                            <a href={SETTINGS_DOCUMENTATION_URLS.recordings} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 underline">Learn more <ExternalLink className="h-3 w-3" /></a>
-                                        </CardDescription>
+                                <div id="recordings" className="rounded-xl border border-border bg-card text-card-foreground">
+                                    <CardHeader className="border-b border-border/60 px-6 py-4">
+                                        <div className="flex items-start justify-between gap-4">
+                                            <div className="space-y-1 min-w-0">
+                                                <CardTitle className="flex items-center gap-2 text-base font-semibold tracking-tight">
+                                                    <Mic className="h-4 w-4 text-orange-500 shrink-0" />
+                                                    Recordings
+                                                </CardTitle>
+                                                <CardDescription className="text-xs text-muted-foreground">
+                                                    Recordings are managed at the organization level and shared across all agents. Use <code className="rounded bg-muted px-1 text-[11px]">@</code> in prompt fields to insert them.
+                                                </CardDescription>
+                                            </div>
+                                            <a
+                                                href={SETTINGS_DOCUMENTATION_URLS.recordings}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                                            >
+                                                Docs
+                                                <ExternalLink className="h-3 w-3" />
+                                            </a>
+                                        </div>
                                     </CardHeader>
-                                    <CardFooter className="border-t border-border pt-6">
-                                        <Button variant="outline" asChild className="rounded-lg h-9 text-xs">
+                                    <CardFooter className="border-t border-border/60 px-6 py-3.5 justify-end">
+                                        <Button variant="outline" asChild className="rounded-lg h-8 text-xs">
                                             <Link href="/recordings">
                                                 Go to Recordings
-                                                <ExternalLink className="ml-2 h-4 w-4" />
+                                                <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
                                             </Link>
                                         </Button>
                                     </CardFooter>
-                                </Card>
+                                </div>
                             )}
 
                             {/* Deployment Widget Section */}
                             {activeSection === "deployment" && (
-                                <Card id="deployment" className="border border-border bg-card rounded-xl shadow-xs">
-                                    <CardHeader>
-                                        <CardTitle className="flex items-center gap-2 text-base">
-                                            <Rocket className="h-4 w-4" />
-                                            Add to Website
-                                        </CardTitle>
-                                        <CardDescription>
-                                            Configure a widget to add this voice agent to your website.{" "}
-                                            <a href={SETTINGS_DOCUMENTATION_URLS.deployment} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 underline">Learn more <ExternalLink className="h-3 w-3" /></a>
-                                        </CardDescription>
+                                <div id="deployment" className="rounded-xl border border-border bg-card text-card-foreground">
+                                    <CardHeader className="border-b border-border/60 px-6 py-4">
+                                        <div className="flex items-start justify-between gap-4">
+                                            <div className="space-y-1 min-w-0">
+                                                <CardTitle className="flex items-center gap-2 text-base font-semibold tracking-tight">
+                                                    <Rocket className="h-4 w-4 text-orange-500 shrink-0" />
+                                                    Add to Website
+                                                </CardTitle>
+                                                <CardDescription className="text-xs text-muted-foreground">
+                                                    Configure an embeddable widget to add this voice agent to your website.
+                                                </CardDescription>
+                                            </div>
+                                            <a
+                                                href={SETTINGS_DOCUMENTATION_URLS.deployment}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                                            >
+                                                Docs
+                                                <ExternalLink className="h-3 w-3" />
+                                            </a>
+                                        </div>
                                     </CardHeader>
-                                    <CardFooter className="border-t border-border pt-6">
-                                        <Button variant="outline" onClick={() => setIsEmbedDialogOpen(true)} className="rounded-lg h-9 text-xs">
+                                    <CardFooter className="border-t border-border/60 px-6 py-3.5 justify-end">
+                                        <Button
+                                            onClick={() => setIsEmbedDialogOpen(true)}
+                                            className="rounded-lg h-8 px-3.5 text-xs font-medium bg-orange-500 hover:bg-orange-600 text-white cursor-pointer"
+                                        >
                                             Configure Widget
                                         </Button>
                                     </CardFooter>
-                                </Card>
+                                </div>
                             )}
 
                             {/* Report Section */}

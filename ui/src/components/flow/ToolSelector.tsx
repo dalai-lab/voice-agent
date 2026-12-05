@@ -1,14 +1,15 @@
 "use client";
 
-import { ExternalLink, RefreshCw } from "lucide-react";
+import { ExternalLink, Folder, RefreshCw, Search } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
-import { renderToolIcon } from "@/app/tools/config";
+import { getToolFolder, renderToolIcon } from "@/app/tools/config";
 import { useWorkflowOptional } from "@/app/workflow/[workflowId]/contexts/WorkflowContext";
 import type { ToolResponse } from "@/client/types.gen";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TOOLS_INTRODUCTION_DOC_URL } from "@/constants/documentation";
@@ -83,6 +84,45 @@ export function ToolSelector({
 
     const [refreshing, setRefreshing] = useState<Record<string, boolean>>({});
     const [refreshError, setRefreshError] = useState<Record<string, string>>({});
+    const [searchQuery, setSearchQuery] = useState("");
+    const [selectedFolder, setSelectedFolder] = useState<string>("__all__");
+
+    const folders = useMemo(() => {
+        const set = new Set<string>();
+        for (const t of activeTools) {
+            const f = getToolFolder(t.definition);
+            if (f) set.add(f);
+        }
+        return Array.from(set).sort((a, b) => a.localeCompare(b));
+    }, [activeTools]);
+
+    const matchesToolFilter = (tool: ToolResponse) => {
+        const folder = getToolFolder(tool.definition);
+        if (selectedFolder === "__uncategorized__" && folder) return false;
+        if (
+            selectedFolder !== "__all__" &&
+            selectedFolder !== "__uncategorized__" &&
+            folder !== selectedFolder
+        ) {
+            return false;
+        }
+        const q = searchQuery.trim().toLowerCase();
+        if (!q) return true;
+        return (
+            tool.name.toLowerCase().includes(q) ||
+            Boolean(tool.description?.toLowerCase().includes(q)) ||
+            Boolean(folder?.toLowerCase().includes(q))
+        );
+    };
+
+    const filteredHttpTools = useMemo(
+        () => httpTools.filter(matchesToolFilter),
+        [httpTools, searchQuery, selectedFolder]
+    );
+    const filteredMcpTools = useMemo(
+        () => mcpTools.filter(matchesToolFilter),
+        [mcpTools, searchQuery, selectedFolder]
+    );
 
     const httpHandleToggle = (toolUuid: string, checked: boolean) => {
         if (checked) onChange([...value, toolUuid]);
@@ -165,29 +205,83 @@ export function ToolSelector({
                     </Button>
                 </div>
             ) : (
+                <div className="space-y-2.5">
+                    <div className="relative">
+                        <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                        <Input
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            placeholder="Search tools or folders..."
+                            className="h-8 pl-8 text-xs bg-background"
+                        />
+                    </div>
+
+                    {folders.length > 0 && (
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                            <button
+                                type="button"
+                                onClick={() => setSelectedFolder("__all__")}
+                                className={`px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                                    selectedFolder === "__all__"
+                                        ? "border-orange-500 bg-orange-500/10 text-orange-500"
+                                        : "border-border bg-background text-muted-foreground hover:text-foreground"
+                                }`}
+                            >
+                                All
+                            </button>
+                            {folders.map((f) => (
+                                <button
+                                    key={f}
+                                    type="button"
+                                    onClick={() => setSelectedFolder(f)}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                                        selectedFolder === f
+                                            ? "border-orange-500 bg-orange-500/10 text-orange-500"
+                                            : "border-border bg-background text-muted-foreground hover:text-foreground"
+                                    }`}
+                                >
+                                    <Folder className="h-2.5 w-2.5" />
+                                    {f}
+                                </button>
+                            ))}
+                            <button
+                                type="button"
+                                onClick={() => setSelectedFolder("__uncategorized__")}
+                                className={`px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                                    selectedFolder === "__uncategorized__"
+                                        ? "border-orange-500 bg-orange-500/10 text-orange-500"
+                                        : "border-border bg-background text-muted-foreground hover:text-foreground"
+                                }`}
+                            >
+                                Uncategorized
+                            </button>
+                        </div>
+                    )}
+
                 <Tabs defaultValue="http">
                     <TabsList>
                         <TabsTrigger value="http">
-                            HTTP &amp; Tools ({httpTools.length})
+                            HTTP &amp; Tools ({filteredHttpTools.length})
                         </TabsTrigger>
                         <TabsTrigger value="mcp">
-                            MCP ({mcpTools.length})
+                            MCP ({filteredMcpTools.length})
                         </TabsTrigger>
                     </TabsList>
 
                     <TabsContent value="http">
-                        <div className="border rounded-md divide-y">
-                            {httpTools.length === 0 && (
-                                <div className="p-3 text-sm text-muted-foreground">
-                                    No HTTP/native tools.
+                        <div className="border rounded-md divide-y max-h-72 overflow-y-auto">
+                            {filteredHttpTools.length === 0 && (
+                                <div className="p-3 text-xs text-muted-foreground text-center">
+                                    No matching HTTP/native tools.
                                 </div>
                             )}
-                            {httpTools.map((tool) => {
+                            {filteredHttpTools.map((tool) => {
                                 const isSelected = value.includes(tool.tool_uuid);
+                                const folder = getToolFolder(tool.definition);
                                 return (
                                     <label
                                         key={tool.tool_uuid}
-                                        className={`flex items-center gap-3 p-3 cursor-pointer hover:bg-muted/50 ${
+                                        className={`flex items-center gap-3 p-2.5 cursor-pointer hover:bg-muted/50 ${
                                             disabled ? "opacity-50 cursor-not-allowed" : ""
                                         }`}
                                     >
@@ -201,17 +295,25 @@ export function ToolSelector({
                                         <div
                                             className="w-6 h-6 rounded flex items-center justify-center shrink-0"
                                             style={{
-                                                backgroundColor: tool.icon_color || "#3B82F6",
+                                                backgroundColor: `${tool.icon_color || "#3B82F6"}18`,
+                                                color: tool.icon_color || "#3B82F6",
                                             }}
                                         >
-                                            {renderToolIcon(tool.category, "h-3 w-3 text-white")}
+                                            {renderToolIcon(tool.icon || tool.category, "h-3.5 w-3.5")}
                                         </div>
                                         <div className="flex flex-col min-w-0 flex-1">
-                                            <span className="text-sm font-medium truncate">
-                                                {tool.name}
-                                            </span>
+                                            <div className="flex items-center gap-1.5 min-w-0">
+                                                <span className="text-xs font-medium truncate">
+                                                    {tool.name}
+                                                </span>
+                                                {folder && (
+                                                    <span className="rounded bg-muted px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground shrink-0">
+                                                        {folder}
+                                                    </span>
+                                                )}
+                                            </div>
                                             {tool.description && (
-                                                <span className="text-xs text-muted-foreground break-words">
+                                                <span className="text-[11px] text-muted-foreground line-clamp-1">
                                                     {tool.description}
                                                 </span>
                                             )}
@@ -223,13 +325,13 @@ export function ToolSelector({
                     </TabsContent>
 
                     <TabsContent value="mcp">
-                        <div className="border rounded-md divide-y">
-                            {mcpTools.length === 0 && (
-                                <div className="p-3 text-sm text-muted-foreground">
-                                    No MCP tools.
+                        <div className="border rounded-md divide-y max-h-72 overflow-y-auto">
+                            {filteredMcpTools.length === 0 && (
+                                <div className="p-3 text-xs text-muted-foreground text-center">
+                                    No matching MCP tools.
                                 </div>
                             )}
-                            {mcpTools.map((tool) => {
+                            {filteredMcpTools.map((tool) => {
                                 const fns = discoveredOf(tool);
                                 const selected = mcpToolFilters[tool.tool_uuid] ?? [];
                                 const busy = !!refreshing[tool.tool_uuid];
@@ -347,6 +449,7 @@ export function ToolSelector({
                         </Link>
                     </div>
                 </Tabs>
+                </div>
             )}
 
             {selectedCount > 0 && (

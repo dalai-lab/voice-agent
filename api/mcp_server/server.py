@@ -30,7 +30,7 @@ from api.mcp_server.tools.telephony import (
     list_phone_numbers,
     update_phone_number_routing,
 )
-from api.mcp_server.tools.tool_creation import create_tool
+from api.mcp_server.tools.tool_creation import create_tool, get_tool, update_tool
 from api.mcp_server.tools.voice_prompting_guide import get_voice_prompting_guide
 from api.mcp_server.tools.wallet import get_wallet_balance, list_wallet_transactions
 from api.mcp_server.tools.workflow_settings import (
@@ -81,6 +81,7 @@ for _tool in (
     get_campaign_status,
     get_workflow_settings,
     get_workflow_report,
+    get_tool,
 ):
     mcp.tool(_tool, annotations=_READ_ONLY_TOOL_ANNOTATIONS)
 
@@ -90,6 +91,7 @@ for _tool in (
     save_workflow,
     publish_workflow,
     create_tool,
+    update_tool,
     create_knowledge_base_document,
     delete_knowledge_base_document,
     update_phone_number_routing,

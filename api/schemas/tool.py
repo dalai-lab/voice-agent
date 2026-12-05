@@ -516,6 +516,10 @@ class McpToolConfig(BaseModel):
         ),
         json_schema_extra=_llm_hint("Do not author this field; the server fills it."),
     )
+    tool_folders: dict[str, str] = Field(
+        default_factory=dict,
+        description="Optional mapping of MCP child tool name to UI folder name.",
+    )
 
     @field_validator("url")
     @classmethod
@@ -537,6 +541,7 @@ class HttpApiToolDefinition(BaseModel):
 
     schema_version: int = Field(default=1, description="Schema version.")
     type: Literal["http_api"] = Field(description="Tool type.")
+    folder: str | None = Field(default=None, description="Optional folder name for organizing this tool in the UI.")
     config: HttpApiConfig = Field(description="HTTP API configuration.")
 
 
@@ -545,6 +550,7 @@ class EndCallToolDefinition(BaseModel):
 
     schema_version: int = Field(default=1, description="Schema version.")
     type: Literal["end_call"] = Field(description="Tool type.")
+    folder: str | None = Field(default=None, description="Optional folder name for organizing this tool in the UI.")
     config: EndCallConfig = Field(description="End Call configuration.")
 
 
@@ -553,6 +559,7 @@ class TransferCallToolDefinition(BaseModel):
 
     schema_version: int = Field(default=1, description="Schema version.")
     type: Literal["transfer_call"] = Field(description="Tool type.")
+    folder: str | None = Field(default=None, description="Optional folder name for organizing this tool in the UI.")
     config: TransferCallConfig = Field(description="Transfer Call configuration.")
 
 
@@ -561,6 +568,7 @@ class CalculatorToolDefinition(BaseModel):
 
     schema_version: int = Field(default=1, description="Schema version.")
     type: Literal["calculator"] = Field(description="Tool type.")
+    folder: str | None = Field(default=None, description="Optional folder name for organizing this tool in the UI.")
 
 
 class WaitToolDefinition(BaseModel):
@@ -568,6 +576,7 @@ class WaitToolDefinition(BaseModel):
 
     schema_version: int = Field(default=1, description="Schema version.")
     type: Literal["wait"] = Field(description="Tool type.")
+    folder: str | None = Field(default=None, description="Optional folder name for organizing this tool in the UI.")
 
 
 class McpToolDefinition(BaseModel):
@@ -575,6 +584,7 @@ class McpToolDefinition(BaseModel):
 
     schema_version: int = Field(default=1, description="Schema version.")
     type: Literal["mcp"] = Field(description="Tool type.")
+    folder: str | None = Field(default=None, description="Optional folder name for organizing this tool in the UI.")
     config: McpToolConfig = Field(description="MCP server configuration.")
 
 

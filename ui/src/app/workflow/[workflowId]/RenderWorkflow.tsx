@@ -542,12 +542,13 @@ function RenderWorkflow({
                                 edgesReconnectable={!isViewingHistoricalVersion}
                                 zoomOnDoubleClick={false}
                                 deleteKeyCode={isViewingHistoricalVersion ? null : "Backspace"}
+                                proOptions={{ hideAttribution: true }}
                             >
                                 <Background
-                                    variant={BackgroundVariant.Lines}
-                                    gap={24}
-                                    size={1}
-                                    className="text-border/40 dark:text-border/15"
+                                    variant={BackgroundVariant.Dots}
+                                    gap={20}
+                                    size={1.25}
+                                    className="opacity-60 dark:opacity-35"
                                 />
 
                                 {/* Top-right controls - vertical layout (hidden when viewing history) */}

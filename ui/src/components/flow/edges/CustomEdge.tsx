@@ -1,5 +1,6 @@
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { BaseEdge, type Edge, EdgeLabelRenderer, type EdgeProps, getSmoothStepPath, useReactFlow } from '@xyflow/react';
-import { AlertCircle, Pencil, Trash2 } from 'lucide-react';
+import { AlertCircle, Pencil, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 
 import { useWorkflow, useWorkflowOptional } from "@/app/workflow/[workflowId]/contexts/WorkflowContext";
@@ -71,102 +72,125 @@ const EdgeDetailsDialog = ({ open, onOpenChange, data, onSave }: EdgeDetailsDial
     }, [open, readOnly, handleSave]);
 
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-5xl max-h-[90vh] flex flex-col p-6">
-                <DialogHeader className="border-b border-border pb-4">
-                    <DialogTitle className="text-lg font-bold">Edit Condition</DialogTitle>
+        <DialogPrimitive.Root open={open} onOpenChange={onOpenChange} modal={false}>
+            <DialogPrimitive.Portal>
+                <DialogPrimitive.Content
+                    onOpenAutoFocus={(e) => e.preventDefault()}
+                    onInteractOutside={(e) => e.preventDefault()}
+                    className="fixed right-0 top-0 bottom-0 z-40 w-[92vw] sm:w-[480px] max-w-full bg-background border-l border-border shadow-2xl flex flex-col overflow-hidden data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right duration-200 focus:outline-none"
+                >
+                    <div className="px-5 py-3.5 border-b border-border bg-card/80 flex items-center justify-between gap-3 shrink-0">
+                        <div className="space-y-0.5 min-w-0">
+                            <DialogPrimitive.Title className="text-sm font-semibold tracking-tight text-foreground">
+                                Edit Condition
+                            </DialogPrimitive.Title>
+                            <DialogPrimitive.Description className="text-[11px] text-muted-foreground">
+                                Configure pathway condition and optional transition speech.
+                            </DialogPrimitive.Description>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => onOpenChange(false)}
+                            aria-label="Close condition editor"
+                            className="h-7 w-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                        >
+                            <X className="h-4 w-4" />
+                        </button>
+                    </div>
+
                     {data?.invalid && data.validationMessage && (
-                        <div className="mt-2 flex items-center gap-2 rounded-md bg-red-50 p-2.5 text-xs text-red-500 border border-red-200">
-                            <AlertCircle className="h-4 w-4" />
+                        <div className="mx-5 mt-3 flex items-center gap-2 rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive border border-destructive/20">
+                            <AlertCircle className="h-4 w-4 shrink-0" />
                             <span>{data.validationMessage}</span>
                         </div>
                     )}
-                </DialogHeader>
 
-                <div className="py-4 overflow-y-auto no-scrollbar flex-1">
-                    <div className="grid grid-cols-12 gap-6 w-full">
-                        {/* Main Controls (Left Column) */}
-                        <div className="col-span-12 md:col-span-7 lg:col-span-8 flex flex-col gap-5">
-                            {/* Condition Card */}
-                            <div className="bg-card border border-border rounded-xl p-5 shadow-xs flex flex-col gap-2">
-                                <Label className="font-bold text-sm">Condition</Label>
-                                <Label className="text-xs text-muted-foreground">
-                                    Describe a condition that will be evaluated to determine if this pathway should be taken
+                    <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden px-5 pb-5 pt-0 space-y-4">
+                        <div className="sticky top-0 z-20 -mx-5 px-5 py-3 bg-background border-b border-border space-y-1.5">
+                            <div className="flex items-center justify-between">
+                                <Label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                    Condition Label
                                 </Label>
-                                <Textarea
-                                    value={condition}
-                                    onChange={(e) => setCondition(e.target.value)}
-                                    className="min-h-[110px] font-mono text-xs leading-relaxed resize-y mt-2"
-                                />
+                                <span className="text-[10px] text-muted-foreground tabular-nums">{label.length}/64</span>
                             </div>
-
-                            {/* Transition Speech Card */}
-                            <div className="bg-card border border-border rounded-xl p-5 shadow-xs flex flex-col gap-2">
-                                <Label className="font-bold text-sm">Transition Speech</Label>
-                                <Label className="text-xs text-muted-foreground">
-                                    Optional text or audio played right before transitioning to the next step
-                                </Label>
-                                <div className="mt-2">
-                                    <TextOrAudioInput
-                                        type={transitionSpeechType}
-                                        onTypeChange={setTransitionSpeechType}
-                                        recordingId={transitionSpeechRecordingId}
-                                        onRecordingIdChange={setTransitionSpeechRecordingId}
-                                        recordings={recordings ?? []}
-                                    >
-                                        <>
-                                            <StaticTextWarning />
-                                            <Textarea
-                                                value={transitionSpeech}
-                                                placeholder="e.g. Let me transfer you to our billing department..."
-                                                onChange={(e) => setTransitionSpeech(e.target.value)}
-                                                className="min-h-[90px] font-mono text-xs leading-relaxed resize-y mt-2"
-                                            />
-                                        </>
-                                    </TextOrAudioInput>
-                                </div>
-                            </div>
+                            <Input
+                                type="text"
+                                value={label}
+                                maxLength={64}
+                                onChange={(e) => setLabel(e.target.value)}
+                                placeholder="e.g. Sales & Test Drive"
+                                className="h-8 text-xs bg-card"
+                            />
                         </div>
 
-                        {/* Sidebar Configuration (Right Column) */}
-                        <div className="col-span-12 md:col-span-5 lg:col-span-4 flex flex-col gap-5">
-                            <div className="bg-card border border-border rounded-xl p-6 shadow-xs space-y-5.5">
-                                <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground border-b border-border pb-2.5">
-                                    Parameters
-                                </h4>
-                                <div className="flex flex-col gap-4">
-                                    <div className="flex flex-col gap-2">
-                                        <Label className="font-semibold text-xs text-foreground">Condition Label</Label>
-                                        <Label className="text-[10px] text-muted-foreground leading-normal">
-                                            Enter a short label to help identify this pathway in logs
-                                        </Label>
-                                        <Input
-                                            type="text"
-                                            value={label}
-                                            maxLength={64}
-                                            onChange={(e) => setLabel(e.target.value)}
-                                            className="mt-1"
-                                        />
-                                        <div className="text-[10px] text-muted-foreground text-right mt-1 font-mono">
-                                            {label.length}/64 characters
-                                        </div>
-                                    </div>
-                                </div>
+                        <div className="rounded-xl border border-border bg-card/50 p-4 space-y-2">
+                            <div>
+                                <Label className="text-xs font-semibold text-foreground">Routing Condition</Label>
+                                <p className="text-[11px] text-muted-foreground mt-0.5">
+                                    Describe when the agent should take this pathway.
+                                </p>
                             </div>
+                            <Textarea
+                                value={condition}
+                                onChange={(e) => setCondition(e.target.value)}
+                                placeholder="e.g. Caller asks about new car pricing, variants, or booking a test drive."
+                                className="min-h-[130px] text-xs leading-relaxed resize-y bg-background"
+                            />
+                        </div>
+
+                        <div className="rounded-xl border border-border bg-card/50 p-4 space-y-2">
+                            <div>
+                                <Label className="text-xs font-semibold text-foreground">Transition Speech</Label>
+                                <p className="text-[11px] text-muted-foreground mt-0.5">
+                                    Optional phrase or audio played before moving to the next node.
+                                </p>
+                            </div>
+                            <TextOrAudioInput
+                                type={transitionSpeechType}
+                                onTypeChange={setTransitionSpeechType}
+                                recordingId={transitionSpeechRecordingId}
+                                onRecordingIdChange={setTransitionSpeechRecordingId}
+                                recordings={recordings ?? []}
+                            >
+                                <>
+                                    <StaticTextWarning />
+                                    <Textarea
+                                        value={transitionSpeech}
+                                        placeholder="e.g. Let me connect you with our sales desk..."
+                                        onChange={(e) => setTransitionSpeech(e.target.value)}
+                                        className="min-h-[90px] text-xs leading-relaxed resize-y mt-2 bg-background"
+                                    />
+                                </>
+                            </TextOrAudioInput>
                         </div>
                     </div>
-                </div>
 
-                <DialogFooter className="border-t border-border pt-4 mt-2">
-                    <div className="flex items-center gap-2 justify-end w-full">
-                        <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-                        <Button onClick={handleSave} disabled={readOnly}>
-                            {readOnly ? "Read Only" : "Save"}
-                        </Button>
+                    <div className="px-5 py-3 border-t border-border bg-card/80 flex items-center justify-between gap-3 shrink-0">
+                        <span className="text-[11px] text-muted-foreground hidden sm:inline">
+                            <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px]">⌘S</kbd> to save
+                        </span>
+                        <div className="flex items-center gap-2 ml-auto">
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="px-3.5 h-8 text-xs rounded-lg"
+                                onClick={() => onOpenChange(false)}
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                onClick={handleSave}
+                                size="sm"
+                                className="px-4 h-8 text-xs rounded-lg bg-orange-500 text-white hover:bg-orange-600 font-semibold cursor-pointer"
+                                disabled={readOnly}
+                            >
+                                {readOnly ? "Read Only" : "Save Changes"}
+                            </Button>
+                        </div>
                     </div>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+                </DialogPrimitive.Content>
+            </DialogPrimitive.Portal>
+        </DialogPrimitive.Root>
     );
 };
 
@@ -239,8 +263,8 @@ export default function CustomEdge(props: CustomEdgeProps) {
             targetX,
             targetY,
             targetPosition,
-            borderRadius: 8,
-            offset: 20,
+            borderRadius: 12,
+            offset: 24,
         });
         edgePath = path;
         labelX = lx;
@@ -298,16 +322,18 @@ export default function CustomEdge(props: CustomEdgeProps) {
                     path={edgePath}
                     style={{
                         ...style,
+                        strokeDasharray: data?.invalid ? '5 4' : 'none',
                         stroke: selected
-                            ? 'var(--cta)'  // brand crimson when selected
+                            ? '#f97316'
                             : isHovered
-                                ? 'var(--cta)'  // brand crimson when hovered
+                                ? '#f97316'
                                 : data?.invalid ? '#EF4444' : 'var(--muted-foreground)',
-                        strokeWidth: selected ? 4 : isHovered ? 3.5 : 2.5,
+                        strokeWidth: selected ? 2.5 : isHovered ? 2.25 : 1.75,
+                        opacity: selected || isHovered || data?.invalid ? 1 : 0.55,
                         filter: selected
-                            ? 'drop-shadow(0 0 6px var(--ring))'
+                            ? 'drop-shadow(0 0 6px rgba(249,115,22,0.35))'
                             : 'none',
-                        transition: 'stroke 0.2s ease, stroke-width 0.2s ease, filter 0.2s ease',
+                        transition: 'stroke 0.2s ease, stroke-width 0.2s ease, opacity 0.2s ease, filter 0.2s ease',
                     }}
                     interactionWidth={20}
                 />
@@ -329,58 +355,65 @@ export default function CustomEdge(props: CustomEdgeProps) {
                 >
                     {/* Show full EdgeLabel when selected or hovered, otherwise show simple label */}
                     {(selected || isHovered) ? (
-                        <div className={cn(
-                            "flex flex-col gap-2 bg-card rounded-lg border min-w-[220px]",
-                            "animate-in fade-in zoom-in duration-200",
-                            data?.invalid
-                                ? "border-destructive/50 shadow-md bg-destructive/[0.02]"
-                                : selected
-                                    ? "border-cta/50 ring-2 ring-cta/15 shadow-md"
-                                    : "border-border shadow-md"
-                        )}>
-                            {/* Header with label */}
-                            <div className={cn(
-                                "flex items-center justify-between px-3 py-1.5 border-b text-[10px]",
-                                data?.invalid ? "bg-destructive/10 border-destructive/30" : "bg-muted/50 border-border"
-                            )}>
-                                <span className="font-semibold text-muted-foreground uppercase tracking-wider">
-                                    Condition
-                                </span>
-                                <div className="flex items-center gap-1">
+                        <div
+                            onClick={() => setOpen(true)}
+                            className={cn(
+                                "w-64 rounded-xl border bg-white dark:bg-zinc-900 shadow-lg overflow-hidden cursor-pointer transition-all duration-150",
+                                data?.invalid
+                                    ? "border-destructive/60"
+                                    : "border-orange-500/60 ring-2 ring-orange-500/15"
+                            )}
+                        >
+                            <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-border/70 bg-muted/30">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className={cn(
+                                        "h-1.5 w-1.5 rounded-full shrink-0",
+                                        data?.invalid ? "bg-destructive" : "bg-orange-500"
+                                    )} />
+                                    <span className="text-xs font-semibold text-foreground truncate">
+                                        {data?.label || "Condition"}
+                                    </span>
+                                </div>
+                                <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                                     <Button
                                         variant="ghost"
                                         size="icon"
-                                        className="h-5 w-5 p-0 hover:bg-destructive/10 hover:text-destructive text-muted-foreground"
-                                        onClick={handleDeleteEdge}
-                                    >
-                                        <Trash2 className="h-3 w-3" />
-                                    </Button>
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-5 w-5 p-0 hover:bg-muted text-muted-foreground"
+                                        className="h-6 w-6 p-0 hover:bg-muted text-muted-foreground hover:text-foreground"
                                         onClick={() => setOpen(true)}
+                                        title="Edit condition"
                                     >
                                         <Pencil className="h-3 w-3" />
                                     </Button>
+                                    <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-6 w-6 p-0 hover:bg-destructive/10 hover:text-destructive text-muted-foreground"
+                                        onClick={handleDeleteEdge}
+                                        title="Delete edge"
+                                    >
+                                        <Trash2 className="h-3 w-3" />
+                                    </Button>
                                 </div>
                             </div>
-                            {/* Content */}
-                            <div className="px-3 pb-3 pt-1">
-                                <div className="text-xs font-semibold text-card-foreground break-words leading-relaxed">
-                                    {data?.label || data?.condition || 'Click to set condition'}
-                                </div>
+                            <div className="px-3 py-2 space-y-1">
+                                <p className="text-[11px] text-muted-foreground line-clamp-3 leading-relaxed">
+                                    {data?.condition || "Click to set condition"}
+                                </p>
                             </div>
                         </div>
                     ) : (
                         /* Simple label shown by default - theme-aware flat rounded card */
                         <div className={cn(
-                            "px-3.5 py-1.5 rounded-lg text-xs font-extrabold border shadow-xs transition-all duration-200 select-none",
+                            "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border shadow-sm backdrop-blur-xs transition-all duration-150 select-none cursor-pointer",
                             data?.invalid
-                                ? "bg-destructive/15 border-destructive/35 text-destructive"
-                                : "bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/80 dark:border-amber-800/60 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/60"
+                                ? "bg-destructive/15 border-destructive/40 text-destructive"
+                                : "bg-white/95 dark:bg-zinc-900/95 border-zinc-300/90 dark:border-zinc-700/90 text-foreground hover:border-orange-500/60"
                         )}>
-                            {data?.label || data?.condition || 'No condition'}
+                            <span className={cn(
+                                "h-1.5 w-1.5 rounded-full shrink-0",
+                                data?.invalid ? "bg-destructive" : "bg-orange-500"
+                            )} />
+                            <span>{data?.label || data?.condition || 'No condition'}</span>
                         </div>
                     )}
                 </div>

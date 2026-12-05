@@ -992,6 +992,28 @@ async def get_customer_workflow_overview(
     raw_nodes = definition.get("nodes") or []
     raw_edges = definition.get("edges") or []
 
+    all_tool_uuids: set[str] = set()
+    for n in raw_nodes:
+        for uid in (n.get("data") or {}).get("tool_uuids") or []:
+            if uid:
+                all_tool_uuids.add(str(uid))
+
+    tools_by_uuid: dict[str, dict] = {}
+    if all_tool_uuids:
+        try:
+            org_tools = await db_client.get_tools_by_uuids(
+                list(all_tool_uuids),
+                organization_id=user.selected_organization_id,
+            )
+            for t in org_tools:
+                tools_by_uuid[str(t.tool_uuid)] = {
+                    "name": t.name,
+                    "icon": getattr(t, "icon", None),
+                    "category": getattr(t, "category", None),
+                }
+        except Exception:
+            pass
+
     safe_nodes = []
     has_kb = False
     has_tools = False
@@ -999,15 +1021,22 @@ async def get_customer_workflow_overview(
         data = n.get("data") or {}
         if data.get("document_uuids"):
             has_kb = True
-        if data.get("tool_uuids"):
+        node_tool_uuids = data.get("tool_uuids") or []
+        if node_tool_uuids:
             has_tools = True
         node_type = n.get("type") or "agentNode"
         if node_type == "globalNode":
             continue
+        node_tools = [
+            tools_by_uuid[str(uid)]
+            for uid in node_tool_uuids
+            if str(uid) in tools_by_uuid
+        ]
         safe_nodes.append({
             "id": str(n.get("id", "")),
             "type": node_type,
             "label": data.get("name") or "Stage",
+            "tools": node_tools,
         })
 
     safe_edges = [

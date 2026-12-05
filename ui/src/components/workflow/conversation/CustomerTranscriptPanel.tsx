@@ -6,6 +6,7 @@ import { conversationItemsFromRealtimeFeedbackEvents } from "@/components/workfl
 import { alignMessagesToAudioSegments, type SpeechSegment } from "@/components/workflow/conversation/audioTranscriptSync";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import type { WorkflowRunLogs } from "@/components/workflow/conversation";
+import { formatToolDisplayName, ToolLogoBadge } from "./toolVisuals";
 
 interface CustomerTranscriptPanelProps {
     logs: WorkflowRunLogs | null;
@@ -17,6 +18,8 @@ interface CustomerTranscriptPanelProps {
     audioDuration?: number;
     onActiveNodeChange?: (node: { id?: string; name?: string } | null) => void;
     onDownloadTranscript?: () => void;
+    transitionToolNames?: Set<string>;
+    flowTools?: Array<{ name?: string; icon?: string; category?: string }>;
 }
 
 function formatMessageTime(ts?: string) {
@@ -40,6 +43,7 @@ export function CustomerTranscriptPanel({
     audioDuration,
     onActiveNodeChange,
     onDownloadTranscript,
+    transitionToolNames,
 }: CustomerTranscriptPanelProps) {
     const [searchQuery, setSearchQuery] = useState("");
     const [copied, setCopied] = useState(false);
@@ -49,16 +53,36 @@ export function CustomerTranscriptPanel({
     const scrollContainerRef = useRef<HTMLDivElement | null>(null);
     const messageRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
-    const { messages, messageNodeMap } = useMemo(() => {
+    const { messages, messageNodeMap, toolCallsAfterMsg } = useMemo(() => {
         const events = logs?.realtime_feedback_events ?? [];
         const items = conversationItemsFromRealtimeFeedbackEvents(events);
         const msgList: Array<Extract<(typeof items)[number], { kind: "message" }>> = [];
         const nodeMap = new Map<string, { id?: string; name?: string }>();
+        const tcMap = new Map<string, Array<{ id: string; functionName: string; timestamp?: string; status?: string; arguments?: Record<string, unknown>; result?: unknown }>>();
         let currentNode: { id?: string; name?: string } | null = null;
+        let lastMsgId = "__start__";
 
         for (const item of items) {
             if (item.kind === "node-transition") {
                 currentNode = { id: item.nodeId, name: item.nodeName };
+                continue;
+            }
+            if (item.kind === "tool-call") {
+                const fnName = item.functionName ?? "tool";
+                const normalized = fnName.toLowerCase().replace(/[_-]+/g, " ").trim();
+                if (transitionToolNames?.has(normalized) || transitionToolNames?.has(fnName.toLowerCase())) {
+                    continue;
+                }
+                const list = tcMap.get(lastMsgId) ?? [];
+                list.push({
+                    id: item.id,
+                    functionName: fnName,
+                    timestamp: item.timestamp,
+                    status: item.status,
+                    arguments: (item as any).arguments,
+                    result: item.result,
+                });
+                tcMap.set(lastMsgId, list);
                 continue;
             }
             if (
@@ -67,13 +91,14 @@ export function CustomerTranscriptPanel({
                 (item.role !== "user" || item.final !== false)
             ) {
                 msgList.push(item);
+                lastMsgId = item.id;
                 if (currentNode) {
                     nodeMap.set(item.id, currentNode);
                 }
             }
         }
-        return { messages: msgList, messageNodeMap: nodeMap };
-    }, [logs]);
+        return { messages: msgList, messageNodeMap: nodeMap, toolCallsAfterMsg: tcMap };
+    }, [logs, transitionToolNames]);
 
     const messageRanges = useMemo(() => {
         if (audioSegments && audioSegments.length > 0) {
@@ -445,6 +470,28 @@ export function CustomerTranscriptPanel({
                                     )}
                                 </div>
                             </div>
+                            {(toolCallsAfterMsg.get(msg.id) ?? []).map((tc) => {
+                                const tcTime = formatMessageTime(tc.timestamp);
+                                return (
+                                    <div key={tc.id} className="flex justify-start py-0.5 max-w-full">
+                                        <div className="inline-flex max-w-full items-center gap-2.5 rounded-xl border border-border/60 bg-card/80 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                                            <ToolLogoBadge name={tc.functionName} size="sm" />
+                                            <span className="font-medium text-foreground truncate min-w-0">
+                                                {formatToolDisplayName(tc.functionName)}
+                                            </span>
+                                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-500">
+                                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                                                {tc.status === "running" ? "Running" : "Completed"}
+                                            </span>
+                                            {tcTime && (
+                                                <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground/70">
+                                                    {tcTime}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+                                );
+                            })}
                             </React.Fragment>
                         );
                     })

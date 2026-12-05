@@ -2,6 +2,14 @@
 
 import React, { useMemo, useState } from "react";
 import { GitBranch } from "lucide-react";
+import { ToolLogoBadge } from "./toolVisuals";
+
+export interface FlowNodeTool {
+    name?: string;
+    label?: string;
+    icon?: string;
+    category?: string;
+}
 
 export interface FlowNode {
     id: string;
@@ -9,6 +17,7 @@ export interface FlowNode {
     label?: string;
     name?: string;
     prompt_preview?: string;
+    tools?: FlowNodeTool[];
 }
 
 export interface FlowEdge {
@@ -26,6 +35,7 @@ interface CallFlowSyncCardProps {
     visitedNodeIds?: Set<string>;
     visitedNodeNames?: Set<string>;
     nodeStartTimes?: Map<string, number>;
+    calledToolNames?: Set<string>;
     onSeekToNode?: (seconds: number) => void;
 }
 
@@ -37,6 +47,7 @@ export function CallFlowSyncCard({
     visitedNodeIds,
     visitedNodeNames,
     nodeStartTimes,
+    calledToolNames,
     onSeekToNode,
 }: CallFlowSyncCardProps) {
     const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
@@ -198,8 +209,11 @@ export function CallFlowSyncCard({
                             const y1 = from.y + ROW_H / 2;
                             const x2 = to.x;
                             const y2 = to.y + ROW_H / 2;
+                            const spansMultipleCols = Math.abs(x2 - x1) > COL_W + COL_GAP;
                             const dx = Math.max(28, Math.abs(x2 - x1) * 0.5);
-                            const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+                            const d = spansMultipleCols
+                                ? `M ${x1} ${y1} C ${x1 + dx} ${y1 - 52}, ${x2 - dx} ${y2 - 52}, ${x2} ${y2}`
+                                : `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
                             const sourceNode = orderedNodes.find((n) => n.id === edge.source);
                             const targetNode = orderedNodes.find((n) => n.id === edge.target);
                             const isVisitedEdge =
@@ -263,14 +277,14 @@ export function CallFlowSyncCard({
                                 }}
                                 style={{ left: pos.x, top: pos.y, width: COL_W, height: ROW_H }}
                                 title={clickable ? "Click to jump audio to this stage" : getNodeTitle(node)}
-                                className={`absolute rounded-lg border px-3 py-2.5 flex flex-col justify-center gap-1 transition-all duration-200 ${
+                                className={`absolute z-10 rounded-lg border px-3 py-2.5 flex flex-col justify-center gap-1 transition-all duration-200 ${
                                     clickable ? "cursor-pointer" : ""
                                 } ${
                                     active
-                                        ? "border-orange-500 bg-orange-500/10 ring-2 ring-orange-500/30 shadow-sm"
+                                        ? "border-orange-500 bg-orange-50 dark:bg-zinc-900 ring-2 ring-orange-500/30 shadow-sm"
                                         : visited
-                                          ? "border-emerald-500/30 bg-card hover:border-orange-500/40"
-                                          : "border-border bg-card/70 opacity-65 hover:opacity-100"
+                                          ? "border-emerald-500/40 bg-card hover:border-orange-500/40"
+                                          : "border-border bg-card text-muted-foreground hover:border-border/80"
                                 }`}
                             >
                                 <div className="flex items-center gap-2 min-w-0">
@@ -283,6 +297,37 @@ export function CallFlowSyncCard({
                                     <p className="text-[10px] text-muted-foreground truncate">
                                         {node.prompt_preview}
                                     </p>
+                                )}
+                                {node.tools && node.tools.length > 0 && (
+                                    <div className="flex items-center gap-1 pt-0.5">
+                                        {node.tools.slice(0, 4).map((tool, tIdx) => {
+                                            const rawName = tool.name || tool.label || "";
+                                            const isCalled = Boolean(
+                                                calledToolNames &&
+                                                (calledToolNames.has(rawName) || calledToolNames.has(rawName.toLowerCase()))
+                                            );
+                                            const label = tool.label || tool.name || "Tool";
+                                            return (
+                                                <span
+                                                    key={`${node.id}-tool-${tIdx}`}
+                                                    title={`${label} · ${isCalled ? "Called" : "Available"}`}
+                                                    className={`relative inline-flex ${isCalled ? "ring-1 ring-emerald-500/60 rounded" : "opacity-75"}`}
+                                                >
+                                                    <ToolLogoBadge
+                                                        name={label}
+                                                        icon={tool.icon}
+                                                        category={tool.category}
+                                                        size="xs"
+                                                    />
+                                                </span>
+                                            );
+                                        })}
+                                        {node.tools.length > 4 && (
+                                            <span className="rounded bg-muted px-1 py-0.5 text-[9px] font-medium text-muted-foreground">
+                                                +{node.tools.length - 4}
+                                            </span>
+                                        )}
+                                    </div>
                                 )}
                             </div>
                         );

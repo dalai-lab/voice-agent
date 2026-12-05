@@ -302,11 +302,8 @@ function CanvasPreview({
     const hasDocRefs = spec.properties.some((p) => p.type === "document_refs");
     return (
         <>
-            <p className="text-[11px] text-foreground/75 font-normal line-clamp-2 leading-relaxed">
-                {data.prompt || "No prompt configured"}
-            </p>
             {hasToolRefs && data.tool_uuids && data.tool_uuids.length > 0 && (
-                <div className="mt-3 pt-3 border-t border-border/50">
+                <div>
                     <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-2">
                         <LucideIcons.Wrench className="h-3 w-3" />
                         <span>Tools:</span>

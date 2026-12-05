@@ -17,6 +17,7 @@ from api.schemas.tool import (
     CreateToolRequest,
     McpRefreshResponse,
     ToolResponse,
+    UpdateToolRequest,
 )
 from api.services.organization_preferences import external_pbx_integrations_enabled
 from api.services.posthog_client import capture_event
@@ -235,6 +236,67 @@ async def create_tool_for_user(
             "organization_id": user.selected_organization_id,
         },
     )
+
+    return build_tool_response(tool)
+
+
+async def update_tool_for_user(
+    tool_uuid: str,
+    request: UpdateToolRequest,
+    user: UserModel,
+) -> ToolResponse:
+    """Update a reusable tool owned by the authenticated user's selected org."""
+    if not user.selected_organization_id:
+        raise ToolManagementError(
+            "organization_required",
+            "No organization selected for the user",
+            status_code=400,
+        )
+
+    existing_tool = await db_client.get_tool_by_uuid(
+        tool_uuid,
+        user.selected_organization_id,
+        include_archived=True,
+    )
+    if not existing_tool:
+        raise ToolManagementError("tool_not_found", "Tool not found", status_code=404)
+
+    if request.status is not None and request.status not in ("active", "archived"):
+        raise ToolManagementError(
+            "validation_error",
+            f"Invalid status '{request.status}'. Allowed values: active, archived",
+            status_code=400,
+        )
+
+    definition = None
+    if request.definition is not None:
+        definition = request.definition.model_dump()
+        await validate_external_pbx_tool_definition(
+            definition,
+            organization_id=user.selected_organization_id,
+            existing_definition=existing_tool.definition,
+        )
+        await validate_tool_credential_references(
+            definition,
+            organization_id=user.selected_organization_id,
+        )
+        definition = await populate_discovered_tools(
+            definition,
+            organization_id=user.selected_organization_id,
+        )
+
+    tool = await db_client.update_tool(
+        tool_uuid=tool_uuid,
+        organization_id=user.selected_organization_id,
+        name=request.name,
+        description=request.description,
+        definition=definition,
+        icon=request.icon,
+        icon_color=request.icon_color,
+        status=request.status,
+    )
+    if not tool:
+        raise ToolManagementError("tool_not_found", "Tool not found", status_code=404)
 
     return build_tool_response(tool)
 

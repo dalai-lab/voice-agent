@@ -66,10 +66,13 @@ The guide tool is the authoritative source for prompt-authoring craft (global gu
 4. `delete_knowledge_base_document` — soft-delete a document and deactivate its chunks.
 5. In workflows, attach documents by referencing their UUIDs in `document_uuids: ["<uuid>"]` on `agentNode` or `startCall`. At runtime, the voice engine automatically binds `retrieve_from_knowledge_base` to query attached documents.
 
-### Creating a reusable tool and using it in workflow
-1. If authentication is needed, call `list_credentials` and use an existing `credential_uuid`; the user creates credential secrets in the UI.
-2. Build a typed tool definition and call `create_tool`. The request schema is authoritative for allowed tool categories and config fields.
-3. Use the returned `tool_uuid` in workflow node `tool_uuids`, then call `create_workflow` for a new workflow or `save_workflow` when editing an existing workflow.
+### Creating, updating, and organizing reusable tools
+1. Call `list_tools` to see existing tools (`tool_uuid`, `name`, `category`, `folder`, and `tool_folders` for MCP servers).
+2. If authentication is needed, call `list_credentials` and use an existing `credential_uuid`; the user creates credential secrets in the UI.
+3. To create a tool, build a typed tool definition and call `create_tool`. You can set `definition.folder` to organize it into a folder immediately, and set `icon` to any `simple-icons` brand slug (e.g. `"whatsapp"`, `"telegram"`, `"facebook"`, `"instagram"`, `"slack"`, `"n8n"`, `"googlesheets"`, `"googlecalendar"`, `"gmail"`, `"hubspot"`, `"zoho"`, `"stripe"`, `"razorpay"`) with its brand `icon_color` hex.
+4. To inspect or edit an existing tool (URL, method, headers, body_template, parameters, preset_parameters, credential_uuid, MCP config, status, `icon`, `icon_color`, or folder), call `get_tool(tool_uuid)` first to read its full `definition`, modify the desired fields, and call `update_tool(tool_uuid, request)`.
+5. To organize MCP child tools into folders, set `definition.config.tool_folders` (`{"<mcp_tool_name>": "<Folder Name>"}`) via `update_tool`.
+6. Use the returned `tool_uuid` in workflow node `tool_uuids`, then call `create_workflow` for a new workflow or `save_workflow` when editing an existing workflow.
 
 ### Reading documentation
 1. `search_docs` — use first for keyword or acronym lookup when the user is asking how Talkar works or how to configure something.

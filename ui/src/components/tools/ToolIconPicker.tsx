@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Globe, Search } from "lucide-react";
+import { ChevronDown, Search, Wrench } from "lucide-react";
 import React, { useMemo, useState } from "react";
 import * as simpleIcons from "simple-icons";
 
@@ -152,7 +152,7 @@ export function ToolIconPicker({
                     selectedBrand ? (
                         <BrandSvgIcon icon={selectedBrand} className="h-4 w-4" />
                     ) : (
-                        <Globe className="h-4 w-4" />
+                        <Wrench className="h-4 w-4" />
                     )
                 ) : (
                     <>
@@ -167,7 +167,7 @@ export function ToolIconPicker({
                                 {selectedBrand ? (
                                     <BrandSvgIcon icon={selectedBrand} className="h-3.5 w-3.5" />
                                 ) : (
-                                    <Globe className="h-3.5 w-3.5" />
+                                    <Wrench className="h-3.5 w-3.5" />
                                 )}
                             </span>
                             <span className="truncate text-foreground font-medium">

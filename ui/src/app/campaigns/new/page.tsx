@@ -1,7 +1,6 @@
 "use client";
 
-import { ArrowLeft } from 'lucide-react';
-import Link from 'next/link';
+import { ArrowLeft, CheckCircle2, ChevronDown, ChevronUp, Circle, SlidersHorizontal } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import type { ITimezoneOption } from 'react-timezone-select';
@@ -11,7 +10,7 @@ import {
     createCampaignApiV1CampaignCreatePost,
     getCampaignDefaultsApiV1OrganizationsCampaignDefaultsGet,
     getWorkflowsSummaryApiV1WorkflowSummaryGet,
-    listTelephonyConfigurationsApiV1OrganizationsTelephonyConfigsGet
+    listTelephonyConfigurationsApiV1OrganizationsTelephonyConfigsGet,
 } from '@/client/sdk.gen';
 import type { TelephonyConfigurationListItem, WorkflowSummaryResponse } from '@/client/types.gen';
 import { Button } from '@/components/ui/button';
@@ -34,7 +33,6 @@ export default function NewCampaignPage() {
     const router = useRouter();
 
     // Form state
-    const [activeTab, setActiveTab] = useState("details");
     const [campaignName, setCampaignName] = useState('');
     const [selectedWorkflowId, setSelectedWorkflowId] = useState<string>('');
     const [sourceType, setSourceType] = useState<'csv'>('csv');
@@ -82,49 +80,38 @@ export default function NewCampaignPage() {
     const [circuitBreakerWindowSeconds, setCircuitBreakerWindowSeconds] = useState<string>('120');
     const [circuitBreakerMinCalls, setCircuitBreakerMinCalls] = useState<string>('5');
 
-    // Redirect if not authenticated
     useEffect(() => {
         if (!loading && !user) {
             redirectToLogin();
         }
     }, [loading, user, redirectToLogin]);
 
-    // Fetch workflows
     const fetchWorkflows = useCallback(async () => {
         if (!user) return;
         try {
             const accessToken = await getAccessToken();
             const response = await getWorkflowsSummaryApiV1WorkflowSummaryGet({
-                headers: {
-                    'Authorization': `Bearer ${accessToken}`,
-                },
-                query: {
-                    status: 'active',
-                },
+                headers: { Authorization: `Bearer ${accessToken}` },
+                query: { status: 'active' },
             });
-
             if (response.data) {
                 setWorkflows(response.data);
             }
         } catch (error) {
             console.error('Failed to fetch workflows:', error);
-            toast.error('Failed to load workflows');
+            toast.error('Failed to load voice agents');
         } finally {
             setIsLoadingWorkflows(false);
         }
     }, [user, getAccessToken]);
 
-    // Fetch telephony configurations
     const fetchTelephonyConfigs = useCallback(async () => {
         if (!user) return;
         try {
             const accessToken = await getAccessToken();
             const response = await listTelephonyConfigurationsApiV1OrganizationsTelephonyConfigsGet({
-                headers: {
-                    'Authorization': `Bearer ${accessToken}`,
-                }
+                headers: { Authorization: `Bearer ${accessToken}` },
             });
-
             if (response.data) {
                 const configs = response.data.configurations ?? [];
                 setTelephonyConfigs(configs);
@@ -135,36 +122,51 @@ export default function NewCampaignPage() {
             }
         } catch (error) {
             console.error('Failed to fetch telephony configurations:', error);
-            toast.error('Failed to load telephony configurations');
+            toast.error('Failed to load phone lines');
         } finally {
             setIsLoadingTelephonyConfigs(false);
         }
     }, [user, getAccessToken]);
 
-    // Fetch campaign limits
     const fetchCampaignDefaults = useCallback(async () => {
         if (!user) return;
         try {
             const accessToken = await getAccessToken();
             const response = await getCampaignDefaultsApiV1OrganizationsCampaignDefaultsGet({
-                headers: {
-                    'Authorization': `Bearer ${accessToken}`,
-                }
+                headers: { Authorization: `Bearer ${accessToken}` },
             });
-
             if (response.data) {
                 setOrgConcurrentLimit(response.data.concurrent_call_limit);
                 setFromNumbersCount(response.data.from_numbers_count);
 
-                const last = (response.data as { last_campaign_settings?: {
-                    retry_config?: { enabled: boolean; max_retries: number; retry_delay_seconds: number; retry_on_busy: boolean; retry_on_no_answer: boolean; retry_on_voicemail: boolean };
-                    max_concurrency?: number | null;
-                    schedule_config?: { enabled: boolean; timezone: string; slots: TimeSlot[] } | null;
-                    circuit_breaker?: { enabled: boolean; failure_threshold: number; window_seconds: number; min_calls_in_window: number } | null;
-                } | null }).last_campaign_settings;
+                const last = (
+                    response.data as {
+                        last_campaign_settings?: {
+                            retry_config?: {
+                                enabled: boolean;
+                                max_retries: number;
+                                retry_delay_seconds: number;
+                                retry_on_busy: boolean;
+                                retry_on_no_answer: boolean;
+                                retry_on_voicemail: boolean;
+                            };
+                            max_concurrency?: number | null;
+                            schedule_config?: {
+                                enabled: boolean;
+                                timezone: string;
+                                slots: TimeSlot[];
+                            } | null;
+                            circuit_breaker?: {
+                                enabled: boolean;
+                                failure_threshold: number;
+                                window_seconds: number;
+                                min_calls_in_window: number;
+                            } | null;
+                        } | null;
+                    }
+                ).last_campaign_settings;
 
                 if (last) {
-                    // Pre-populate from last campaign
                     if (last.retry_config) {
                         setRetryEnabled(last.retry_config.enabled);
                         setMaxRetries(String(last.retry_config.max_retries));
@@ -191,12 +193,13 @@ export default function NewCampaignPage() {
                     }
                     if (last.circuit_breaker) {
                         setCircuitBreakerEnabled(last.circuit_breaker.enabled);
-                        setCircuitBreakerFailureThreshold(String(Math.round(last.circuit_breaker.failure_threshold * 100)));
+                        setCircuitBreakerFailureThreshold(
+                            String(Math.round(last.circuit_breaker.failure_threshold * 100))
+                        );
                         setCircuitBreakerWindowSeconds(String(last.circuit_breaker.window_seconds));
                         setCircuitBreakerMinCalls(String(last.circuit_breaker.min_calls_in_window));
                     }
                 } else {
-                    // No previous campaign — use defaults
                     const retryConfig = response.data.default_retry_config;
                     setRetryEnabled(retryConfig.enabled);
                     setMaxRetries(String(retryConfig.max_retries));
@@ -211,7 +214,6 @@ export default function NewCampaignPage() {
         }
     }, [user, getAccessToken]);
 
-    // Initial load
     useEffect(() => {
         if (user) {
             fetchWorkflows();
@@ -220,31 +222,26 @@ export default function NewCampaignPage() {
         }
     }, [fetchWorkflows, fetchCampaignDefaults, fetchTelephonyConfigs, user]);
 
-    // Phone-number count for the selected telephony config drives concurrency
-    // bounds. Falls back to the campaign-defaults endpoint's count (org default
-    // config) until the configs list resolves.
     const selectedTelephonyConfig = telephonyConfigs.find(
-        (c) => String(c.id) === selectedTelephonyConfigId,
+        (c) => String(c.id) === selectedTelephonyConfigId
     );
-    const availableFromNumbersCount = selectedTelephonyConfig?.phone_number_count ?? fromNumbersCount;
+    const availableFromNumbersCount =
+        selectedTelephonyConfig?.phone_number_count ?? fromNumbersCount;
+    const effectiveLimit =
+        availableFromNumbersCount > 0
+            ? Math.min(orgConcurrentLimit, availableFromNumbersCount)
+            : orgConcurrentLimit;
 
-    // Effective concurrency limit considering both org limit and available CLIs
-    const effectiveLimit = availableFromNumbersCount > 0
-        ? Math.min(orgConcurrentLimit, availableFromNumbersCount)
-        : orgConcurrentLimit;
-
-    // Handle form submission
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setCreateError(null);
 
         if (!campaignName || !selectedWorkflowId || !sourceId || !selectedTelephonyConfigId) {
-            toast.error('Please fill in all fields');
+            toast.error('Please complete all required fields');
             return;
         }
 
-        // Validate max_concurrency if provided
-        const maxConcurrencyValue = maxConcurrency ? parseInt(maxConcurrency) : null;
+        const maxConcurrencyValue = maxConcurrency ? parseInt(maxConcurrency, 10) : null;
         if (maxConcurrencyValue !== null) {
             if (isNaN(maxConcurrencyValue) || maxConcurrencyValue < 1 || maxConcurrencyValue > 100) {
                 toast.error('Max concurrent calls must be between 1 and 100');
@@ -252,7 +249,9 @@ export default function NewCampaignPage() {
             }
             if (maxConcurrencyValue > effectiveLimit) {
                 if (availableFromNumbersCount > 0 && availableFromNumbersCount < orgConcurrentLimit) {
-                    toast.error(`Max concurrent calls cannot exceed ${effectiveLimit}. The selected configuration has ${availableFromNumbersCount} phone number(s) - add more CLIs to increase concurrency.`);
+                    toast.error(
+                        `Max concurrent calls cannot exceed ${effectiveLimit}. The selected line has ${availableFromNumbersCount} phone number(s).`
+                    );
                 } else {
                     toast.error(`Max concurrent calls cannot exceed organization limit (${effectiveLimit})`);
                 }
@@ -267,57 +266,56 @@ export default function NewCampaignPage() {
 
             const retryConfig = {
                 enabled: retryEnabled,
-                max_retries: parseInt(maxRetries) || 2,
-                retry_delay_seconds: parseInt(retryDelaySeconds) || 120,
+                max_retries: parseInt(maxRetries, 10) || 2,
+                retry_delay_seconds: parseInt(retryDelaySeconds, 10) || 120,
                 retry_on_busy: retryOnBusy,
                 retry_on_no_answer: retryOnNoAnswer,
                 retry_on_voicemail: retryOnVoicemail,
             };
 
-            // Build schedule_config if enabled
             const timezoneValue = getTimezoneValue(scheduleTimezone);
-            const scheduleConfig = scheduleEnabled && timeSlots.length > 0
-                ? {
-                    enabled: true,
-                    timezone: timezoneValue,
-                    slots: timeSlots,
-                }
-                : undefined;
+            const scheduleConfig =
+                scheduleEnabled && timeSlots.length > 0
+                    ? {
+                          enabled: true,
+                          timezone: timezoneValue,
+                          slots: timeSlots,
+                      }
+                    : undefined;
 
-            // Build circuit_breaker config
             const circuitBreakerConfig = {
                 enabled: circuitBreakerEnabled,
-                failure_threshold: (parseInt(circuitBreakerFailureThreshold) || 50) / 100,
-                window_seconds: parseInt(circuitBreakerWindowSeconds) || 120,
-                min_calls_in_window: parseInt(circuitBreakerMinCalls) || 5,
+                failure_threshold: (parseInt(circuitBreakerFailureThreshold, 10) || 50) / 100,
+                window_seconds: parseInt(circuitBreakerWindowSeconds, 10) || 120,
+                min_calls_in_window: parseInt(circuitBreakerMinCalls, 10) || 5,
             };
 
             const response = await createCampaignApiV1CampaignCreatePost({
                 body: {
                     name: campaignName,
-                    workflow_id: parseInt(selectedWorkflowId),
+                    workflow_id: parseInt(selectedWorkflowId, 10),
                     source_type: sourceType,
                     source_id: sourceId,
-                    telephony_configuration_id: parseInt(selectedTelephonyConfigId),
+                    telephony_configuration_id: parseInt(selectedTelephonyConfigId, 10),
                     retry_config: retryConfig,
                     max_concurrency: maxConcurrencyValue,
                     schedule_config: scheduleConfig,
                     circuit_breaker: circuitBreakerConfig,
                 },
-                headers: {
-                    'Authorization': `Bearer ${accessToken}`,
-                }
+                headers: { Authorization: `Bearer ${accessToken}` },
             });
 
             if (response.error) {
-                // Extract error message from API response
                 let errorDetail = (response.error as any)?.detail;
                 if (Array.isArray(errorDetail)) {
-                    errorDetail = errorDetail.map((e: any) => `${e.loc?.join('.') || 'Field'}: ${e.msg}`).join(', ');
+                    errorDetail = errorDetail
+                        .map((err: any) => `${err.loc?.join('.') || 'Field'}: ${err.msg}`)
+                        .join(', ');
                 } else if (typeof errorDetail === 'object' && errorDetail !== null) {
                     errorDetail = JSON.stringify(errorDetail);
                 }
-                const errorMessage = typeof errorDetail === 'string' ? errorDetail : 'Failed to create campaign';
+                const errorMessage =
+                    typeof errorDetail === 'string' ? errorDetail : 'Failed to create campaign';
                 setCreateError(errorMessage);
                 toast.error(errorMessage);
                 return;
@@ -337,301 +335,322 @@ export default function NewCampaignPage() {
         }
     };
 
-    // Handle back navigation
-    const handleBack = () => {
-        router.push('/campaigns');
-    };
-
-    // Handle CSV file upload
     const handleFileUploaded = (fileKey: string, fileName: string) => {
         setSourceId(fileKey);
         setSelectedFileName(fileName);
         setCreateError(null);
     };
 
-    const CREATION_TABS = [
-        { id: "details", label: "Campaign / Event Details" },
-        { id: "source", label: "Data Source (CSV)" },
-        { id: "advanced", label: "Advanced Settings" },
-    ];
+    const selectedWorkflow = workflows.find((w) => String(w.id) === selectedWorkflowId);
+    const isReady = Boolean(campaignName && selectedWorkflowId && sourceId && selectedTelephonyConfigId);
 
     return (
-        <div className="min-h-screen bg-background text-foreground flex flex-col">
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 bg-background text-foreground">
             {/* Header */}
-            <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-border bg-card px-6 py-4">
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={handleBack}
-                    className="h-8 w-8 rounded-lg"
-                >
-                    <ArrowLeft className="h-4 w-4" />
-                </Button>
-                <div>
-                    <p className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider">Campaigns / Events</p>
-                    <h1 className="text-sm font-bold text-foreground tracking-tight">Create New Campaign / Event</h1>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
+                <div className="space-y-1">
+                    <button
+                        type="button"
+                        onClick={() => router.push('/campaigns')}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer mb-1"
+                    >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                        Back to Campaigns
+                    </button>
+                    <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+                        New Campaign
+                    </h1>
+                    <p className="text-xs text-muted-foreground">
+                        Set up your voice agent, upload your contact list, and configure calling rules.
+                    </p>
                 </div>
-            </header>
+            </div>
 
-            {/* Left Nav + Content Form Column */}
-            <div className="mx-auto flex max-w-5xl w-full gap-8 px-6 py-8 flex-1">
-                {/* Left Tabs Sidebar */}
-                <aside className="w-48 shrink-0">
-                    <div className="sticky top-24 space-y-1">
-                        <p className="mb-3 text-[10px] font-bold uppercase tracking-wider text-muted-foreground/60 pl-2.5">
-                            Steps
-                        </p>
-                        {CREATION_TABS.map((tab) => {
-                            // Check if fields are complete in that tab for visual feedback
-                            let isComplete = false;
-                            if (tab.id === "details") {
-                                isComplete = !!campaignName && !!selectedWorkflowId && !!selectedTelephonyConfigId;
-                            } else if (tab.id === "source") {
-                                isComplete = !!sourceId;
-                            } else if (tab.id === "advanced") {
-                                isComplete = true; // Advanced has defaults
-                            }
+            <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+                {/* Left Column: Main Configuration */}
+                <div className="lg:col-span-2 space-y-5">
+                    {/* Step 1: Campaign Basics */}
+                    <section className="rounded-lg border border-border bg-card p-5 space-y-5">
+                        <div className="border-b border-border pb-3">
+                            <h2 className="text-sm font-medium text-foreground">1. Campaign Details</h2>
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                                Choose a name, the voice agent that will handle calls, and your outbound phone line.
+                            </p>
+                        </div>
 
-                            return (
-                                <button
-                                    key={tab.id}
-                                    type="button"
-                                    onClick={() => setActiveTab(tab.id)}
-                                    className={`w-full flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-semibold transition-all duration-150 cursor-pointer ${
-                                        activeTab === tab.id
-                                            ? "bg-foreground/[0.04] text-foreground dark:bg-foreground/[0.06]"
-                                            : "text-muted-foreground hover:text-foreground hover:bg-foreground/[0.01]"
-                                    }`}
-                                >
-                                    <span>{tab.label}</span>
-                                    {isComplete && (
-                                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shadow-xs" />
-                                    )}
-                                </button>
-                            );
-                        })}
-                    </div>
-                </aside>
+                        <div className="space-y-4">
+                            <div className="space-y-1.5">
+                                <Label htmlFor="campaign-name" className="text-xs font-medium text-foreground">
+                                    Campaign Name
+                                </Label>
+                                <Input
+                                    id="campaign-name"
+                                    value={campaignName}
+                                    onChange={(e) => setCampaignName(e.target.value)}
+                                    placeholder="e.g., December Service Reminders"
+                                    className="h-9 text-xs bg-background"
+                                    required
+                                />
+                            </div>
 
-                {/* Right Form Panels */}
-                <div className="min-w-0 flex-1">
-                    <form onSubmit={handleSubmit} className="space-y-6">
-                        <div className="bg-card border border-border rounded-xl p-6 shadow-xs">
-                            {activeTab === "details" && (
-                                <div className="space-y-5">
-                                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground/80 border-b border-border pb-2">Campaign / Event Details</h3>
-
-                                    {/* Campaign Name */}
-                                    <div className="space-y-2">
-                                        <Label htmlFor="campaign-name" className="text-xs font-bold text-foreground">Campaign / Event Name</Label>
-                                        <Input
-                                            id="campaign-name"
-                                            placeholder="Enter campaign / event name"
-                                            value={campaignName}
-                                            onChange={(e) => setCampaignName(e.target.value)}
-                                            maxLength={255}
-                                            required
-                                            className="h-9 rounded-lg border-border bg-background text-xs"
-                                        />
-                                        <p className="text-[10px] text-muted-foreground/60">
-                                            Choose a descriptive name for your campaign / event.
-                                        </p>
-                                    </div>
-
-                                    {/* Workflow Select */}
-                                    <div className="space-y-2">
-                                        <Label htmlFor="workflow" className="text-xs font-bold text-foreground">Workflow</Label>
-                                        <Select
-                                            value={selectedWorkflowId}
-                                            onValueChange={setSelectedWorkflowId}
-                                            required
-                                        >
-                                            <SelectTrigger id="workflow" className="h-9 rounded-lg border-border bg-background text-xs">
-                                                <SelectValue placeholder="Select a workflow" />
-                                            </SelectTrigger>
-                                            <SelectContent className="rounded-lg text-xs">
-                                                {isLoadingWorkflows ? (
-                                                    <SelectItem value="loading" disabled>
-                                                        Loading workflows...
-                                                    </SelectItem>
-                                                ) : workflows.length === 0 ? (
-                                                    <SelectItem value="none" disabled>
-                                                        No workflows found
-                                                    </SelectItem>
-                                                ) : (
-                                                    workflows.map((workflow) => (
-                                                        <SelectItem
-                                                            key={workflow.id}
-                                                            value={workflow.id.toString()}
-                                                            className="text-xs"
-                                                        >
-                                                            {workflow.name} (#{workflow.id})
-                                                        </SelectItem>
-                                                    ))
-                                                )}
-                                            </SelectContent>
-                                        </Select>
-                                        <p className="text-[10px] text-muted-foreground/60">
-                                            Select the workflow to execute for each row in the data source.
-                                        </p>
-                                    </div>
-
-                                    {/* Telephony config */}
-                                    <div className="space-y-2">
-                                        <Label htmlFor="telephony-config" className="text-xs font-bold text-foreground">Telephony Configuration</Label>
-                                        {!isLoadingTelephonyConfigs && telephonyConfigs.length === 0 ? (
-                                            <div className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground bg-muted/20">
-                                                No telephony configurations yet.{' '}
-                                                <Link
-                                                    href="/telephony-configurations"
-                                                    className="underline text-foreground font-semibold"
-                                                >
-                                                    Add one
-                                                </Link>{' '}
-                                                to create a campaign / event.
-                                            </div>
-                                        ) : (
-                                            <Select
-                                                value={selectedTelephonyConfigId}
-                                                onValueChange={setSelectedTelephonyConfigId}
-                                                required
-                                            >
-                                                <SelectTrigger id="telephony-config" className="h-9 rounded-lg border-border bg-background text-xs">
-                                                    <SelectValue placeholder="Select a telephony configuration" />
-                                                </SelectTrigger>
-                                                <SelectContent className="rounded-lg text-xs">
-                                                    {isLoadingTelephonyConfigs ? (
-                                                        <SelectItem value="loading" disabled>
-                                                            Loading configurations...
-                                                        </SelectItem>
-                                                    ) : (
-                                                        telephonyConfigs.map((config) => (
-                                                            <SelectItem
-                                                                key={config.id}
-                                                                value={config.id.toString()}
-                                                                className="text-xs"
-                                                            >
-                                                                {config.name} ({config.provider})
-                                                                {config.is_default_outbound ? ' - default' : ''}
-                                                            </SelectItem>
-                                                        ))
-                                                    )}
-                                                </SelectContent>
-                                            </Select>
-                                        )}
-                                        <p className="text-[10px] text-muted-foreground/60">
-                                            Outbound calls for this campaign / event will use this configuration&apos;s caller IDs.
-                                        </p>
-                                    </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="voice-agent" className="text-xs font-medium text-foreground">
+                                        Voice Agent
+                                    </Label>
+                                    <Select
+                                        value={selectedWorkflowId}
+                                        onValueChange={setSelectedWorkflowId}
+                                        disabled={isLoadingWorkflows}
+                                    >
+                                        <SelectTrigger id="voice-agent" className="w-full h-9 text-xs bg-background">
+                                            <SelectValue
+                                                placeholder={isLoadingWorkflows ? 'Loading agents...' : 'Select an agent'}
+                                            />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {workflows.map((wf) => (
+                                                <SelectItem key={wf.id} value={String(wf.id)} className="text-xs">
+                                                    {wf.name}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
                                 </div>
-                            )}
 
-                            {activeTab === "source" && (
-                                <div className="space-y-5">
-                                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground/80 border-b border-border pb-2">Data Source (CSV)</h3>
-
-                                    <div className="space-y-2">
-                                        <Label htmlFor="source-type" className="text-xs font-bold text-foreground">Data Source Type</Label>
-                                        <Select
-                                            value={sourceType}
-                                            onValueChange={(value) => {
-                                                setSourceType(value as 'csv');
-                                                setSourceId('');
-                                                setSelectedFileName('');
-                                            }}
-                                            required
-                                        >
-                                            <SelectTrigger id="source-type" className="h-9 rounded-lg border-border bg-background text-xs">
-                                                <SelectValue placeholder="Select source type" />
-                                            </SelectTrigger>
-                                            <SelectContent className="rounded-lg text-xs">
-                                                <SelectItem value="csv" className="text-xs">CSV File</SelectItem>
-                                            </SelectContent>
-                                        </Select>
-                                        <p className="text-[10px] text-muted-foreground/60">
-                                            Choose where your contact data is stored.
-                                        </p>
-                                    </div>
-
-                                    <div className="pt-2">
-                                        <CsvUploadSelector
-                                            onFileUploaded={handleFileUploaded}
-                                            selectedFileName={selectedFileName}
-                                        />
-                                    </div>
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="phone-line" className="text-xs font-medium text-foreground">
+                                        Outbound Phone Line
+                                    </Label>
+                                    <Select
+                                        value={selectedTelephonyConfigId}
+                                        onValueChange={setSelectedTelephonyConfigId}
+                                        disabled={isLoadingTelephonyConfigs}
+                                    >
+                                        <SelectTrigger id="phone-line" className="w-full h-9 text-xs bg-background">
+                                            <SelectValue
+                                                placeholder={isLoadingTelephonyConfigs ? 'Loading lines...' : 'Select phone line'}
+                                            />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {telephonyConfigs.map((cfg) => (
+                                                <SelectItem key={cfg.id} value={String(cfg.id)} className="text-xs">
+                                                    {cfg.name} ({cfg.phone_number_count ?? 0} numbers)
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
                                 </div>
-                            )}
+                            </div>
+                        </div>
+                    </section>
 
-                            {activeTab === "advanced" && (
-                                <div className="space-y-5">
-                                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground/80 border-b border-border pb-2">Advanced Configuration</h3>
-                                    <div className="max-h-[420px] overflow-y-auto pr-2">
-                                        <CampaignAdvancedSettings
-                                            maxConcurrency={maxConcurrency}
-                                            onMaxConcurrencyChange={setMaxConcurrency}
-                                            effectiveLimit={effectiveLimit}
-                                            orgConcurrentLimit={orgConcurrentLimit}
-                                            fromNumbersCount={availableFromNumbersCount}
-                                            retryEnabled={retryEnabled}
-                                            onRetryEnabledChange={setRetryEnabled}
-                                            maxRetries={maxRetries}
-                                            onMaxRetriesChange={setMaxRetries}
-                                            retryDelaySeconds={retryDelaySeconds}
-                                            onRetryDelaySecondsChange={setRetryDelaySeconds}
-                                            retryOnBusy={retryOnBusy}
-                                            onRetryOnBusyChange={setRetryOnBusy}
-                                            retryOnNoAnswer={retryOnNoAnswer}
-                                            onRetryOnNoAnswerChange={setRetryOnNoAnswer}
-                                            retryOnVoicemail={retryOnVoicemail}
-                                            onRetryOnVoicemailChange={setRetryOnVoicemail}
-                                            scheduleEnabled={scheduleEnabled}
-                                            onScheduleEnabledChange={setScheduleEnabled}
-                                            scheduleTimezone={scheduleTimezone}
-                                            onScheduleTimezoneChange={setScheduleTimezone}
-                                            timeSlots={timeSlots}
-                                            onTimeSlotsChange={setTimeSlots}
-                                            circuitBreakerEnabled={circuitBreakerEnabled}
-                                            onCircuitBreakerEnabledChange={setCircuitBreakerEnabled}
-                                            circuitBreakerFailureThreshold={circuitBreakerFailureThreshold}
-                                            onCircuitBreakerFailureThresholdChange={setCircuitBreakerFailureThreshold}
-                                            circuitBreakerWindowSeconds={circuitBreakerWindowSeconds}
-                                            onCircuitBreakerWindowSecondsChange={setCircuitBreakerWindowSeconds}
-                                            circuitBreakerMinCalls={circuitBreakerMinCalls}
-                                            onCircuitBreakerMinCallsChange={setCircuitBreakerMinCalls}
-                                        />
-                                    </div>
+                    {/* Step 2: Contact List */}
+                    <section className="rounded-lg border border-border bg-card p-5 space-y-4">
+                        <div className="border-b border-border pb-3">
+                            <h2 className="text-sm font-medium text-foreground">2. Contact List</h2>
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                                Upload a CSV file containing the phone numbers and details for this campaign.
+                            </p>
+                        </div>
+
+                        <CsvUploadSelector
+                            onFileUploaded={handleFileUploaded}
+                            selectedFileName={selectedFileName}
+                        />
+                    </section>
+
+                    {/* Step 3: Calling Rules & Schedule */}
+                    <section className="rounded-lg border border-border bg-card overflow-hidden">
+                        <button
+                            type="button"
+                            onClick={() => setShowAdvancedSettings((prev) => !prev)}
+                            className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-muted/30 transition-colors cursor-pointer"
+                        >
+                            <div className="flex items-center gap-3">
+                                <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
+                                <div>
+                                    <h2 className="text-sm font-medium text-foreground">
+                                        3. Calling Rules &amp; Schedule
+                                    </h2>
+                                    <p className="text-xs text-muted-foreground mt-0.5">
+                                        Configure call concurrency, automatic retries, active hours, and safety limits.
+                                    </p>
                                 </div>
+                            </div>
+                            {showAdvancedSettings ? (
+                                <ChevronUp className="h-4 w-4 text-muted-foreground shrink-0" />
+                            ) : (
+                                <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
                             )}
+                        </button>
+
+                        {showAdvancedSettings && (
+                            <div className="border-t border-border p-5">
+                                <CampaignAdvancedSettings
+                                    maxConcurrency={maxConcurrency}
+                                    onMaxConcurrencyChange={setMaxConcurrency}
+                                    effectiveLimit={effectiveLimit}
+                                    orgConcurrentLimit={orgConcurrentLimit}
+                                    fromNumbersCount={availableFromNumbersCount}
+                                    retryEnabled={retryEnabled}
+                                    onRetryEnabledChange={setRetryEnabled}
+                                    maxRetries={maxRetries}
+                                    onMaxRetriesChange={setMaxRetries}
+                                    retryDelaySeconds={retryDelaySeconds}
+                                    onRetryDelaySecondsChange={setRetryDelaySeconds}
+                                    retryOnBusy={retryOnBusy}
+                                    onRetryOnBusyChange={setRetryOnBusy}
+                                    retryOnNoAnswer={retryOnNoAnswer}
+                                    onRetryOnNoAnswerChange={setRetryOnNoAnswer}
+                                    retryOnVoicemail={retryOnVoicemail}
+                                    onRetryOnVoicemailChange={setRetryOnVoicemail}
+                                    scheduleEnabled={scheduleEnabled}
+                                    onScheduleEnabledChange={setScheduleEnabled}
+                                    scheduleTimezone={scheduleTimezone}
+                                    onScheduleTimezoneChange={setScheduleTimezone}
+                                    timeSlots={timeSlots}
+                                    onTimeSlotsChange={setTimeSlots}
+                                    circuitBreakerEnabled={circuitBreakerEnabled}
+                                    onCircuitBreakerEnabledChange={setCircuitBreakerEnabled}
+                                    circuitBreakerFailureThreshold={circuitBreakerFailureThreshold}
+                                    onCircuitBreakerFailureThresholdChange={setCircuitBreakerFailureThreshold}
+                                    circuitBreakerWindowSeconds={circuitBreakerWindowSeconds}
+                                    onCircuitBreakerWindowSecondsChange={setCircuitBreakerWindowSeconds}
+                                    circuitBreakerMinCalls={circuitBreakerMinCalls}
+                                    onCircuitBreakerMinCallsChange={setCircuitBreakerMinCalls}
+                                />
+                            </div>
+                        )}
+                    </section>
+                </div>
+
+                {/* Right Column: Sticky Summary & Launch */}
+                <aside className="lg:col-span-1 lg:sticky lg:top-6 space-y-4">
+                    <div className="rounded-lg border border-border bg-card p-5 space-y-5">
+                        <div className="border-b border-border pb-3">
+                            <h3 className="text-sm font-medium text-foreground">Summary</h3>
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                                Review your setup before creating the campaign.
+                            </p>
+                        </div>
+
+                        {/* Checklist */}
+                        <div className="space-y-3 text-xs">
+                            <div className="flex items-start gap-2.5">
+                                {campaignName ? (
+                                    <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
+                                ) : (
+                                    <Circle className="h-4 w-4 text-muted-foreground/40 shrink-0 mt-0.5" />
+                                )}
+                                <div className="min-w-0">
+                                    <p className="text-muted-foreground text-[11px]">Campaign</p>
+                                    <p className="font-medium text-foreground truncate">
+                                        {campaignName || 'Not named yet'}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className="flex items-start gap-2.5">
+                                {selectedWorkflowId ? (
+                                    <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
+                                ) : (
+                                    <Circle className="h-4 w-4 text-muted-foreground/40 shrink-0 mt-0.5" />
+                                )}
+                                <div className="min-w-0">
+                                    <p className="text-muted-foreground text-[11px]">Voice Agent</p>
+                                    <p className="font-medium text-foreground truncate">
+                                        {selectedWorkflow?.name || 'Not selected'}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className="flex items-start gap-2.5">
+                                {selectedTelephonyConfigId ? (
+                                    <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
+                                ) : (
+                                    <Circle className="h-4 w-4 text-muted-foreground/40 shrink-0 mt-0.5" />
+                                )}
+                                <div className="min-w-0">
+                                    <p className="text-muted-foreground text-[11px]">Phone Line</p>
+                                    <p className="font-medium text-foreground truncate">
+                                        {selectedTelephonyConfig
+                                            ? `${selectedTelephonyConfig.name} (${selectedTelephonyConfig.phone_number_count ?? 0} numbers)`
+                                            : 'Not selected'}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div className="flex items-start gap-2.5">
+                                {sourceId ? (
+                                    <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0 mt-0.5" />
+                                ) : (
+                                    <Circle className="h-4 w-4 text-muted-foreground/40 shrink-0 mt-0.5" />
+                                )}
+                                <div className="min-w-0">
+                                    <p className="text-muted-foreground text-[11px]">Contact List</p>
+                                    <p className="font-medium text-foreground truncate">
+                                        {selectedFileName || 'No CSV uploaded'}
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Active Rules Snapshot */}
+                        <div className="rounded-lg border border-border bg-muted/25 p-3 space-y-1.5 text-[11px]">
+                            <div className="flex items-center justify-between">
+                                <span className="text-muted-foreground">Concurrency</span>
+                                <span className="font-medium text-foreground tabular-nums">
+                                    {maxConcurrency || effectiveLimit} calls
+                                </span>
+                            </div>
+                            <div className="flex items-center justify-between">
+                                <span className="text-muted-foreground">Auto-retries</span>
+                                <span className="font-medium text-foreground">
+                                    {retryEnabled ? `Up to ${maxRetries}x` : 'Off'}
+                                </span>
+                            </div>
+                            <div className="flex items-center justify-between">
+                                <span className="text-muted-foreground">Schedule</span>
+                                <span className="font-medium text-foreground">
+                                    {scheduleEnabled ? 'Custom hours' : 'Anytime'}
+                                </span>
+                            </div>
+                            <div className="flex items-center justify-between">
+                                <span className="text-muted-foreground">Safety pause</span>
+                                <span className="font-medium text-foreground">
+                                    {circuitBreakerEnabled ? `${circuitBreakerFailureThreshold}% threshold` : 'Off'}
+                                </span>
+                            </div>
                         </div>
 
                         {createError && (
-                            <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 text-xs text-destructive font-semibold">
+                            <div className="rounded-lg bg-rose-500/10 border border-rose-500/20 p-3 text-xs text-rose-700 dark:text-rose-400">
                                 {createError}
                             </div>
                         )}
 
-                        {/* Submit CTAs */}
-                        <div className="flex items-center gap-3 pt-4 border-t border-border mt-6">
+                        <div className="space-y-2 pt-1">
                             <Button
                                 type="submit"
-                                disabled={isSubmitting || !campaignName || !selectedWorkflowId || !sourceId || !selectedTelephonyConfigId}
-                                className="h-9 px-4 rounded-lg bg-cta text-cta-foreground hover:bg-cta/90 shadow-sm font-semibold text-xs transition-all cursor-pointer"
+                                disabled={isSubmitting || !isReady}
+                                className="w-full h-9 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-medium cursor-pointer"
                             >
-                                {isSubmitting ? 'Creating...' : 'Create Campaign / Event'}
+                                {isSubmitting ? 'Creating Campaign...' : 'Create Campaign'}
                             </Button>
                             <Button
                                 type="button"
                                 variant="outline"
-                                onClick={handleBack}
+                                onClick={() => router.push('/campaigns')}
                                 disabled={isSubmitting}
-                                className="h-9 px-4 rounded-lg text-xs font-semibold"
+                                className="w-full h-9 rounded-lg text-xs font-medium"
                             >
                                 Cancel
                             </Button>
                         </div>
-                    </form>
-                </div>
-            </div>
+                    </div>
+                </aside>
+            </form>
         </div>
     );
 }

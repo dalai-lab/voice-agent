@@ -1,22 +1,42 @@
 'use client';
 
-import { addDays, format, subDays } from 'date-fns';
-import { Calendar, ChevronLeft, ChevronRight, Download, Filter, PhoneCall, ArrowUpRight } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { addDays, eachDayOfInterval, format, subDays } from 'date-fns';
+import {
+  ArrowUpRight,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  PhoneCall,
+} from 'lucide-react';
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 
 import {
   getDailyReportApiV1OrganizationsReportsDailyGet,
   getDailyRunsDetailApiV1OrganizationsReportsDailyRunsGet,
   getPreferencesApiV1OrganizationsPreferencesGet,
-  getWorkflowOptionsApiV1OrganizationsReportsWorkflowsGet
+  getWorkflowOptionsApiV1OrganizationsReportsWorkflowsGet,
 } from '@/client/sdk.gen';
 import type { WorkflowRunDetail } from '@/client/types.gen';
 import { Button } from '@/components/ui/button';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { Calendar as CalendarPicker } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { useAuth } from '@/lib/auth';
 import { formatContactOrigin, getDispositionBadge } from '@/lib/dispositionLabels';
 
@@ -51,22 +71,39 @@ interface DailyReport {
   }>;
 }
 
+function formatDuration(seconds: number | null | undefined): string {
+  if (!seconds || seconds <= 0) return '0s';
+  const m = Math.floor(seconds / 60);
+  const s = Math.round(seconds % 60);
+  return m > 0 ? `${m}m ${s}s` : `${s}s`;
+}
+
+const dailyDayCache = new Map<string, { report?: DailyReport; runs: WorkflowRunDetail[] }>();
+const reportCache = new Map<string, { report: DailyReport; runsDetail: WorkflowRunDetail[] }>();
+
 export default function ReportsPage() {
-  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  const [dateRange, setDateRange] = useState<{ from: Date; to: Date }>(() => {
+    const today = new Date();
+    return { from: today, to: today };
+  });
   const [selectedWorkflow, setSelectedWorkflow] = useState<string>('all');
   const [workflows, setWorkflows] = useState<WorkflowOption[]>([]);
   const [report, setReport] = useState<DailyReport | null>(null);
   const [runsDetail, setRunsDetail] = useState<WorkflowRunDetail[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [timezone, setTimezone] = useState('America/New_York');
+  const [timezone, setTimezone] = useState(() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+    } catch {
+      return 'Asia/Kolkata';
+    }
+  });
   const auth = useAuth();
 
-  // Fetch workflows on mount
   useEffect(() => {
     const fetchWorkflows = async () => {
       if (!auth.isAuthenticated) return;
-
       try {
         const response = await getWorkflowOptionsApiV1OrganizationsReportsWorkflowsGet({});
         if (response.data) {
@@ -82,7 +119,6 @@ export default function ReportsPage() {
   useEffect(() => {
     const fetchPreferences = async () => {
       if (!auth.isAuthenticated) return;
-
       try {
         const response = await getPreferencesApiV1OrganizationsPreferencesGet();
         if (response.data?.timezone) {
@@ -95,296 +131,456 @@ export default function ReportsPage() {
     fetchPreferences();
   }, [auth.isAuthenticated]);
 
-  // Fetch report data when date or workflow changes
   useEffect(() => {
+    let cancelled = false;
+
     const fetchReport = async () => {
       if (!auth.isAuthenticated) return;
-
-      setLoading(true);
+      const fromStr = format(dateRange.from, 'yyyy-MM-dd');
+      const toStr = format(dateRange.to, 'yyyy-MM-dd');
+      const cacheKey = `${fromStr}:${toStr}:${selectedWorkflow}:${timezone}`;
+      const cached = reportCache.get(cacheKey);
+      if (cached) {
+        setReport(cached.report);
+        setRunsDetail(cached.runsDetail);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
       setError(null);
 
       try {
-        const dateStr = format(selectedDate, 'yyyy-MM-dd');
-        const workflowId = selectedWorkflow === 'all' ? undefined : parseInt(selectedWorkflow);
+        const workflowId =
+          selectedWorkflow === 'all' ? undefined : parseInt(selectedWorkflow, 10);
+        const days = eachDayOfInterval({ start: dateRange.from, end: dateRange.to }).slice(0, 31);
 
-        const [reportRes, runsRes] = await Promise.all([
-          getDailyReportApiV1OrganizationsReportsDailyGet({
-            query: {
-              date: dateStr,
-              timezone,
-              ...(workflowId && { workflow_id: workflowId })
-            },
-          }),
-          getDailyRunsDetailApiV1OrganizationsReportsDailyRunsGet({
-            query: {
-              date: dateStr,
-              timezone,
-              ...(workflowId && { workflow_id: workflowId })
-            },
-          }),
-        ]);
+        const results: Array<{ report?: DailyReport; runs: WorkflowRunDetail[] }> = [];
+        const missingDays: Array<{ index: number; dateStr: string; dayKey: string }> = [];
 
-        if (reportRes.data) {
-          setReport(reportRes.data as DailyReport);
+        days.forEach((d, idx) => {
+          const dateStr = format(d, 'yyyy-MM-dd');
+          const dayKey = `${dateStr}:${selectedWorkflow}:${timezone}`;
+          const hit = dailyDayCache.get(dayKey);
+          if (hit) {
+            results[idx] = hit;
+          } else {
+            missingDays.push({ index: idx, dateStr, dayKey });
+          }
+        });
+
+        // Fetch missing days in batches of 5 to avoid saturating connections
+        const BATCH_SIZE = 5;
+        for (let i = 0; i < missingDays.length; i += BATCH_SIZE) {
+          if (cancelled) return;
+          const batch = missingDays.slice(i, i + BATCH_SIZE);
+          await Promise.all(
+            batch.map(async ({ index, dateStr, dayKey }) => {
+              const [reportRes, runsRes] = await Promise.all([
+                getDailyReportApiV1OrganizationsReportsDailyGet({
+                  query: {
+                    date: dateStr,
+                    timezone,
+                    ...(workflowId && { workflow_id: workflowId }),
+                  },
+                }),
+                getDailyRunsDetailApiV1OrganizationsReportsDailyRunsGet({
+                  query: {
+                    date: dateStr,
+                    timezone,
+                    ...(workflowId && { workflow_id: workflowId }),
+                  },
+                }),
+              ]);
+              const entry = {
+                report: reportRes.data as DailyReport | undefined,
+                runs: runsRes.data ?? [],
+              };
+              dailyDayCache.set(dayKey, entry);
+              results[index] = entry;
+            })
+          );
         }
-        if (runsRes.data) {
-          setRunsDetail(runsRes.data);
-        } else {
-          setRunsDetail([]);
+
+        if (cancelled) return;
+
+        let totalRuns = 0;
+        let xferCount = 0;
+        const dispCounts = new Map<string, number>();
+        const bucketMap = new Map<
+          string,
+          { bucket: string; range_start: number; range_end: number | null; count: number }
+        >();
+        const mergedRuns: WorkflowRunDetail[] = [];
+
+        for (const item of results) {
+          if (item.report) {
+            totalRuns += item.report.metrics.total_runs;
+            xferCount += item.report.metrics.xfer_count;
+            for (const d of item.report.disposition_distribution) {
+              dispCounts.set(d.disposition, (dispCounts.get(d.disposition) ?? 0) + d.count);
+            }
+            for (const b of item.report.call_duration_distribution) {
+              const existing = bucketMap.get(b.bucket);
+              if (existing) {
+                existing.count += b.count;
+              } else {
+                bucketMap.set(b.bucket, {
+                  bucket: b.bucket,
+                  range_start: b.range_start,
+                  range_end: b.range_end,
+                  count: b.count,
+                });
+              }
+            }
+          }
+          mergedRuns.push(...item.runs);
         }
-      } catch (err) {
-        console.error('Failed to fetch report:', err);
-        setError('Failed to load report data');
+
+        const totalDisp = Array.from(dispCounts.values()).reduce((a, b) => a + b, 0) || 1;
+        const totalDur = Array.from(bucketMap.values()).reduce((a, b) => a + b.count, 0) || 1;
+
+        const aggregatedReport: DailyReport = {
+          date: fromStr === toStr ? fromStr : `${fromStr} to ${toStr}`,
+          timezone,
+          workflow_id: workflowId ?? null,
+          metrics: { total_runs: totalRuns, xfer_count: xferCount },
+          disposition_distribution: Array.from(dispCounts.entries())
+            .map(([disposition, count]) => ({
+              disposition,
+              count,
+              percentage: (count / totalDisp) * 100,
+            }))
+            .sort((a, b) => b.count - a.count),
+          call_duration_distribution: Array.from(bucketMap.values())
+            .sort((a, b) => a.range_start - b.range_start)
+            .map((b) => ({
+              ...b,
+              percentage: (b.count / totalDur) * 100,
+            })),
+        };
+
+        mergedRuns.sort(
+          (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+        );
+
+        setReport(aggregatedReport);
+        setRunsDetail(mergedRuns);
+        reportCache.set(cacheKey, { report: aggregatedReport, runsDetail: mergedRuns });
+      } catch (err: any) {
+        if (!cached) setError(err?.message || 'Failed to load report');
       } finally {
         setLoading(false);
       }
     };
 
     fetchReport();
-  }, [selectedDate, selectedWorkflow, timezone, auth.isAuthenticated]);
+    return () => {
+      cancelled = true;
+    };
+  }, [auth.isAuthenticated, dateRange, selectedWorkflow, timezone]);
 
-  const handlePreviousDay = () => {
-    setSelectedDate(subDays(selectedDate, 1));
+  const handleExportCsv = () => {
+    if (runsDetail.length === 0) return;
+    const headers = ['Call ID', 'Agent', 'Phone', 'Disposition', 'Duration (s)', 'Created At'];
+    const rows = runsDetail.map((r) => [
+      r.run_id,
+      r.workflow_name || `Agent #${r.workflow_id}`,
+      r.phone_number || '',
+      r.disposition || '',
+      r.duration_seconds ?? 0,
+      r.created_at || '',
+    ]);
+    const csv = [headers, ...rows]
+      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `talkar-report-${format(dateRange.from, 'yyyy-MM-dd')}-to-${format(dateRange.to, 'yyyy-MM-dd')}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
-  const handleNextDay = () => {
-    setSelectedDate(addDays(selectedDate, 1));
-  };
-
-  const handleDownloadCSV = async () => {
-    if (!auth.isAuthenticated) return;
-
-    try {
-      const dateStr = format(selectedDate, 'yyyy-MM-dd');
-
-      if (runsDetail && runsDetail.length > 0) {
-        const headers = ['Phone Number', 'Disposition', 'Duration (seconds)', 'Workflow Run URL'];
-        const rows = runsDetail.map((run: WorkflowRunDetail) => {
-          const url = `${window.location.origin}/workflow/${run.workflow_id}/run/${run.run_id}`;
-          return [
-            run.phone_number || '',
-            run.disposition || '',
-            run.duration_seconds.toString(),
-            url
-          ];
-        });
-
-        const csvContent = [
-          headers.join(','),
-          ...rows.map((row: string[]) => row.map((cell: string) => `"${cell}"`).join(','))
-        ].join('\n');
-
-        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement('a');
-        const url = URL.createObjectURL(blob);
-
-        const workflowName = selectedWorkflow === 'all'
-          ? 'all_workflows'
-          : workflows.find(w => w.id.toString() === selectedWorkflow)?.name?.replace(/\s+/g, '_') || 'workflow';
-
-        link.setAttribute('href', url);
-        link.setAttribute('download', `workflow_runs_${dateStr}_${workflowName}.csv`);
-        link.style.visibility = 'hidden';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-      } else {
-        alert('No data available for download');
-      }
-    } catch (err) {
-      console.error('Failed to download CSV:', err);
-      alert('Failed to download CSV data');
-    }
-  };
-
-  const isToday = format(selectedDate, 'yyyy-MM-dd') === format(new Date(), 'yyyy-MM-dd');
+  const todayStr = format(new Date(), 'yyyy-MM-dd');
+  const fromStr = format(dateRange.from, 'yyyy-MM-dd');
+  const toStr = format(dateRange.to, 'yyyy-MM-dd');
+  const isSingleDay = fromStr === toStr;
+  const isToday = isSingleDay && fromStr === todayStr;
+  const isYesterday = isSingleDay && fromStr === format(subDays(new Date(), 1), 'yyyy-MM-dd');
+  const isLast7 = toStr === todayStr && fromStr === format(subDays(new Date(), 6), 'yyyy-MM-dd');
+  const isLast30 = toStr === todayStr && fromStr === format(subDays(new Date(), 29), 'yyyy-MM-dd');
 
   return (
-    <div className="max-w-7xl mx-auto px-6 py-6 space-y-6 bg-background text-foreground">
-      {/* Header & Date Navigation & Workflow Selector */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 pb-4 border-b border-border/40">
+    <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 bg-background text-foreground">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
         <div className="space-y-1">
-          <h1 className="text-xl font-bold tracking-tight text-foreground">Daily Analytics Reports</h1>
-          <div className="text-[11px] text-muted-foreground flex items-center gap-2">
-            {selectedWorkflow !== 'all' && (
-              <span className="text-cta font-medium">Filtered by: {workflows.find(w => w.id.toString() === selectedWorkflow)?.name}</span>
-            )}
-          </div>
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+            Reports &amp; Analytics
+          </h1>
+          <p className="text-xs text-muted-foreground">
+            Call volume, outcome breakdown, and duration distribution.
+          </p>
         </div>
 
-        <div className="flex flex-wrap gap-2.5 items-center">
-          {/* Workflow Selector */}
-          <Select value={selectedWorkflow} onValueChange={setSelectedWorkflow}>
-            <SelectTrigger className="w-[180px] h-9 rounded-lg border-border/60 text-xs bg-card/30">
-              <Filter className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
-              <SelectValue placeholder="Select workflow" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Workflows</SelectItem>
-              {workflows.map((workflow) => (
-                <SelectItem key={workflow.id} value={workflow.id.toString()}>
-                  {workflow.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handleExportCsv}
+          disabled={runsDetail.length === 0}
+          className="h-9 px-3.5 text-xs gap-1.5 bg-card self-start sm:self-auto"
+        >
+          <Download className="h-3.5 w-3.5" />
+          Export CSV
+        </Button>
+      </div>
 
-          {/* Date Navigation */}
-          <div className="flex items-center gap-1">
-            <Button
-              variant="outline"
-              size="icon"
-              className="h-9 w-9 rounded-lg border-border/60 bg-card/30"
-              onClick={handlePreviousDay}
+      {/* Filter Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Quick Date Range Presets */}
+          <div className="inline-flex items-center rounded-lg border border-border bg-card p-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                const t = new Date();
+                setDateRange({ from: t, to: t });
+              }}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                isToday ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
+              }`}
             >
-              <ChevronLeft className="h-4 w-4" />
+              Today
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const y = subDays(new Date(), 1);
+                setDateRange({ from: y, to: y });
+              }}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                isYesterday ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Yesterday
+            </button>
+            <button
+              type="button"
+              onClick={() => setDateRange({ from: subDays(new Date(), 6), to: new Date() })}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                isLast7 ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              7D
+            </button>
+            <button
+              type="button"
+              onClick={() => setDateRange({ from: subDays(new Date(), 29), to: new Date() })}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                isLast30 ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              30D
+            </button>
+          </div>
+
+          {/* Date Range Picker */}
+          <div className="inline-flex items-center rounded-lg border border-border bg-card">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 rounded-r-none"
+              onClick={() =>
+                setDateRange((r) => ({ from: subDays(r.from, 1), to: subDays(r.to, 1) }))
+              }
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
             </Button>
 
             <Popover>
               <PopoverTrigger asChild>
-                <Button variant="outline" className="w-[140px] h-9 rounded-lg text-xs font-semibold border-border/60 bg-card/30">
-                  <Calendar className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
-                  {format(selectedDate, 'MMM dd, yyyy')}
+                <Button
+                  variant="ghost"
+                  className="h-8 px-3 text-xs font-medium rounded-none border-x border-border gap-1.5"
+                >
+                  <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                  {isSingleDay
+                    ? format(dateRange.from, 'dd MMM yyyy')
+                    : `${format(dateRange.from, 'dd MMM')} – ${format(dateRange.to, 'dd MMM yyyy')}`}
                 </Button>
               </PopoverTrigger>
-              <PopoverContent className="w-auto p-0 rounded-xl border border-border shadow-lg" align="end">
+              <PopoverContent className="w-auto p-0" align="start">
                 <CalendarPicker
-                  mode="single"
-                  selected={selectedDate}
-                  onSelect={(date) => date && setSelectedDate(date)}
-                  disabled={(date) => date > new Date()}
+                  mode="range"
+                  defaultMonth={dateRange.from}
+                  selected={{ from: dateRange.from, to: dateRange.to }}
+                  onSelect={(range) => {
+                    if (range?.from) {
+                      setDateRange({ from: range.from, to: range.to ?? range.from });
+                    }
+                  }}
+                  disabled={(d) => d > new Date()}
+                  numberOfMonths={2}
+                  initialFocus
                 />
               </PopoverContent>
             </Popover>
 
             <Button
-              variant="outline"
+              variant="ghost"
               size="icon"
-              className="h-9 w-9 rounded-lg border-border/60 bg-card/30"
-              onClick={handleNextDay}
-              disabled={isToday}
+              className="h-8 w-8 rounded-l-none"
+              disabled={toStr >= todayStr}
+              onClick={() =>
+                setDateRange((r) => ({ from: addDays(r.from, 1), to: addDays(r.to, 1) }))
+              }
             >
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight className="h-3.5 w-3.5" />
             </Button>
           </div>
-
-          {/* Download CSV Button */}
-          {!loading && report && report.metrics.total_runs > 0 && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleDownloadCSV}
-              className="h-9 rounded-lg text-xs font-semibold flex items-center gap-1.5 border-border/60 bg-card/30 hover:bg-card/60"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Download CSV
-            </Button>
-          )}
         </div>
+
+        {/* Agent Filter */}
+        <Select value={selectedWorkflow} onValueChange={setSelectedWorkflow}>
+          <SelectTrigger className="h-8 w-44 text-xs bg-card border-border">
+            <SelectValue placeholder="All Agents" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Agents</SelectItem>
+            {workflows.map((wf) => (
+              <SelectItem key={wf.id} value={String(wf.id)}>
+                {wf.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
-      {/* Loading State */}
-      {loading && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Skeleton className="h-20 rounded-xl animate-pulse" />
-            <Skeleton className="h-20 rounded-xl animate-pulse" />
-            <Skeleton className="h-20 rounded-xl animate-pulse" />
+      {error && (
+        <div className="rounded-lg border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:text-rose-400">
+          {error}
+        </div>
+      )}
+
+      {/* KPI Strip */}
+      {loading ? (
+        <div className="h-24 rounded-lg border border-border bg-card animate-pulse" />
+      ) : (
+        <MetricsCards
+          totalRuns={report?.metrics.total_runs ?? 0}
+          xferCount={report?.metrics.xfer_count ?? 0}
+          avgDurationSeconds={
+            runsDetail.length > 0
+              ? runsDetail.reduce((acc, r) => acc + (r.duration_seconds ?? 0), 0) / runsDetail.length
+              : 0
+          }
+        />
+      )}
+
+      {/* Charts Grid */}
+      {loading ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div className="h-72 rounded-lg border border-border bg-card animate-pulse" />
+          <div className="h-72 rounded-lg border border-border bg-card animate-pulse" />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <DispositionChart data={report?.disposition_distribution ?? []} />
+          <DurationChart data={report?.call_duration_distribution ?? []} />
+        </div>
+      )}
+
+      {/* Daily Call Log */}
+      <div className="rounded-lg border border-border bg-card overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
+          <div className="flex items-center gap-2">
+            <PhoneCall className="h-3.5 w-3.5 text-muted-foreground" />
+            <h2 className="text-sm font-medium text-foreground">
+              {isSingleDay
+                ? `Calls on ${format(dateRange.from, 'dd MMM yyyy')}`
+                : `Calls (${format(dateRange.from, 'dd MMM')} – ${format(dateRange.to, 'dd MMM yyyy')})`}
+            </h2>
           </div>
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Skeleton className="h-64 rounded-xl animate-pulse" />
-            <Skeleton className="h-64 rounded-xl animate-pulse" />
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {runsDetail.length} {runsDetail.length === 1 ? 'call' : 'calls'}
+          </span>
+        </div>
+
+        {loading ? (
+          <div className="p-5 space-y-3">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="h-10 rounded bg-muted/60 animate-pulse" />
+            ))}
           </div>
-        </div>
-      )}
-
-      {/* Error State */}
-      {error && !loading && (
-        <div className="flex flex-col items-center justify-center text-center py-16 px-6 max-w-sm mx-auto border border-border bg-card/30 rounded-xl shadow-xs">
-          <p className="text-xs font-semibold text-destructive">{error}</p>
-        </div>
-      )}
-
-      {/* Report Content */}
-      {report && !loading && !error && (
-        <div className="space-y-6">
-          {/* Metrics Cards */}
-          <MetricsCards metrics={report.metrics} />
-
-          {/* Charts */}
-          {report.metrics.total_runs > 0 ? (
-            <div className="space-y-6">
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <DispositionChart data={report.disposition_distribution} />
-                <DurationChart data={report.call_duration_distribution} />
-              </div>
-
-              {/* Live Daily Call Runs Detail Table */}
-              {runsDetail.length > 0 && (
-                <div className="p-5 rounded-xl border border-border/60 bg-card/30 shadow-xs space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                      <PhoneCall className="w-3.5 h-3.5 text-cta" />
-                      Workflow Call Runs Log ({format(selectedDate, 'MMM dd, yyyy')})
-                    </h3>
-                    <span className="text-[11px] text-muted-foreground">{runsDetail.length} calls recorded</span>
-                  </div>
-
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="border-b border-border/40 text-muted-foreground font-medium text-[10px] uppercase tracking-wider">
-                          <th className="py-2.5 px-3">Phone Number</th>
-                          <th className="py-2.5 px-3">Disposition</th>
-                          <th className="py-2.5 px-3">Duration</th>
-                          <th className="py-2.5 px-3 text-right">Inspect Run</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border/20">
-                        {runsDetail.map((run: WorkflowRunDetail) => {
-                          const contact = formatContactOrigin(run.phone_number);
-                          const { label: dispLabel, className: dispClass } = getDispositionBadge(run.disposition);
-
-                          return (
-                            <tr key={run.run_id} className="hover:bg-muted/20 transition-colors">
-                              <td className="py-3 px-3 font-medium text-foreground">{contact}</td>
-                              <td className="py-3 px-3">
-                                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${dispClass}`}>
-                                  {dispLabel}
-                                </span>
-                              </td>
-                              <td className="py-3 px-3 text-muted-foreground">{run.duration_seconds}s</td>
-                              <td className="py-3 px-3 text-right">
-                                <Link
-                                  href={`/workflow/${run.workflow_id}/run/${run.run_id}`}
-                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-cta hover:underline"
-                                >
-                                  View Log <ArrowUpRight className="w-3 h-3" />
-                                </Link>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="flex items-center justify-center w-full py-12">
-              <div className="flex flex-col items-center justify-center text-center py-12 px-6 max-w-md w-full border border-border/60 bg-card/30 rounded-xl shadow-xs space-y-2">
-                <Calendar className="w-8 h-8 text-muted-foreground/40 mb-1" />
-                <h3 className="text-xs font-bold text-foreground">No Call Data Available</h3>
-                <p className="text-[11px] text-muted-foreground leading-relaxed">
-                  No workflow runs were recorded for {format(selectedDate, 'MMMM dd, yyyy')}
-                  {selectedWorkflow !== 'all' && ' for the selected workflow'}.
-                </p>
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+        ) : runsDetail.length === 0 ? (
+          <div className="py-12 px-6 text-center space-y-1">
+            <p className="text-sm font-medium text-foreground">No calls recorded</p>
+            <p className="text-xs text-muted-foreground">
+              No voice calls were logged for the selected date and agent filter.
+            </p>
+          </div>
+        ) : (
+          <div className="max-h-[420px] overflow-y-auto overflow-x-auto">
+            <Table>
+              <TableHeader className="sticky top-0 z-10 bg-card">
+                <TableRow className="bg-muted/30 hover:bg-muted/30">
+                  <TableHead className="text-xs font-medium text-muted-foreground pl-5">Call</TableHead>
+                  <TableHead className="text-xs font-medium text-muted-foreground">Agent</TableHead>
+                  <TableHead className="text-xs font-medium text-muted-foreground">Outcome</TableHead>
+                  <TableHead className="text-xs font-medium text-muted-foreground text-right">Duration</TableHead>
+                  <TableHead className="text-xs font-medium text-muted-foreground text-right">Time</TableHead>
+                  <TableHead className="text-xs font-medium text-muted-foreground text-right pr-5">Action</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {runsDetail.map((run) => {
+                  const badge = getDispositionBadge(run.disposition);
+                  const timeStr = run.created_at
+                    ? new Date(run.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                    : '—';
+                  return (
+                    <TableRow key={run.run_id} className="hover:bg-muted/30">
+                      <TableCell className="pl-5 py-3">
+                        <div className="text-xs font-medium text-foreground tabular-nums">
+                          {run.phone_number || `Call #${run.run_id}`}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground">
+                          {formatContactOrigin(run.phone_number || '')}
+                        </div>
+                      </TableCell>
+                      <TableCell className="py-3 text-xs text-foreground">
+                        {run.workflow_name || `Agent #${run.workflow_id}`}
+                      </TableCell>
+                      <TableCell className="py-3">
+                        <span className="inline-flex items-center gap-2 text-xs text-foreground/90">
+                          <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${badge.dotClass}`} />
+                          {badge.label}
+                        </span>
+                      </TableCell>
+                      <TableCell className="py-3 text-right text-xs tabular-nums text-muted-foreground">
+                        {formatDuration(run.duration_seconds)}
+                      </TableCell>
+                      <TableCell className="py-3 text-right text-xs tabular-nums text-muted-foreground">
+                        {timeStr}
+                      </TableCell>
+                      <TableCell className="py-3 pr-5 text-right">
+                        <Link
+                          href={`/workflow/${run.workflow_id}/run/${run.run_id}`}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-foreground hover:underline"
+                        >
+                          View
+                          <ArrowUpRight className="h-3 w-3 text-muted-foreground" />
+                        </Link>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

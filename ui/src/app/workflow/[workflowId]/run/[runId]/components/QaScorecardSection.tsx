@@ -197,30 +197,28 @@ export function QaScorecardSection({ annotations }: QaScorecardSectionProps) {
     };
 
     return (
-        <div className="rounded-2xl border border-border/70 bg-card/60 backdrop-blur-md p-5 shadow-xs space-y-4 text-left">
+        <div className="rounded-lg border border-border bg-card p-5 space-y-4 text-left">
             {/* Header Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
                 <div className="flex items-center gap-2">
-                    <span className="flex items-center justify-center h-6 w-6 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                        <ClipboardCheck className="h-3.5 w-3.5" />
-                    </span>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                    <ClipboardCheck className="h-4 w-4 text-muted-foreground" />
+                    <h3 className="text-sm font-medium text-foreground">
                         QA & Compliance Evaluation
                     </h3>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-secondary text-muted-foreground border border-border/50">
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-muted text-muted-foreground">
                         {entries.length} {entries.length === 1 ? "audit" : "audits"}
                     </span>
                 </div>
 
                 <div className="flex items-center gap-2">
                     {/* View Switcher: Cards vs JSON */}
-                    <div className="flex items-center gap-1 border border-border bg-secondary/40 rounded-lg p-0.5">
+                    <div className="flex items-center gap-0.5 border border-border bg-muted/40 rounded-lg p-0.5">
                         <button
                             type="button"
                             onClick={() => setViewMode("cards")}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                                 viewMode === "cards"
-                                    ? "bg-background text-foreground shadow-2xs"
+                                    ? "bg-card text-foreground shadow-xs"
                                     : "text-muted-foreground hover:text-foreground"
                             }`}
                         >
@@ -230,9 +228,9 @@ export function QaScorecardSection({ annotations }: QaScorecardSectionProps) {
                         <button
                             type="button"
                             onClick={() => setViewMode("json")}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                                 viewMode === "json"
-                                    ? "bg-background text-foreground shadow-2xs"
+                                    ? "bg-card text-foreground shadow-xs"
                                     : "text-muted-foreground hover:text-foreground"
                             }`}
                         >
@@ -264,7 +262,7 @@ export function QaScorecardSection({ annotations }: QaScorecardSectionProps) {
                         return (
                             <div
                                 key={key}
-                                className="rounded-xl border border-border/60 bg-background/60 p-3.5 space-y-2 shadow-2xs"
+                                className="rounded-lg border border-border bg-background p-3.5 space-y-2"
                             >
                                 <div className="flex items-center justify-between gap-2">
                                     <div className="flex items-center gap-2">

@@ -7,6 +7,7 @@ import { useOrgConfig } from "@/context/OrgConfigContext";
 export interface RealtimeWalletState {
   balancePaise: number | null;
   balanceRupees: string;
+  lastRechargePaise: number | null;
   autoRechargeEnabled: boolean;
   status: "active" | "low" | "empty" | "loading";
   statusLabel: string;
@@ -26,6 +27,7 @@ export function useRealtimeWallet(): RealtimeWalletState {
   const { orgContext } = useOrgConfig();
   const [resolvedOrgId, setResolvedOrgId] = useState<number | null>(null);
   const [balancePaise, setBalancePaise] = useState<number | null>(null);
+  const [lastRechargePaise, setLastRechargePaise] = useState<number | null>(null);
   const [autoRechargeEnabled, setAutoRechargeEnabled] = useState(false);
   const [planTier, setPlanTier] = useState<string>("starter");
   const [planName, setPlanName] = useState<string>("Starter");
@@ -49,9 +51,10 @@ export function useRealtimeWallet(): RealtimeWalletState {
     fetchingRef.current = true;
 
     try {
-      const [walletRes, subRes] = await Promise.all([
+      const [walletRes, subRes, txnRes] = await Promise.all([
         fetch(`/api/talkar/billing/wallet/by-org/${resolvedOrgId}`),
         fetch(`/api/talkar/billing/subscription/by-org/${resolvedOrgId}`),
+        fetch(`/api/talkar/billing/transactions/by-org/${resolvedOrgId}?limit=20`),
       ]);
 
       if (walletRes.ok) {
@@ -70,6 +73,18 @@ export function useRealtimeWallet(): RealtimeWalletState {
         }
         if (data?.plan_status) {
           setPlanStatus(data.plan_status);
+        }
+      }
+
+      if (txnRes.ok) {
+        const txnData = await txnRes.json();
+        const txns = Array.isArray(txnData?.transactions) ? txnData.transactions : [];
+        const lastCredit = txns.find(
+          (t: any) => (typeof t?.amount_paise === "number" && t.amount_paise > 0) &&
+            ["credit", "recharge", "topup", "razorpay", "manual_credit"].includes(String(t?.type || t?.transaction_type || "").toLowerCase())
+        ) ?? txns.find((t: any) => typeof t?.amount_paise === "number" && t.amount_paise > 0);
+        if (lastCredit?.amount_paise) {
+          setLastRechargePaise(lastCredit.amount_paise);
         }
       }
 
@@ -148,6 +163,7 @@ export function useRealtimeWallet(): RealtimeWalletState {
 
   return {
     balancePaise,
+    lastRechargePaise,
     balanceRupees,
     autoRechargeEnabled,
     status,

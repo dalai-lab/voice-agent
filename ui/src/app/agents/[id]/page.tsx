@@ -47,6 +47,7 @@ export default function CustomerAgentDetailPage() {
     const agentId = Number(params.id);
 
     const [agent, setAgent] = useState<CustomerAgentOverview | null>(null);
+    const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
     const [overviewLoading, setOverviewLoading] = useState(true);
     const [overviewError, setOverviewError] = useState<string | null>(null);
 
@@ -172,9 +173,9 @@ export default function CustomerAgentDetailPage() {
     if (overviewLoading) {
         return (
             <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-                <div className="h-12 w-64 rounded-lg bg-muted/30" />
-                <div className="h-24 rounded-lg border border-border bg-muted/20" />
-                <div className="h-56 rounded-lg border border-border bg-muted/20" />
+                <div className="h-12 w-64 rounded-lg bg-muted/50 animate-pulse" />
+                <div className="h-24 rounded-lg border border-border bg-muted/30 animate-pulse" />
+                <div className="h-56 rounded-lg border border-border bg-muted/30 animate-pulse" />
             </div>
         );
     }
@@ -273,66 +274,176 @@ export default function CustomerAgentDetailPage() {
                 </div>
             )}
 
-            {/* Read-Only Conversation Architecture (Nodes Only) */}
+            {/* Read-Only Graphical Conversation Flow (Modern SaaS Node Graph) */}
             <div className="space-y-3">
                 <div className="flex items-center justify-between">
                     <h2 className="text-xs font-semibold text-muted-foreground">
-                        Conversation Flow ({orderedNodes.length} {orderedNodes.length === 1 ? "stage" : "stages"})
+                        Conversation Architecture ({orderedNodes.length} {orderedNodes.length === 1 ? "stage" : "stages"})
                     </h2>
+                    <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
+                        <span className="inline-flex items-center gap-1.5">
+                            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                            Start
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                            <span className="h-2 w-2 rounded-full bg-blue-500" />
+                            Stage
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                            <span className="h-2 w-2 rounded-full bg-zinc-400" />
+                            End
+                        </span>
+                    </div>
                 </div>
 
                 {orderedNodes.length === 0 ? (
                     <div className="rounded-lg border border-border bg-card p-6 text-xs text-muted-foreground">
                         Conversation stages will appear here once published.
                     </div>
-                ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                        {orderedNodes.map((node, idx) => {
-                            const outgoing = edgesBySource.get(node.id) || [];
-                            const isStart = node.type === "startCall";
-                            const isEnd = node.type === "endCall";
-                            return (
-                                <div
-                                    key={node.id}
-                                    className="rounded-lg border border-border bg-card p-4 flex flex-col justify-between gap-3"
-                                >
-                                    <div className="space-y-1.5">
-                                        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                                            <span className="inline-flex items-center gap-1.5">
-                                                <span
-                                                    className={`h-1.5 w-1.5 rounded-full ${
-                                                        isStart
-                                                            ? "bg-emerald-500"
-                                                            : isEnd
-                                                            ? "bg-zinc-400"
-                                                            : "bg-blue-500"
-                                                    }`}
-                                                />
-                                                {isStart ? "Start" : isEnd ? "End" : `Stage ${idx + 1}`}
-                                            </span>
-                                        </div>
-                                        <p className="text-sm font-medium text-foreground">{node.label}</p>
-                                    </div>
+                ) : (() => {
+                    // Clean multi-column SaaS flow: Start -> Middle Stages (max 2 per column) -> End / Post-Call
+                    const startNodes = orderedNodes.filter((n) => n.type === "startCall");
+                    const endNodes = orderedNodes.filter((n) => n.type === "endCall" || n.type === "webhook");
+                    const midNodes = orderedNodes.filter((n) => n.type !== "startCall" && n.type !== "endCall" && n.type !== "webhook");
+                    const midChunks: SafeNode[][] = [];
+                    for (let i = 0; i < midNodes.length; i += 2) {
+                        midChunks.push(midNodes.slice(i, i + 2));
+                    }
+                    const columns: SafeNode[][] = [startNodes, ...midChunks, endNodes].filter((c) => c.length > 0);
 
-                                    {outgoing.length > 0 && (
-                                        <div className="border-t border-border/60 pt-2.5 flex flex-wrap gap-1.5">
-                                            {outgoing.map((edge, eIdx) => (
-                                                <span
-                                                    key={eIdx}
-                                                    className="inline-flex items-center gap-1 rounded-md bg-muted/60 px-2 py-0.5 text-[11px] text-muted-foreground"
-                                                    title={`Leads to ${edge.targetLabel}`}
-                                                >
-                                                    <ArrowRight className="h-2.5 w-2.5" />
-                                                    {edge.targetLabel}
+                    const COL_W = 240;
+                    const COL_GAP = 72;
+                    const ROW_H = 88;
+                    const ROW_GAP = 20;
+                    const PAD_X = 28;
+                    const PAD_Y = 28;
+
+                    const maxRows = Math.max(1, ...columns.map((c) => c.length));
+                    const svgW = PAD_X * 2 + columns.length * COL_W + Math.max(0, columns.length - 1) * COL_GAP;
+                    const svgH = PAD_Y * 2 + maxRows * ROW_H + Math.max(0, maxRows - 1) * ROW_GAP;
+
+                    const posMap = new Map<string, { x: number; y: number }>();
+                    columns.forEach((col, cIdx) => {
+                        const colHeight = col.length * ROW_H + Math.max(0, col.length - 1) * ROW_GAP;
+                        const offsetY = (svgH - colHeight) / 2;
+                        col.forEach((node, rIdx) => {
+                            posMap.set(node.id, {
+                                x: PAD_X + cIdx * (COL_W + COL_GAP),
+                                y: offsetY + rIdx * (ROW_H + ROW_GAP),
+                            });
+                        });
+                    });
+
+                    return (
+                        <div className="rounded-lg border border-border bg-card overflow-x-auto bg-[radial-gradient(var(--border)_1px,transparent_1px)] [background-size:18px_18px]">
+                            <div className="relative" style={{ width: svgW, height: svgH, minWidth: "100%" }}>
+                                {/* SVG Bezier Connectors */}
+                                <svg
+                                    width={svgW}
+                                    height={svgH}
+                                    className="absolute inset-0 pointer-events-none"
+                                >
+                                    <defs>
+                                        <marker
+                                            id="flow-arrow"
+                                            viewBox="0 0 10 10"
+                                            refX="8"
+                                            refY="5"
+                                            markerWidth="5"
+                                            markerHeight="5"
+                                            orient="auto-start-reverse"
+                                        >
+                                            <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="var(--muted-foreground)" opacity="0.55" />
+                                        </marker>
+                                    </defs>
+                                    {(agent.edges || []).map((edge, idx) => {
+                                        const from = posMap.get(edge.source);
+                                        const to = posMap.get(edge.target);
+                                        if (!from || !to) return null;
+                                        const x1 = from.x + COL_W;
+                                        const y1 = from.y + ROW_H / 2;
+                                        const x2 = to.x;
+                                        const y2 = to.y + ROW_H / 2;
+                                        const dx = Math.max(36, Math.abs(x2 - x1) * 0.5);
+                                        const d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+                                        const isHighlighted = hoveredNodeId === edge.source || hoveredNodeId === edge.target;
+                                        const opacity = hoveredNodeId ? (isHighlighted ? 0.9 : 0.08) : 0.28;
+                                        return (
+                                            <path
+                                                key={`${edge.id || `${edge.source}-${edge.target}`}-${idx}`}
+                                                d={d}
+                                                fill="none"
+                                                stroke={isHighlighted ? "#f97316" : "var(--border)"}
+                                                strokeWidth={isHighlighted ? "2" : "1.5"}
+                                                opacity={opacity}
+                                                className="transition-all duration-150"
+                                                markerEnd="url(#flow-arrow)"
+                                            />
+                                        );
+                                    })}
+                                </svg>
+
+                                {/* Positioned SaaS Node Cards */}
+                                {orderedNodes.map((node) => {
+                                    const pos = posMap.get(node.id);
+                                    if (!pos) return null;
+                                    const isStart = node.type === "startCall";
+                                    const isEnd = node.type === "endCall";
+                                    const outgoing = edgesBySource.get(node.id) || [];
+                                    const isDimmed =
+                                        hoveredNodeId !== null &&
+                                        hoveredNodeId !== node.id &&
+                                        !(agent.edges || []).some(
+                                            (e) =>
+                                                (e.source === hoveredNodeId && e.target === node.id) ||
+                                                (e.target === hoveredNodeId && e.source === node.id)
+                                        );
+                                    return (
+                                        <div
+                                            key={node.id}
+                                            onMouseEnter={() => setHoveredNodeId(node.id)}
+                                            onMouseLeave={() => setHoveredNodeId(null)}
+                                            style={{
+                                                left: pos.x,
+                                                top: pos.y,
+                                                width: COL_W,
+                                                height: ROW_H,
+                                            }}
+                                            className={`absolute rounded-lg border bg-background/95 backdrop-blur-xs p-3.5 shadow-2xs flex flex-col justify-between transition-all duration-150 ${
+                                                hoveredNodeId === node.id
+                                                    ? "border-orange-500/60 ring-1 ring-orange-500/20"
+                                                    : "border-border"
+                                            } ${isDimmed ? "opacity-45" : "opacity-100"}`}
+                                        >
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                                                    <span
+                                                        className={`h-2 w-2 rounded-full ${
+                                                            isStart
+                                                                ? "bg-emerald-500"
+                                                                : isEnd
+                                                                ? "bg-zinc-400"
+                                                                : "bg-blue-500"
+                                                        }`}
+                                                    />
+                                                    {isStart ? "Start" : isEnd ? "End" : "Stage"}
                                                 </span>
-                                            ))}
+                                                {outgoing.length > 0 && (
+                                                    <span className="text-[10px] text-muted-foreground tabular-nums">
+                                                        {outgoing.length} {outgoing.length === 1 ? "path" : "paths"}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <p className="text-[13px] font-semibold text-foreground truncate" title={node.label}>
+                                                {node.label}
+                                            </p>
                                         </div>
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </div>
-                )}
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    );
+                })()}
             </div>
 
             {/* Call History for This Agent */}

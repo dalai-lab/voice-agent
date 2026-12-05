@@ -1,17 +1,13 @@
 'use client';
 
 import {
-  Bar,
-  BarChart,
-  CartesianGrid,
   Cell,
+  Pie,
+  PieChart,
   ResponsiveContainer,
   Tooltip,
-  XAxis,
-  YAxis,
 } from 'recharts';
-import { PieChart } from 'lucide-react';
-import { formatDispositionLabel } from '@/lib/dispositionLabels';
+import { formatDispositionLabel, getDispositionColor } from '@/lib/dispositionLabels';
 
 interface DispositionData {
   disposition: string;
@@ -23,78 +19,111 @@ interface DispositionChartProps {
   data: DispositionData[];
 }
 
-const COLORS = [
-  '#6366F1', // Indigo
-  '#10B981', // Emerald
-  '#F59E0B', // Amber
-  '#EC4899', // Pink
-  '#8B5CF6', // Violet
-  '#64748B', // Slate
+const PALETTE = [
+  '#f97316', // orange-500 (brand accent)
+  '#3b82f6', // blue-500
+  '#10b981', // emerald-500
+  '#f59e0b', // amber-500
+  '#8b5cf6', // violet-500
+  '#a1a1aa', // zinc-400
 ];
 
+function CustomTooltip({ active, payload }: any) {
+  if (!active || !payload?.length) return null;
+  const item = payload[0].payload;
+  return (
+    <div className="rounded-lg border border-border bg-card px-3 py-2 shadow-sm text-xs">
+      <p className="font-medium text-foreground">{item.label}</p>
+      <p className="text-muted-foreground tabular-nums mt-0.5">
+        {item.count.toLocaleString()} calls ({item.percentage.toFixed(1)}%)
+      </p>
+    </div>
+  );
+}
+
 export function DispositionChart({ data }: DispositionChartProps) {
-  const chartData = data.map((item, index) => ({
-    ...item,
-    fill: COLORS[index % COLORS.length],
+  const total = data.reduce((acc, d) => acc + d.count, 0);
+  const chartData = data.map((d) => ({
+    ...d,
+    label: formatDispositionLabel(d.disposition),
+    color: getDispositionColor(d.disposition),
   }));
 
-  const CustomTooltip = ({ active, payload }: { active?: boolean; payload?: Array<{ payload: DispositionData & { fill: string } }> }) => {
-    if (active && payload && payload[0]) {
-      const item = payload[0].payload;
-      return (
-        <div className="bg-popover border border-border rounded-lg shadow-lg p-3 text-xs space-y-1">
-          <p className="font-semibold text-popover-foreground">{formatDispositionLabel(item.disposition)}</p>
-          <p className="text-muted-foreground">Count: <span className="text-popover-foreground font-mono">{item.count}</span></p>
-          <p className="text-muted-foreground"><span className="text-popover-foreground font-semibold">{item.percentage}%</span> of total</p>
-        </div>
-      );
-    }
-    return null;
-  };
-
   return (
-    <div className="p-5 rounded-xl border border-border/60 bg-card/30 shadow-xs space-y-4">
+    <div className="rounded-lg border border-border bg-card p-5 flex flex-col justify-between gap-4">
       <div className="flex items-center justify-between">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-          <PieChart className="w-3.5 h-3.5 text-indigo-400" />
-          Disposition Distribution
-        </h3>
+        <div>
+          <h3 className="text-sm font-medium text-foreground">Call Outcomes</h3>
+          <p className="text-xs text-muted-foreground">Distribution by disposition</p>
+        </div>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {total.toLocaleString()} total
+        </span>
       </div>
 
-      {data.length === 0 ? (
-        <div className="h-[280px] flex items-center justify-center text-muted-foreground text-xs font-medium">
-          No disposition data available for this range
+      {chartData.length === 0 ? (
+        <div className="h-56 flex items-center justify-center text-xs text-muted-foreground">
+          No call outcome data for this date
         </div>
       ) : (
-        <div className="h-[280px]">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart
-              data={chartData}
-              margin={{ top: 10, right: 20, left: 0, bottom: 45 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" stroke="#262626" vertical={false} />
-              <XAxis
-                dataKey="disposition"
-                angle={-35}
-                textAnchor="end"
-                interval={0}
-                tickFormatter={(value) => formatDispositionLabel(value)}
-                tick={{ fontSize: 10, fill: '#888' }}
-                stroke="#333"
-              />
-              <YAxis
-                tick={{ fontSize: 10, fill: '#888' }}
-                stroke="#333"
-                allowDecimals={false}
-              />
-              <Tooltip content={<CustomTooltip />} />
-              <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-                {chartData.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={entry.fill} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
+        <div className="grid grid-cols-1 sm:grid-cols-2 items-center gap-6">
+          <div className="relative h-52 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={chartData}
+                  dataKey="count"
+                  nameKey="label"
+                  cx="50%"
+                  cy="50%"
+                  innerRadius="66%"
+                  outerRadius="90%"
+                  paddingAngle={3}
+                  cornerRadius={4}
+                  stroke="none"
+                >
+                  {chartData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={entry.color} />
+                  ))}
+                </Pie>
+                <Tooltip content={<CustomTooltip />} />
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+              <span className="text-2xl font-semibold tabular-nums text-foreground">
+                {total.toLocaleString()}
+              </span>
+              <span className="text-[11px] text-muted-foreground">Calls</span>
+            </div>
+          </div>
+
+          <div className="space-y-2.5 max-h-52 overflow-y-auto pr-1">
+            {chartData.map((item) => (
+              <div key={item.disposition} className="space-y-1">
+                <div className="flex items-center justify-between text-xs gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="h-2 w-2 rounded-full shrink-0"
+                      style={{ backgroundColor: item.color }}
+                    />
+                    <span className="text-foreground truncate">{item.label}</span>
+                  </div>
+                  <span className="text-muted-foreground tabular-nums shrink-0">
+                    {item.count} ({item.percentage.toFixed(0)}%)
+                  </span>
+                </div>
+                <div className="h-1 w-full rounded-full bg-muted overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: `${Math.min(100, Math.max(2, item.percentage))}%`,
+                      backgroundColor: item.color,
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

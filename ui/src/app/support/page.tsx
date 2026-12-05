@@ -264,15 +264,14 @@ function SupportContent() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-6 py-8 space-y-8 bg-background text-foreground">
+    <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 bg-background text-foreground">
       {/* Page Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-6 border-b border-border/40">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
-            <LifeBuoy className="w-7 h-7 text-indigo-400" />
-            Help & Requests
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-5 border-b border-border">
+        <div className="space-y-1">
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+            Help &amp; Requests
           </h1>
-          <p className="text-xs text-muted-foreground mt-1">
+          <p className="text-xs text-muted-foreground">
             Submit a support ticket, propose new features, or track the status of your existing requests.
           </p>
         </div>
@@ -280,37 +279,37 @@ function SupportContent() {
         {/* Email Direct Fallback Pill */}
         <a
           href="mailto:it@4thorbit.in"
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-card border border-border hover:border-indigo-500/50 text-xs font-medium text-muted-foreground hover:text-foreground transition-all group shadow-xs w-fit"
+          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-card border border-border hover:border-orange-500/40 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors group w-fit"
         >
-          <Mail className="w-3.5 h-3.5 text-indigo-400 group-hover:scale-110 transition-transform" />
+          <Mail className="w-3.5 h-3.5 text-orange-500" />
           <span>Prefer email? <strong className="text-foreground">it@4thorbit.in</strong></span>
           <ArrowRight className="w-3 h-3 opacity-60 group-hover:translate-x-0.5 transition-transform" />
         </a>
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex border-b border-border/60 gap-2">
+      <div className="flex border-b border-border gap-6">
         <button
           onClick={() => setActiveTab("support")}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all cursor-pointer ${
+          className={`flex items-center gap-2 pb-2.5 text-xs font-medium border-b-2 -mb-px transition-colors cursor-pointer ${
             activeTab === "support"
-              ? "border-indigo-500 text-indigo-400 bg-indigo-500/5"
-              : "border-transparent text-muted-foreground hover:text-foreground hover:bg-card/50"
+              ? "border-orange-500 text-foreground"
+              : "border-transparent text-muted-foreground hover:text-foreground"
           }`}
         >
-          <LifeBuoy className="w-4 h-4" />
+          <LifeBuoy className={`w-3.5 h-3.5 ${activeTab === "support" ? "text-orange-500" : "text-muted-foreground"}`} />
           Contact Support
         </button>
 
         <button
           onClick={() => setActiveTab("feature")}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all cursor-pointer ${
+          className={`flex items-center gap-2 pb-2.5 text-xs font-medium border-b-2 -mb-px transition-colors cursor-pointer ${
             activeTab === "feature"
-              ? "border-indigo-500 text-indigo-400 bg-indigo-500/5"
-              : "border-transparent text-muted-foreground hover:text-foreground hover:bg-card/50"
+              ? "border-orange-500 text-foreground"
+              : "border-transparent text-muted-foreground hover:text-foreground"
           }`}
         >
-          <Lightbulb className="w-4 h-4" />
+          <Lightbulb className={`w-3.5 h-3.5 ${activeTab === "feature" ? "text-orange-500" : "text-muted-foreground"}`} />
           Feature Requests
         </button>
 
@@ -318,14 +317,14 @@ function SupportContent() {
           onClick={() => setActiveTab("history")}
           className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all cursor-pointer ${
             activeTab === "history"
-              ? "border-indigo-500 text-indigo-400 bg-indigo-500/5"
+              ? "border-orange-500 text-orange-400 bg-orange-500/5"
               : "border-transparent text-muted-foreground hover:text-foreground hover:bg-card/50"
           }`}
         >
           <Inbox className="w-4 h-4" />
           My Requests
           {requests.length > 0 && (
-            <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-indigo-500/20 text-indigo-300">
+            <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-orange-500/20 text-orange-300">
               {requests.length}
             </span>
           )}
@@ -338,7 +337,7 @@ function SupportContent() {
           <div className="lg:col-span-2 border border-border bg-card rounded-xl p-6 shadow-xs space-y-6">
             <div>
               <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-                <LifeBuoy className="w-4 h-4 text-indigo-400" />
+                <LifeBuoy className="w-4 h-4 text-orange-400" />
                 Submit a Support Ticket
               </h2>
               <p className="text-xs text-muted-foreground mt-0.5">
@@ -446,7 +445,7 @@ function SupportContent() {
                 <Button
                   type="submit"
                   disabled={isSubmittingSupport || (supportCategory === "phone_number" ? (!phoneRegion.trim() || !phoneUseCase.trim()) : (!supportSubject.trim() || !supportDescription.trim()))}
-                  className="h-9 px-5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg transition-all shadow-sm cursor-pointer"
+                  className="h-9 px-5 text-xs font-semibold bg-orange-600 hover:bg-orange-500 text-white rounded-lg transition-all shadow-sm cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5 mr-1.5" />
                   {isSubmittingSupport ? "Submitting..." : "Submit Request"}
@@ -459,7 +458,7 @@ function SupportContent() {
           <div className="space-y-4">
             <div className="border border-border bg-card rounded-xl p-5 shadow-xs space-y-3">
               <h3 className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                <Mail className="w-4 h-4 text-indigo-400" />
+                <Mail className="w-4 h-4 text-orange-400" />
                 Direct Email Support
               </h3>
               <p className="text-xs text-muted-foreground leading-relaxed">
@@ -468,7 +467,7 @@ function SupportContent() {
               <div className="p-3 bg-background border border-border/80 rounded-lg">
                 <a
                   href="mailto:it@4thorbit.in"
-                  className="text-xs font-mono text-indigo-400 hover:underline block break-all"
+                  className="text-xs font-mono text-orange-400 hover:underline block break-all"
                 >
                   it@4thorbit.in
                 </a>
@@ -497,7 +496,7 @@ function SupportContent() {
           <div className="lg:col-span-2 border border-border bg-card rounded-xl p-6 shadow-xs space-y-6">
             <div>
               <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-purple-400" />
+                <Sparkles className="w-4 h-4 text-orange-400" />
                 Submit a Feature Request
               </h2>
               <p className="text-xs text-muted-foreground mt-0.5">
@@ -549,7 +548,7 @@ function SupportContent() {
                 <Button
                   type="submit"
                   disabled={isSubmittingFeature || !featureTitle.trim() || !featureDescription.trim()}
-                  className="h-9 px-5 text-xs font-semibold bg-purple-600 hover:bg-purple-500 text-white rounded-lg transition-all shadow-sm cursor-pointer"
+                  className="h-9 px-5 text-xs font-semibold bg-orange-600 hover:bg-orange-500 text-white rounded-lg transition-all shadow-sm cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5 mr-1.5" />
                   {isSubmittingFeature ? "Submitting..." : "Submit Feature"}
@@ -561,7 +560,7 @@ function SupportContent() {
           <div className="space-y-4">
             <div className="border border-border bg-card rounded-xl p-5 shadow-xs space-y-3">
               <h3 className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                <Lightbulb className="w-4 h-4 text-purple-400" />
+                <Lightbulb className="w-4 h-4 text-orange-400" />
                 How We Review Requests
               </h3>
               <p className="text-xs text-muted-foreground leading-relaxed">
@@ -577,7 +576,7 @@ function SupportContent() {
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-              <Inbox className="w-4 h-4 text-indigo-400" />
+              <Inbox className="w-4 h-4 text-orange-400" />
               Your Submitted Requests
             </h2>
             <Button
@@ -593,7 +592,7 @@ function SupportContent() {
 
           {loadingRequests ? (
             <div className="border border-border bg-card rounded-xl p-12 text-center text-xs text-muted-foreground space-y-2">
-              <div className="w-5 h-5 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin mx-auto" />
+              <div className="w-5 h-5 border-2 border-orange-400 border-t-transparent rounded-full animate-spin mx-auto" />
               <p>Loading your requests...</p>
             </div>
           ) : requests.length === 0 ? (
@@ -606,9 +605,9 @@ function SupportContent() {
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4">
-              {requests.map((req) => (
+              {requests.map((req, idx) => (
                 <div
-                  key={req.id}
+                  key={`${req.type}-${req.id}-${idx}`}
                   className="border border-border bg-card rounded-xl p-5 shadow-xs hover:border-border/80 transition-all space-y-3"
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-2 border-b border-border/40">
@@ -616,7 +615,7 @@ function SupportContent() {
                       <span className="text-xs font-mono px-2 py-0.5 rounded bg-muted text-muted-foreground border border-border">
                         #{req.id}
                       </span>
-                      <span className="text-xs uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
+                      <span className="text-xs uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-orange-500/10 text-orange-400 border border-orange-500/20">
                         {req.type.replace("_", " ")}
                       </span>
                       <h3 className="text-sm font-bold text-foreground">{req.subject}</h3>
@@ -630,8 +629,8 @@ function SupportContent() {
 
                   {/* Admin Note / Response */}
                   {req.admin_note && (
-                    <div className="mt-3 p-3.5 rounded-lg bg-indigo-500/5 border border-indigo-500/20 space-y-1.5">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-400">
+                    <div className="mt-3 p-3.5 rounded-lg bg-orange-500/5 border border-orange-500/20 space-y-1.5">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-orange-400">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         Talkar Team Response
                         {req.resolved_by && (

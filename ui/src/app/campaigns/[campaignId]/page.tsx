@@ -2,26 +2,20 @@
 
 import { format } from 'date-fns';
 import {
-    Activity,
-    AlertCircle,
-    AlertTriangle,
     ArrowLeft,
+    ArrowUpRight,
+    Bot,
     CalendarIcon,
-    Check,
-    CheckCircle2,
     Clock,
     Download,
-    Info,
-    Layers,
+    FileSpreadsheet,
     Pause,
     Pencil,
-    Phone,
+    PhoneCall,
     Play,
-    Radio,
     RefreshCw,
-    Users,
-    X,
-    Zap,
+    ShieldCheck,
+    SlidersHorizontal,
 } from 'lucide-react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -37,20 +31,61 @@ import {
     startCampaignApiV1CampaignCampaignIdStartPost,
 } from '@/client/sdk.gen';
 import type { CampaignResponse } from '@/client/types.gen';
-import { Badge } from '@/components/ui/badge';
+import { CampaignAnalytics } from '@/components/analytics/CampaignAnalytics';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
-import { CampaignAnalytics } from '@/components/analytics/CampaignAnalytics';
 import { CampaignRuns } from '@/components/workflow-runs';
 import { useOrganizationTimezone } from '@/hooks/useOrganizationTimezone';
 import { useAuth } from '@/lib/auth';
 import { formatDate, formatDateTime } from '@/lib/dateTime';
+
+const STATUS_STYLE: Record<string, { label: string; dot: string; pill: string }> = {
+    created: {
+        label: 'Draft',
+        dot: 'bg-zinc-400',
+        pill: 'border-border bg-muted/40 text-muted-foreground',
+    },
+    syncing: {
+        label: 'Preparing',
+        dot: 'bg-orange-500 animate-pulse',
+        pill: 'border-orange-500/25 bg-orange-500/10 text-orange-600 dark:text-orange-400',
+    },
+    running: {
+        label: 'Running',
+        dot: 'bg-orange-500 animate-pulse',
+        pill: 'border-orange-500/25 bg-orange-500/10 text-orange-600 dark:text-orange-400',
+    },
+    paused: {
+        label: 'Paused',
+        dot: 'bg-amber-500',
+        pill: 'border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400',
+    },
+    completed: {
+        label: 'Completed',
+        dot: 'bg-emerald-500',
+        pill: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+    },
+    failed: {
+        label: 'Failed',
+        dot: 'bg-rose-500',
+        pill: 'border-rose-500/25 bg-rose-500/10 text-rose-600 dark:text-rose-400',
+    },
+};
+
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export default function CampaignDetailPage() {
     const { user, getAccessToken, redirectToLogin, loading } = useAuth();
@@ -58,20 +93,19 @@ export default function CampaignDetailPage() {
     const router = useRouter();
     const params = useParams();
     const searchParams = useSearchParams();
-    const campaignId = parseInt(params.campaignId as string);
+    const campaignId = parseInt(params.campaignId as string, 10);
 
-    // Redirect if not authenticated
     useEffect(() => {
         if (!loading && !user) {
             redirectToLogin();
         }
     }, [loading, user, redirectToLogin]);
 
-    // Campaign state
     const [campaign, setCampaign] = useState<CampaignResponse | null>(null);
     const [isLoadingCampaign, setIsLoadingCampaign] = useState(true);
+    const [mainView, setMainView] = useState<'calls' | 'analytics'>('calls');
+    const [showAllLogs, setShowAllLogs] = useState(false);
 
-    // Action state
     const [isExecutingAction, setIsExecutingAction] = useState(false);
     const [isDownloadingReport, setIsDownloadingReport] = useState(false);
 
@@ -91,38 +125,33 @@ export default function CampaignDetailPage() {
     const [redialOnFailed, setRedialOnFailed] = useState(true);
     const [isRedialing, setIsRedialing] = useState(false);
 
-    // Fetch campaign details
-    const fetchCampaign = useCallback(async (silent = false) => {
-        if (!user) return;
-        if (!silent) setIsLoadingCampaign(true);
-        try {
-            const accessToken = await getAccessToken();
-            const response = await getCampaignApiV1CampaignCampaignIdGet({
-                path: {
-                    campaign_id: campaignId,
-                },
-                headers: {
-                    'Authorization': `Bearer ${accessToken}`,
+    const fetchCampaign = useCallback(
+        async (silent = false) => {
+            if (!user) return;
+            if (!silent) setIsLoadingCampaign(true);
+            try {
+                const accessToken = await getAccessToken();
+                const response = await getCampaignApiV1CampaignCampaignIdGet({
+                    path: { campaign_id: campaignId },
+                    headers: { Authorization: `Bearer ${accessToken}` },
+                });
+                if (response.data) {
+                    setCampaign(response.data);
                 }
-            });
-
-            if (response.data) {
-                setCampaign(response.data);
+            } catch (error) {
+                console.error('Failed to fetch campaign:', error);
+                if (!silent) toast.error('Failed to load campaign details');
+            } finally {
+                if (!silent) setIsLoadingCampaign(false);
             }
-        } catch (error) {
-            console.error('Failed to fetch campaign:', error);
-            if (!silent) toast.error('Failed to load campaign details');
-        } finally {
-            if (!silent) setIsLoadingCampaign(false);
-        }
-    }, [user, getAccessToken, campaignId]);
+        },
+        [user, getAccessToken, campaignId]
+    );
 
-    // Initial load
     useEffect(() => {
         fetchCampaign();
     }, [fetchCampaign]);
 
-    // Live auto-polling every 3s when running or syncing
     useEffect(() => {
         if (!campaign || !['running', 'syncing'].includes(campaign.state)) return;
         const interval = setInterval(() => {
@@ -131,46 +160,24 @@ export default function CampaignDetailPage() {
         return () => clearInterval(interval);
     }, [campaign?.state, fetchCampaign]);
 
-    // Handle back navigation
-    const handleBack = () => {
-        router.push('/campaigns');
-    };
-
-    // Handle workflow link click
-    const handleWorkflowClick = () => {
-        if (campaign) {
-            router.push(`/workflow/${campaign.workflow_id}`);
-        }
-    };
-
-    // Handle CSV download
     const handleDownloadCsv = async () => {
         if (!user || !campaign || campaign.source_type !== 'csv') return;
-
         try {
             const accessToken = await getAccessToken();
             const response = await getCampaignSourceDownloadUrlApiV1CampaignCampaignIdSourceDownloadUrlGet({
-                path: {
-                    campaign_id: campaignId,
-                },
-                headers: {
-                    'Authorization': `Bearer ${accessToken}`,
-                }
+                path: { campaign_id: campaignId },
+                headers: { Authorization: `Bearer ${accessToken}` },
             });
-
             if (response.data?.download_url) {
-                // Open download URL in new tab
                 window.open(response.data.download_url, '_blank');
             } else {
                 toast.error('Failed to get download URL');
             }
-        } catch (error) {
-            console.error('Failed to download CSV:', error);
-            toast.error('Failed to download CSV file');
+        } catch {
+            toast.error('Failed to download contact list');
         }
     };
 
-    // Build ISO datetime string from date + time
     const buildDateTime = (date: Date | undefined, time: string): string | undefined => {
         if (!date) return undefined;
         const [hours, minutes] = time.split(':').map(Number);
@@ -179,7 +186,6 @@ export default function CampaignDetailPage() {
         return combined.toISOString();
     };
 
-    // Handle download report
     const handleDownloadReport = async () => {
         if (!user) return;
         setIsDownloadingReport(true);
@@ -190,16 +196,9 @@ export default function CampaignDetailPage() {
             const endDate = buildDateTime(reportEndDate, reportEndTime);
 
             const response = await downloadCampaignReportApiV1CampaignCampaignIdReportGet({
-                path: {
-                    campaign_id: campaignId,
-                },
-                query: {
-                    start_date: startDate,
-                    end_date: endDate,
-                },
-                headers: {
-                    'Authorization': `Bearer ${accessToken}`,
-                },
+                path: { campaign_id: campaignId },
+                query: { start_date: startDate, end_date: endDate },
+                headers: { Authorization: `Bearer ${accessToken}` },
                 parseAs: 'blob',
             });
 
@@ -216,8 +215,7 @@ export default function CampaignDetailPage() {
             } else {
                 toast.error('Failed to download report');
             }
-        } catch (error) {
-            console.error('Failed to download report:', error);
+        } catch {
             toast.error('Failed to download report');
         } finally {
             setIsDownloadingReport(false);
@@ -231,82 +229,81 @@ export default function CampaignDetailPage() {
         setReportEndTime('23:59');
     };
 
-    // Handle start campaign
+    const extractError = (err: unknown, fallback: string) => {
+        if (typeof err === 'string') return err;
+        if (err && typeof err === 'object') {
+            return (err as { detail?: string }).detail || fallback;
+        }
+        return fallback;
+    };
+
     const handleStart = async () => {
         if (!user) return;
         setIsExecutingAction(true);
         try {
             const accessToken = await getAccessToken();
             const response = await startCampaignApiV1CampaignCampaignIdStartPost({
-                path: {
-                    campaign_id: campaignId,
-                },
-                headers: {
-                    'Authorization': `Bearer ${accessToken}`,
-                }
+                path: { campaign_id: campaignId },
+                headers: { Authorization: `Bearer ${accessToken}` },
             });
-
             if (response.data) {
                 setCampaign(response.data);
-                toast.success('Campaign / Event started');
+                toast.success('Campaign started');
             } else if (response.error) {
-                // Extract error message from response
-                let errorMsg = 'Failed to start campaign / event';
-                if (typeof response.error === 'string') {
-                    errorMsg = response.error;
-                } else if (response.error && typeof response.error === 'object') {
-                    errorMsg = (response.error as unknown as { detail?: string }).detail || JSON.stringify(response.error);
-                }
-                toast.error(errorMsg);
+                toast.error(extractError(response.error, 'Failed to start campaign'));
             }
-        } catch (error) {
-            console.error('Failed to start campaign / event:', error);
-            toast.error('Failed to start campaign / event');
+        } catch {
+            toast.error('Failed to start campaign');
         } finally {
             setIsExecutingAction(false);
         }
     };
 
-    // Handle resume campaign
     const handleResume = async () => {
         if (!user) return;
         setIsExecutingAction(true);
         try {
             const accessToken = await getAccessToken();
             const response = await resumeCampaignApiV1CampaignCampaignIdResumePost({
-                path: {
-                    campaign_id: campaignId,
-                },
-                headers: {
-                    'Authorization': `Bearer ${accessToken}`,
-                }
+                path: { campaign_id: campaignId },
+                headers: { Authorization: `Bearer ${accessToken}` },
             });
-
             if (response.data) {
                 setCampaign(response.data);
-                toast.success('Campaign / Event resumed');
+                toast.success('Campaign resumed');
             } else if (response.error) {
-                // Extract error message from response
-                let errorMsg = 'Failed to resume campaign / event';
-                if (typeof response.error === 'string') {
-                    errorMsg = response.error;
-                } else if (response.error && typeof response.error === 'object') {
-                    errorMsg = (response.error as unknown as { detail?: string }).detail || JSON.stringify(response.error);
-                }
-                toast.error(errorMsg);
+                toast.error(extractError(response.error, 'Failed to resume campaign'));
             }
-        } catch (error) {
-            console.error('Failed to resume campaign:', error);
+        } catch {
             toast.error('Failed to resume campaign');
         } finally {
             setIsExecutingAction(false);
         }
     };
 
-    // Open redial dialog with default name
+    const handlePause = async () => {
+        if (!user) return;
+        setIsExecutingAction(true);
+        try {
+            const accessToken = await getAccessToken();
+            const response = await pauseCampaignApiV1CampaignCampaignIdPausePost({
+                path: { campaign_id: campaignId },
+                headers: { Authorization: `Bearer ${accessToken}` },
+            });
+            if (response.data) {
+                setCampaign(response.data);
+                toast.success('Campaign paused');
+            }
+        } catch {
+            toast.error('Failed to pause campaign');
+        } finally {
+            setIsExecutingAction(false);
+        }
+    };
+
     const openRedialDialog = () => {
         if (!campaign) return;
-        setRedialName(`${campaign.name} (Redial)`);
+        setRedialName(`${campaign.name} (Follow-up)`);
         setRedialOnVoicemail(true);
         setRedialOnNoAnswer(true);
         setRedialOnBusy(true);
@@ -314,20 +311,17 @@ export default function CampaignDetailPage() {
         setIsRedialDialogOpen(true);
     };
 
-    // Handle redial campaign
     const handleRedial = async () => {
         if (!user || !campaign) return;
         if (!redialOnVoicemail && !redialOnNoAnswer && !redialOnBusy && !redialOnFailed) {
-            toast.error('Select at least one reason to redial');
+            toast.error('Select at least one call outcome to follow up');
             return;
         }
         setIsRedialing(true);
         try {
             const accessToken = await getAccessToken();
             const response = await redialCampaignApiV1CampaignCampaignIdRedialPost({
-                path: {
-                    campaign_id: campaignId,
-                },
+                path: { campaign_id: campaignId },
                 body: {
                     name: redialName || null,
                     retry_on_voicemail: redialOnVoicemail,
@@ -335,247 +329,29 @@ export default function CampaignDetailPage() {
                     retry_on_busy: redialOnBusy,
                     retry_on_failed: redialOnFailed,
                 },
-                headers: {
-                    'Authorization': `Bearer ${accessToken}`,
-                }
+                headers: { Authorization: `Bearer ${accessToken}` },
             });
-
             if (response.data) {
-                toast.success('Redial campaign created');
+                toast.success('Follow-up campaign created');
                 setIsRedialDialogOpen(false);
                 router.push(`/campaigns/${response.data.id}`);
             } else if (response.error) {
-                let errorMsg = 'Failed to create redial campaign';
-                if (typeof response.error === 'string') {
-                    errorMsg = response.error;
-                } else if (response.error && typeof response.error === 'object') {
-                    errorMsg = (response.error as unknown as { detail?: string }).detail || JSON.stringify(response.error);
-                }
-                toast.error(errorMsg);
+                toast.error(extractError(response.error, 'Failed to create follow-up campaign'));
             }
-        } catch (error) {
-            console.error('Failed to redial campaign:', error);
-            toast.error('Failed to create redial campaign');
+        } catch {
+            toast.error('Failed to create follow-up campaign');
         } finally {
             setIsRedialing(false);
         }
     };
 
-    // Handle pause campaign
-    const handlePause = async () => {
-        if (!user) return;
-        setIsExecutingAction(true);
-        try {
-            const accessToken = await getAccessToken();
-            const response = await pauseCampaignApiV1CampaignCampaignIdPausePost({
-                path: {
-                    campaign_id: campaignId,
-                },
-                headers: {
-                    'Authorization': `Bearer ${accessToken}`,
-                }
-            });
-
-            if (response.data) {
-                setCampaign(response.data);
-                toast.success('Campaign / Event paused');
-            }
-        } catch (error) {
-            console.error('Failed to pause campaign / event:', error);
-            toast.error('Failed to pause campaign / event');
-        } finally {
-            setIsExecutingAction(false);
-        }
-    };
-
-    // Get badge variant for state
-    const getStateBadgeVariant = (state: string) => {
-        switch (state) {
-            case 'created':
-                return 'secondary';
-            case 'running':
-                return 'default';
-            case 'paused':
-                return 'outline';
-            case 'completed':
-                return 'secondary';
-            case 'failed':
-                return 'destructive';
-            default:
-                return 'secondary';
-        }
-    };
-
-    const canEdit = campaign && ['created', 'running', 'paused'].includes(campaign.state);
-
-    // Newest entries first. The backend appends chronologically; the UI is more
-    // useful when the most recent failure / pause is at the top.
-    const sortedLogs = (campaign?.logs ?? []).slice().reverse();
-
-    const getLogIcon = (level: string, event?: string) => {
-        if (event === 'lead_retry_scheduled') {
-            return <RefreshCw className="h-4 w-4 text-amber-500 animate-spin-reverse" />;
-        }
-        if (event === 'lead_retries_exhausted') {
-            return <AlertCircle className="h-4 w-4 text-destructive" />;
-        }
-        if (event?.includes('schedule')) {
-            return <Clock className="h-4 w-4 text-purple-500" />;
-        }
-        if (event === 'campaign_completed') {
-            return <CheckCircle2 className="h-4 w-4 text-emerald-500" />;
-        }
-        if (event?.includes('started') || event?.includes('resumed')) {
-            return <Play className="h-4 w-4 text-emerald-500" />;
-        }
-        switch (level) {
-            case 'error':
-                return <AlertCircle className="h-4 w-4 text-destructive" />;
-            case 'warning':
-                return <AlertTriangle className="h-4 w-4 text-amber-500" />;
-            default:
-                return <Info className="h-4 w-4 text-blue-500" />;
-        }
-    };
-
-    const getLogBadgeVariant = (level: string, event?: string): 'destructive' | 'secondary' | 'outline' => {
-        if (event === 'lead_retries_exhausted') return 'destructive';
-        if (event === 'lead_retry_scheduled') return 'outline';
-        switch (level) {
-            case 'error':
-                return 'destructive';
-            case 'warning':
-                return 'outline';
-            default:
-                return 'secondary';
-        }
-    };
-
-    const getEventBadge = (event: string) => {
-        switch (event) {
-            case 'lead_retry_scheduled':
-                return (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25 uppercase">
-                        RETRY SCHEDULED
-                    </span>
-                );
-            case 'lead_retries_exhausted':
-                return (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/25 uppercase">
-                        RETRIES EXHAUSTED
-                    </span>
-                );
-            case 'schedule_window_opened':
-                return (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 uppercase">
-                        SCHEDULE OPENED
-                    </span>
-                );
-            case 'schedule_window_closed':
-                return (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/25 uppercase">
-                        OUTSIDE SCHEDULE
-                    </span>
-                );
-            case 'campaign_completed':
-                return (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 uppercase">
-                        COMPLETED
-                    </span>
-                );
-            case 'campaign_started':
-            case 'campaign_resumed_manual':
-                return (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/25 uppercase">
-                        ACTIVE
-                    </span>
-                );
-            case 'campaign_paused_manual':
-                return (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25 uppercase">
-                        PAUSED
-                    </span>
-                );
-            case 'circuit_breaker_tripped':
-                return (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/25 uppercase">
-                        CIRCUIT BREAKER
-                    </span>
-                );
-            default:
-                return null;
-        }
-    };
-
-    const formatLogTimestamp = (ts: string) => {
-        const d = new Date(ts);
-        if (isNaN(d.getTime())) return ts;
-        return formatDateTime(d, organizationTimezone);
-    };
-
-    // Render action button based on state
-    const renderActionButton = () => {
-        if (!campaign || isExecutingAction) return null;
-
-        const editButton = canEdit ? (
-            <Button variant="outline" onClick={() => router.push(`/campaigns/${campaignId}/edit`)}>
-                <Pencil className="h-4 w-4 mr-2" />
-                Edit Campaign / Event
-            </Button>
-        ) : null;
-
-        switch (campaign.state) {
-            case 'created':
-                return (
-                    <div className="flex items-center gap-2">
-                        {editButton}
-                        <Button onClick={handleStart} disabled={isExecutingAction}>
-                            <Play className="h-4 w-4 mr-2" />
-                            Start Campaign / Event
-                        </Button>
-                    </div>
-                );
-            case 'running':
-                return (
-                    <div className="flex items-center gap-2">
-                        {editButton}
-                        <Button onClick={handlePause} disabled={isExecutingAction}>
-                            <Pause className="h-4 w-4 mr-2" />
-                            Pause Campaign / Event
-                        </Button>
-                    </div>
-                );
-            case 'paused':
-                return (
-                    <div className="flex items-center gap-2">
-                        {editButton}
-                        <Button onClick={handleResume} disabled={isExecutingAction}>
-                            <RefreshCw className="h-4 w-4 mr-2" />
-                            Resume Campaign / Event
-                        </Button>
-                    </div>
-                );
-            case 'completed':
-                if (campaign.redialed_campaign_id) {
-                    return null;
-                }
-                return (
-                    <Button onClick={openRedialDialog}>
-                        <Phone className="h-4 w-4 mr-2" />
-                        Redial Campaign / Event
-                    </Button>
-                );
-            default:
-                return null;
-        }
-    };
-
     if (isLoadingCampaign) {
         return (
-            <div className="container mx-auto px-6 py-8 max-w-5xl space-y-6 bg-background">
-                <div className="space-y-4 animate-pulse">
-                    <div className="h-8 bg-muted rounded-md w-1/4"></div>
-                    <div className="h-64 bg-muted/40 rounded-xl border border-border/40"></div>
+            <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+                <div className="h-16 rounded-lg bg-muted/60 animate-pulse" />
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div className="lg:col-span-2 h-96 rounded-lg bg-muted/60 animate-pulse" />
+                    <div className="h-96 rounded-lg bg-muted/60 animate-pulse" />
                 </div>
             </div>
         );
@@ -583,81 +359,157 @@ export default function CampaignDetailPage() {
 
     if (!campaign) {
         return (
-            <div className="container mx-auto px-6 py-8 max-w-5xl space-y-6 bg-background">
-                <div className="flex flex-col items-center justify-center text-center py-16 px-6 max-w-sm mx-auto border border-border bg-card rounded-xl shadow-xs">
-                    <p className="text-xs text-muted-foreground">Campaign / Event not found</p>
-                </div>
+            <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 text-center space-y-3">
+                <p className="text-sm font-medium text-foreground">Campaign not found</p>
+                <Button variant="outline" size="sm" onClick={() => router.push('/campaigns')}>
+                    Back to Campaigns
+                </Button>
             </div>
         );
     }
 
+    const statusInfo = STATUS_STYLE[campaign.state] ?? {
+        label: campaign.state,
+        dot: 'bg-zinc-400',
+        pill: 'border-border bg-muted/40 text-muted-foreground',
+    };
+    const canEdit = ['created', 'running', 'paused'].includes(campaign.state);
+    const activeCount = campaign.active_count ?? 0;
+    const totalContacts = campaign.total_rows && campaign.total_rows > 0 ? campaign.total_rows : 0;
+
+    // Unique contact-level progress (matching backend lead accounting)
+    const connectedContacts = campaign.connected_leads_count ?? campaign.completed_calls_count ?? 0;
+    const rawUnreached = campaign.unreached_leads_count ?? campaign.failed_rows ?? 0;
+    const unreachedContacts =
+        totalContacts > 0
+            ? Math.min(rawUnreached, Math.max(0, totalContacts - connectedContacts))
+            : rawUnreached;
+    const retriesInCooldown = campaign.scheduled_retries_count ?? 0;
+    const resolvedContacts = Math.min(totalContacts, connectedContacts + unreachedContacts);
+    const remainingContacts = Math.max(
+        0,
+        totalContacts - connectedContacts - unreachedContacts - activeCount - retriesInCooldown
+    );
+
+    const overallPct =
+        totalContacts > 0 ? Math.min(100, Math.round((resolvedContacts / totalContacts) * 100)) : 0;
+    const connectedPct = totalContacts > 0 ? Math.min(100, (connectedContacts / totalContacts) * 100) : 0;
+    const activePct =
+        totalContacts > 0 ? Math.min(100 - connectedPct, (activeCount / totalContacts) * 100) : 0;
+    const retriesPct =
+        totalContacts > 0
+            ? Math.min(100 - connectedPct - activePct, (retriesInCooldown / totalContacts) * 100)
+            : 0;
+    const unreachedPct =
+        totalContacts > 0
+            ? Math.min(100 - connectedPct - activePct - retriesPct, (unreachedContacts / totalContacts) * 100)
+            : 0;
+
+    // Call-attempt level metrics
+    const connectedDials = campaign.completed_calls_count ?? 0;
+    const failedDials = campaign.failed_calls_count ?? 0;
+    const unansweredDials = campaign.unanswered_calls_count ?? 0;
+    const retryAttempts = campaign.retry_attempts_count ?? 0;
+    const totalDials = Math.max(
+        campaign.executed_count ?? 0,
+        connectedDials + failedDials + unansweredDials + activeCount
+    );
+    const initialDials = Math.max(0, totalDials - retryAttempts);
+
+    const CUSTOMER_EVENT_LABELS: Record<string, string> = {
+        campaign_started: 'Campaign started',
+        campaign_paused_manual: 'Campaign paused',
+        campaign_resumed_manual: 'Campaign resumed',
+        campaign_cancelled: 'Campaign stopped',
+        campaign_completed: 'Campaign completed',
+        campaign_failed: 'Campaign stopped due to an error',
+        circuit_breaker_tripped: 'Auto-paused by safety limit',
+        schedule_window_closed: 'Paused outside calling hours',
+        schedule_window_opened: 'Resumed within calling hours',
+    };
+    const sortedLogs = (campaign.logs ?? [])
+        .filter((entry) => entry.level === 'error' || (entry.event && entry.event in CUSTOMER_EVENT_LABELS))
+        .slice()
+        .reverse();
+    const visibleLogs = showAllLogs ? sortedLogs : sortedLogs.slice(0, 5);
+
     return (
-        <div className="container mx-auto px-6 py-8 max-w-5xl space-y-6 bg-background text-foreground">
-            {/* Header / Actions section */}
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2 border-b border-border/40">
-                <div className="space-y-1">
-                    <div className="flex items-center gap-2">
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 bg-background text-foreground">
+            {/* Top Bar */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border pb-5">
+                <div className="space-y-1.5">
+                    <button
+                        type="button"
+                        onClick={() => router.push('/campaigns')}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                    >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                        Campaigns
+                    </button>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+                            {campaign.name}
+                        </h1>
+                        <span
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusInfo.pill}`}
+                        >
+                            <span className={`h-1.5 w-1.5 rounded-full ${statusInfo.dot}`} />
+                            {statusInfo.label}
+                        </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                        Created {formatDate(campaign.created_at, organizationTimezone)}
+                    </p>
+                </div>
+
+                {/* Export / File Controls */}
+                <div className="flex flex-wrap items-center gap-2">
+                    {campaign.source_type === 'csv' && (
                         <Button
                             variant="outline"
-                            onClick={handleBack}
-                            className="h-8 w-8 rounded-lg p-0"
-                            aria-label="Back to Campaigns / Events"
+                            onClick={handleDownloadCsv}
+                            className="h-9 px-3.5 rounded-lg text-xs font-medium cursor-pointer"
                         >
-                            <ArrowLeft className="h-4 w-4" />
+                            <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" />
+                            Contacts
                         </Button>
-                        <h1 className="text-2xl font-bold tracking-tight text-foreground">{campaign.name}</h1>
-                    </div>
-                    <div className="flex items-center gap-3 pl-10 text-[10px] text-muted-foreground/60 font-semibold">
-                        <Badge variant={getStateBadgeVariant(campaign.state)} className="text-[9px] px-1.5 py-0.5 font-bold uppercase tracking-wider">
-                            {campaign.state}
-                        </Badge>
-                        {campaign.state === 'running' && (
-                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
-                                <span className="relative flex h-2 w-2">
-                                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                                </span>
-                                LIVE DISPATCHING
-                            </span>
-                        )}
-                        {campaign.state === 'syncing' && (
-                            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/25">
-                                <RefreshCw className="h-2.5 w-2.5 animate-spin" />
-                                SYNCING CONTACTS
-                            </span>
-                        )}
-                        <span>•</span>
-                        <span>Created {formatDate(campaign.created_at, organizationTimezone)}</span>
-                    </div>
-                </div>
-                <div className="flex items-center gap-2">
+                    )}
+
                     <Popover open={isReportPopoverOpen} onOpenChange={setIsReportPopoverOpen}>
                         <PopoverTrigger asChild>
-                            <Button variant="outline" className="h-9 px-4 rounded-lg text-xs font-semibold cursor-pointer" disabled={isDownloadingReport}>
+                            <Button
+                                variant="outline"
+                                disabled={isDownloadingReport}
+                                className="h-9 px-3.5 rounded-lg text-xs font-medium cursor-pointer"
+                            >
                                 <Download className="h-3.5 w-3.5 mr-1.5" />
-                                Download Report
+                                Export Report
                             </Button>
                         </PopoverTrigger>
-                        <PopoverContent className="w-auto p-4 rounded-xl border border-border shadow-lg" align="end">
+                        <PopoverContent className="w-auto p-4 rounded-lg border border-border shadow-md" align="end">
                             <div className="space-y-4">
-                                <div className="text-xs font-bold text-foreground">Filter by date range</div>
+                                <div className="text-xs font-medium text-foreground">Filter by date range</div>
                                 <div className="grid gap-3">
                                     <div className="space-y-1">
-                                        <Label className="text-[10px] font-bold text-muted-foreground/60 uppercase">From</Label>
+                                        <Label className="text-[11px] text-muted-foreground">From</Label>
                                         <div className="flex gap-2">
                                             <Popover>
                                                 <PopoverTrigger asChild>
-                                                    <Button variant="outline" size="sm" className="w-[140px] h-8 rounded-lg justify-start text-left font-normal text-xs">
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        className="w-[136px] h-8 rounded-md justify-start text-left font-normal text-xs"
+                                                    >
                                                         <CalendarIcon className="mr-1.5 h-3 w-3 text-muted-foreground" />
                                                         {reportStartDate ? format(reportStartDate, 'MMM dd, yyyy') : 'Start date'}
                                                     </Button>
                                                 </PopoverTrigger>
-                                                <PopoverContent className="w-auto p-0 rounded-xl border border-border shadow-lg" align="start">
+                                                <PopoverContent className="w-auto p-0 rounded-lg border border-border" align="start">
                                                     <Calendar
                                                         mode="single"
                                                         selected={reportStartDate}
                                                         onSelect={setReportStartDate}
-                                                        disabled={(date) => reportEndDate ? date > reportEndDate : false}
+                                                        disabled={(date) => (reportEndDate ? date > reportEndDate : false)}
                                                     />
                                                 </PopoverContent>
                                             </Popover>
@@ -665,26 +517,30 @@ export default function CampaignDetailPage() {
                                                 type="time"
                                                 value={reportStartTime}
                                                 onChange={(e) => setReportStartTime(e.target.value)}
-                                                className="w-[100px] h-8 rounded-lg text-xs"
+                                                className="w-[100px] h-8 rounded-md text-xs"
                                             />
                                         </div>
                                     </div>
                                     <div className="space-y-1">
-                                        <Label className="text-[10px] font-bold text-muted-foreground/60 uppercase">To</Label>
+                                        <Label className="text-[11px] text-muted-foreground">To</Label>
                                         <div className="flex gap-2">
                                             <Popover>
                                                 <PopoverTrigger asChild>
-                                                    <Button variant="outline" size="sm" className="w-[140px] h-8 rounded-lg justify-start text-left font-normal text-xs">
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        className="w-[136px] h-8 rounded-md justify-start text-left font-normal text-xs"
+                                                    >
                                                         <CalendarIcon className="mr-1.5 h-3 w-3 text-muted-foreground" />
                                                         {reportEndDate ? format(reportEndDate, 'MMM dd, yyyy') : 'End date'}
                                                     </Button>
                                                 </PopoverTrigger>
-                                                <PopoverContent className="w-auto p-0 rounded-xl border border-border shadow-lg" align="start">
+                                                <PopoverContent className="w-auto p-0 rounded-lg border border-border" align="start">
                                                     <Calendar
                                                         mode="single"
                                                         selected={reportEndDate}
                                                         onSelect={setReportEndDate}
-                                                        disabled={(date) => reportStartDate ? date < reportStartDate : false}
+                                                        disabled={(date) => (reportStartDate ? date < reportStartDate : false)}
                                                     />
                                                 </PopoverContent>
                                             </Popover>
@@ -692,7 +548,7 @@ export default function CampaignDetailPage() {
                                                 type="time"
                                                 value={reportEndTime}
                                                 onChange={(e) => setReportEndTime(e.target.value)}
-                                                className="w-[100px] h-8 rounded-lg text-xs"
+                                                className="w-[100px] h-8 rounded-md text-xs"
                                             />
                                         </div>
                                     </div>
@@ -702,7 +558,12 @@ export default function CampaignDetailPage() {
                                     <Button variant="ghost" size="sm" onClick={handleClearDateRange} className="h-8 text-xs">
                                         Clear
                                     </Button>
-                                    <Button size="sm" onClick={handleDownloadReport} disabled={isDownloadingReport} className="h-8 rounded-lg text-xs">
+                                    <Button
+                                        size="sm"
+                                        onClick={handleDownloadReport}
+                                        disabled={isDownloadingReport}
+                                        className="h-8 rounded-md text-xs bg-orange-500 hover:bg-orange-600 text-white"
+                                    >
                                         <Download className="h-3 w-3 mr-1" />
                                         {reportStartDate || reportEndDate ? 'Download Filtered' : 'Download All'}
                                     </Button>
@@ -710,660 +571,451 @@ export default function CampaignDetailPage() {
                             </div>
                         </PopoverContent>
                     </Popover>
-                    {renderActionButton()}
                 </div>
             </div>
 
-            {/* Live Queue & Dispatch Monitor */}
-            <div className="border border-border bg-card rounded-xl p-5 shadow-xs space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-border/40">
-                    <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
-                            <Activity className="h-4 w-4 text-cta" />
-                            <h2 className="text-sm font-bold text-foreground">Live Dispatch & Queue Monitor</h2>
-                            {campaign.state === 'running' ? (
-                                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
-                                    <span className="relative flex h-2 w-2">
-                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+            {/* 2-Column Smart Workspace */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+                {/* Left 2 Columns: Progress + Calls / Analytics */}
+                <div className="lg:col-span-2 space-y-6 min-w-0">
+                    {/* Segmented Health & Progress Card */}
+                    <div className="rounded-lg border border-border bg-card overflow-hidden divide-y divide-border">
+                        <div className="p-5 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <span className="text-sm font-medium text-foreground">
+                                        Outreach Progress
                                     </span>
-                                    LIVE AUTO-DISPATCH
-                                </span>
-                            ) : campaign.state === 'syncing' ? (
-                                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/25">
-                                    <RefreshCw className="h-2.5 w-2.5 animate-spin" />
-                                    SYNCING AUDIENCE
-                                </span>
-                            ) : (
-                                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9px] font-bold bg-muted text-muted-foreground border border-border/60">
-                                    {campaign.state.toUpperCase()}
-                                </span>
-                            )}
-                        </div>
-                        <p className="text-[11px] text-muted-foreground">
-                            Real-time breakdown of unique leads, active telephony channels, and scheduled redial delays
-                        </p>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground font-medium">
-                        <Clock className="h-3 w-3" />
-                        <span>Live auto-sync every 3s</span>
-                    </div>
-                </div>
-
-                {/* 4 KPI Cards Grid */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    {/* Active In-Flight */}
-                    <div className="p-4 rounded-xl border border-border/60 bg-muted/20 flex flex-col justify-between space-y-2 hover:bg-muted/30 transition-colors">
-                        <div className="flex items-center justify-between text-muted-foreground">
-                            <span className="text-[10px] font-bold uppercase tracking-wider">Active In-Flight</span>
-                            <Phone className={`h-4 w-4 ${(campaign.active_count ?? 0) > 0 ? 'text-emerald-500 animate-pulse' : 'text-muted-foreground/50'}`} />
-                        </div>
-                        <div>
-                            <div className="flex items-baseline gap-1.5">
-                                <span className="text-2xl font-bold text-foreground tabular-nums">
-                                    {campaign.active_count ?? 0}
-                                </span>
-                                <span className="text-xs text-muted-foreground font-semibold">
-                                    / {campaign.max_concurrency ? `${campaign.max_concurrency} lines` : 'auto'}
-                                </span>
-                            </div>
-                            <p className="text-[10px] text-muted-foreground mt-1">
-                                {(campaign.active_count ?? 0) > 0 ? 'Dialing & connected now' : 'Idle channel capacity'}
-                            </p>
-                        </div>
-                    </div>
-
-                    {/* Ready to Dial */}
-                    <div className="p-4 rounded-xl border border-border/60 bg-muted/20 flex flex-col justify-between space-y-2 hover:bg-muted/30 transition-colors">
-                        <div className="flex items-center justify-between text-muted-foreground">
-                            <span className="text-[10px] font-bold uppercase tracking-wider">Ready in Queue</span>
-                            <Play className="h-4 w-4 text-sky-500" />
-                        </div>
-                        <div>
-                            <div className="flex items-baseline gap-1.5">
-                                <span className="text-2xl font-bold text-foreground tabular-nums">
-                                    {campaign.pending_count ?? 0}
-                                </span>
-                                <span className="text-xs text-muted-foreground font-semibold">queued</span>
-                            </div>
-                            <p className="text-[10px] text-muted-foreground mt-1">
-                                Awaiting available telephony line
-                            </p>
-                        </div>
-                    </div>
-
-                    {/* Scheduled Retries */}
-                    <div className="p-4 rounded-xl border border-border/60 bg-muted/20 flex flex-col justify-between space-y-2 hover:bg-muted/30 transition-colors">
-                        <div className="flex items-center justify-between text-muted-foreground">
-                            <span className="text-[10px] font-bold uppercase tracking-wider">Scheduled Retries</span>
-                            <Clock className="h-4 w-4 text-amber-500" />
-                        </div>
-                        <div>
-                            <div className="flex items-baseline gap-1.5">
-                                <span className="text-2xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                                    {campaign.scheduled_retries_count ?? 0}
-                                </span>
-                                <span className="text-xs text-muted-foreground font-semibold">in cool-down</span>
-                            </div>
-                            <p className="text-[10px] text-muted-foreground mt-1">
-                                In backoff before next retry attempt
-                            </p>
-                        </div>
-                    </div>
-
-                    {/* Total Call Dials Placed */}
-                    <div className="p-4 rounded-xl border border-border/60 bg-muted/20 flex flex-col justify-between space-y-2 hover:bg-muted/30 transition-colors">
-                        <div className="flex items-center justify-between text-muted-foreground">
-                            <span className="text-[10px] font-bold uppercase tracking-wider">Total Call Dials</span>
-                            <RefreshCw className="h-4 w-4 text-muted-foreground/60" />
-                        </div>
-                        <div>
-                            {(() => {
-                                const retries = campaign.retry_attempts_count ?? 0;
-                                const connected = campaign.completed_calls_count ?? 0;
-                                const failed = campaign.failed_calls_count ?? 0;
-                                const unanswered = campaign.unanswered_calls_count ?? 0;
-                                const active = campaign.active_count ?? 0;
-                                const dialsPlaced = Math.max(
-                                    campaign.executed_count ?? 0,
-                                    connected + failed + unanswered + active
-                                );
-                                const initialDials = Math.max(0, dialsPlaced - retries);
-
-                                return (
-                                    <>
-                                        <div className="flex items-baseline gap-1.5">
-                                            <span className="text-2xl font-bold text-foreground tabular-nums">
-                                                {dialsPlaced}
-                                            </span>
-                                            <span className="text-xs text-muted-foreground font-semibold">dials</span>
-                                        </div>
-                                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] mt-1 text-muted-foreground font-medium">
-                                            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{connected} connected</span>
-                                            <span>•</span>
-                                            <span className="text-rose-600 dark:text-rose-400 font-semibold">{failed} failed</span>
-                                            <span>•</span>
-                                            <span className="text-amber-600 dark:text-amber-400 font-semibold">{unanswered} unanswered</span>
-                                        </div>
-                                        <p className="text-[9px] text-muted-foreground/75 mt-1">
-                                            {retries} redials • {initialDials} initial (all call attempts)
-                                        </p>
-                                    </>
-                                );
-                            })()}
-                        </div>
-                    </div>
-                </div>
-
-                {/* Multi-Segment Audience Progress Bar */}
-                {(() => {
-                    const totalAudience = campaign.total_rows && campaign.total_rows > 0 ? campaign.total_rows : 0;
-                    const completedRows = campaign.connected_leads_count ?? campaign.completed_calls_count ?? 0;
-                    const rawFailedRows = campaign.unreached_leads_count ?? campaign.failed_rows ?? 0;
-                    const failedRows = totalAudience > 0
-                        ? Math.min(rawFailedRows, Math.max(0, totalAudience - completedRows))
-                        : rawFailedRows;
-                    const activeRows = campaign.active_count ?? 0;
-                    const retriesInCooldown = campaign.scheduled_retries_count ?? 0;
-                    const resolvedRows = Math.min(totalAudience, completedRows + failedRows);
-                    const totalPercent = totalAudience > 0 ? Math.min(100, Math.round((resolvedRows / totalAudience) * 100)) : 0;
-                    const completedPercent = totalAudience > 0 ? Math.min(100, (completedRows / totalAudience) * 100) : 0;
-                    const activePercent = totalAudience > 0 ? Math.min(100 - completedPercent, (activeRows / totalAudience) * 100) : 0;
-                    const retriesPercent = totalAudience > 0 ? Math.min(100 - completedPercent - activePercent, (retriesInCooldown / totalAudience) * 100) : 0;
-                    const failedPercent = totalAudience > 0 ? Math.min(100 - completedPercent - activePercent - retriesPercent, (failedRows / totalAudience) * 100) : 0;
-                    const remainingRows = Math.max(0, totalAudience - completedRows - failedRows - activeRows - retriesInCooldown);
-
-                    return (
-                        <div className="space-y-2.5 pt-3 border-t border-border/40">
-                            <div className="flex items-center justify-between text-xs">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <span className="font-bold text-foreground">Unique Contacts / Leads Reached</span>
-                                    <span className="text-muted-foreground font-normal">
-                                        ({resolvedRows} of {totalAudience} unique contacts finished)
-                                    </span>
-                                    {activeRows > 0 && (
-                                        <span className="inline-flex items-center gap-1 text-[10px] text-sky-600 dark:text-sky-400 font-semibold">
-                                            <span className="h-1.5 w-1.5 rounded-full bg-sky-500 animate-pulse" />
-                                            {activeRows} dialing now
-                                        </span>
-                                    )}
-                                    {retriesInCooldown > 0 && (
-                                        <span className="inline-flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400 font-semibold">
-                                            <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                                            {retriesInCooldown} in cool-down
+                                    {activeCount > 0 && (
+                                        <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/10 border border-orange-500/20 px-2 py-0.5 text-[11px] font-medium text-orange-600 dark:text-orange-400">
+                                            <span className="h-1.5 w-1.5 rounded-full bg-orange-500 animate-[pulse_3s_ease-in-out_infinite]" />
+                                            {activeCount} live
                                         </span>
                                     )}
                                 </div>
-                                <span className="font-bold tabular-nums text-foreground">
-                                    {totalPercent}%
+                                <span className="text-sm font-semibold tabular-nums text-foreground">
+                                    {overallPct}%
                                 </span>
                             </div>
 
-                            {/* Segmented Progress Bar */}
-                            <div className="w-full h-3 rounded-full overflow-hidden bg-muted/60 flex border border-border/20">
-                                {completedPercent > 0 && (
+                            {/* Segmented Bar */}
+                            <div className="h-2 w-full rounded-full bg-muted overflow-hidden flex">
+                                {connectedPct > 0 && (
                                     <div
-                                        className="bg-emerald-500 h-full transition-all duration-300"
-                                        style={{ width: `${completedPercent}%` }}
-                                        title={`Completed Leads: ${completedRows}`}
+                                        className="h-full bg-emerald-500 transition-all duration-300"
+                                        style={{ width: `${connectedPct}%` }}
                                     />
                                 )}
-                                {activePercent > 0 && (
+                                {activePct > 0 && (
                                     <div
-                                        className="bg-sky-500 h-full transition-all duration-300 animate-pulse"
-                                        style={{ width: `${activePercent}%` }}
-                                        title={`In-Flight Leads: ${activeRows}`}
+                                        className="h-full bg-sky-500 animate-[pulse_3s_ease-in-out_infinite] transition-all duration-300"
+                                        style={{ width: `${activePct}%` }}
                                     />
                                 )}
-                                {retriesPercent > 0 && (
+                                {retriesPct > 0 && (
                                     <div
-                                        className="bg-amber-400 dark:bg-amber-500 h-full transition-all duration-300"
-                                        style={{ width: `${retriesPercent}%` }}
-                                        title={`In Cool-Down (Scheduled Retries): ${retriesInCooldown}`}
+                                        className="h-full bg-amber-500 transition-all duration-300"
+                                        style={{ width: `${retriesPct}%` }}
                                     />
                                 )}
-                                {failedPercent > 0 && (
+                                {unreachedPct > 0 && (
                                     <div
-                                        className="bg-rose-500 h-full transition-all duration-300"
-                                        style={{ width: `${failedPercent}%` }}
-                                        title={`Permanently Failed: ${failedRows}`}
+                                        className="h-full bg-rose-500 transition-all duration-300"
+                                        style={{ width: `${unreachedPct}%` }}
                                     />
                                 )}
                             </div>
 
-                            {/* Progress Bar Legend */}
-                            <div className="flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground pt-0.5">
-                                <div className="flex items-center gap-1.5">
-                                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                                    <span className="font-semibold text-foreground">{completedRows}</span>
-                                    <span>Completed Leads</span>
-                                </div>
-                                {activeRows > 0 && (
-                                    <div className="flex items-center gap-1.5">
-                                        <span className="h-2.5 w-2.5 rounded-full bg-sky-500 animate-pulse" />
-                                        <span className="font-semibold text-foreground">{activeRows}</span>
-                                        <span>In-Flight / Dialing</span>
-                                    </div>
+                            <div className="flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                                    Connected ({connectedContacts})
+                                </span>
+                                {activeCount > 0 && (
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <span className="h-2 w-2 rounded-full bg-sky-500" />
+                                        In Progress ({activeCount})
+                                    </span>
                                 )}
                                 {retriesInCooldown > 0 && (
-                                    <div className="flex items-center gap-1.5">
-                                        <span className="h-2.5 w-2.5 rounded-full bg-amber-400 dark:bg-amber-500" />
-                                        <span className="font-semibold text-foreground">{retriesInCooldown}</span>
-                                        <span>In Cool-Down (Retries)</span>
-                                    </div>
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <span className="h-2 w-2 rounded-full bg-amber-500" />
+                                        Retry Queued ({retriesInCooldown})
+                                    </span>
                                 )}
-                                <div className="flex items-center gap-1.5">
-                                    <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
-                                    <span className="font-semibold text-foreground">{failedRows}</span>
-                                    <span>Exhausted / Failed</span>
-                                </div>
-                                <div className="flex items-center gap-1.5">
-                                    <span className="h-2.5 w-2.5 rounded-full bg-muted-foreground/30" />
-                                    <span className="font-semibold text-foreground">{remainingRows}</span>
-                                    <span>Remaining Ready</span>
-                                </div>
-                                <div className="flex items-center gap-1.5 ml-auto font-mono text-[10px]">
-                                    <span className="text-muted-foreground">Original Audience:</span>
-                                    <span className="font-bold text-foreground">{totalAudience} leads</span>
-                                </div>
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="h-2 w-2 rounded-full bg-rose-500" />
+                                    Unreached ({unreachedContacts})
+                                </span>
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="h-2 w-2 rounded-full bg-muted-foreground/30" />
+                                    Remaining ({remainingContacts})
+                                </span>
                             </div>
                         </div>
-                    );
-                })()}
-            </div>
 
-            {/* Content Split: Details & Settings */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Campaign Details */}
-                <div className="border border-border bg-card rounded-xl p-5 hover:bg-card/90 transition-all shadow-xs space-y-4">
-                    <div>
-                        <h2 className="text-sm font-bold text-foreground">Campaign / Event Details</h2>
-                        <p className="text-[10px] text-muted-foreground/60 mt-0.5">Configuration and source information</p>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border">
+                            <div className="p-4 space-y-0.5">
+                                <span className="text-xs text-muted-foreground">Total contacts</span>
+                                <p className="text-xl font-semibold tabular-nums text-foreground">
+                                    {totalContacts.toLocaleString()}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground tabular-nums">
+                                    {resolvedContacts.toLocaleString()} finished
+                                </p>
+                            </div>
+                            <div className="p-4 space-y-0.5">
+                                <span className="text-xs text-muted-foreground">Connected</span>
+                                <p className="text-xl font-semibold tabular-nums text-foreground">
+                                    {connectedContacts.toLocaleString()}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground tabular-nums">
+                                    {retriesInCooldown > 0 ? `${retriesInCooldown} in retry queue` : 'Unique contacts'}
+                                </p>
+                            </div>
+                            <div className="p-4 space-y-0.5">
+                                <span className="text-xs text-muted-foreground">Unreached</span>
+                                <p className="text-xl font-semibold tabular-nums text-foreground">
+                                    {unreachedContacts.toLocaleString()}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground tabular-nums">
+                                    {failedDials} failed · {unansweredDials} unanswered
+                                </p>
+                            </div>
+                            <div className="p-4 space-y-0.5">
+                                <span className="text-xs text-muted-foreground">Total dials</span>
+                                <p className="text-xl font-semibold tabular-nums text-foreground">
+                                    {totalDials.toLocaleString()}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground tabular-nums">
+                                    {initialDials} initial · {retryAttempts} redials
+                                </p>
+                            </div>
+                        </div>
                     </div>
-                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border/40">
-                        <div>
-                            <dt className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider">Workflow</dt>
-                            <dd className="mt-1 text-xs font-semibold">
+
+                    {/* Calls / Analytics Switcher */}
+                    <div className="space-y-4">
+                        <div className="border-b border-border flex items-center gap-6">
+                            {(
+                                [
+                                    { id: 'calls', label: 'Call History' },
+                                    { id: 'analytics', label: 'Performance Analytics' },
+                                ] as const
+                            ).map((tab) => {
+                                const active = mainView === tab.id;
+                                return (
+                                    <button
+                                        key={tab.id}
+                                        type="button"
+                                        onClick={() => setMainView(tab.id)}
+                                        className={`pb-2.5 text-xs font-medium transition-colors border-b-2 -mb-px cursor-pointer ${
+                                            active
+                                                ? 'border-orange-500 text-foreground'
+                                                : 'border-transparent text-muted-foreground hover:text-foreground'
+                                        }`}
+                                    >
+                                        {tab.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        {mainView === 'calls' ? (
+                            <CampaignRuns
+                                campaignId={campaignId}
+                                workflowId={campaign.workflow_id}
+                                searchParams={searchParams}
+                                campaignState={campaign.state}
+                            />
+                        ) : (
+                            <CampaignAnalytics campaignId={campaignId} campaign={campaign} />
+                        )}
+                    </div>
+                </div>
+
+                {/* Right Column: Controls, Setup & Activity Sidebar */}
+                <aside className="lg:col-span-1 lg:sticky lg:top-6 space-y-5">
+                    {/* Direct Primary Action Buttons */}
+                    {(['created', 'running', 'paused', 'completed', 'failed'].includes(campaign.state)) && (
+                        <div className="flex flex-col gap-2">
+                            {campaign.state === 'created' && (
+                                <Button
+                                    onClick={handleStart}
+                                    disabled={isExecutingAction}
+                                    className="w-full h-10 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold shadow-sm cursor-pointer"
+                                >
+                                    <Play className="h-3.5 w-3.5 mr-1.5 fill-current" />
+                                    Start Campaign
+                                </Button>
+                            )}
+
+                            {campaign.state === 'running' && (
+                                <Button
+                                    onClick={handlePause}
+                                    disabled={isExecutingAction}
+                                    className="w-full h-10 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold shadow-sm cursor-pointer"
+                                >
+                                    <Pause className="h-3.5 w-3.5 mr-1.5 fill-current" />
+                                    Pause Campaign
+                                </Button>
+                            )}
+
+                            {campaign.state === 'paused' && (
+                                <Button
+                                    onClick={handleResume}
+                                    disabled={isExecutingAction}
+                                    className="w-full h-10 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold shadow-sm cursor-pointer"
+                                >
+                                    <Play className="h-3.5 w-3.5 mr-1.5 fill-current" />
+                                    Resume Campaign
+                                </Button>
+                            )}
+
+                            {['completed', 'failed', 'paused'].includes(campaign.state) && (
+                                <Button
+                                    variant="outline"
+                                    onClick={openRedialDialog}
+                                    className="w-full h-10 rounded-lg text-xs font-medium cursor-pointer"
+                                >
+                                    <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+                                    Redial Unreached
+                                </Button>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Setup & Rules Card */}
+                    <div className="rounded-lg border border-border bg-card overflow-hidden">
+                        <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+                            <span className="text-xs font-medium text-foreground">Campaign Setup</span>
+                            {canEdit && (
                                 <button
-                                    onClick={handleWorkflowClick}
-                                    className="text-cta hover:underline font-bold text-left"
+                                    type="button"
+                                    onClick={() => router.push(`/campaigns/${campaignId}/edit`)}
+                                    className="inline-flex items-center gap-1 text-xs font-medium text-orange-600 dark:text-orange-400 hover:underline cursor-pointer"
+                                >
+                                    <Pencil className="h-3 w-3" />
+                                    Edit
+                                </button>
+                            )}
+                        </div>
+
+                        <div className="divide-y divide-border text-xs">
+                            <div className="px-4 py-3 flex items-center justify-between gap-3">
+                                <span className="inline-flex items-center gap-2 text-muted-foreground">
+                                    <Bot className="h-3.5 w-3.5" />
+                                    Voice Agent
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => router.push(`/agents/${campaign.workflow_id}`)}
+                                    className="inline-flex items-center gap-1 font-medium text-foreground hover:underline truncate cursor-pointer"
                                 >
                                     {campaign.workflow_name}
+                                    <ArrowUpRight className="h-3 w-3 text-muted-foreground shrink-0" />
                                 </button>
-                            </dd>
-                        </div>
-                        <div>
-                            <dt className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider">Source Type</dt>
-                            <dd className="mt-1 text-xs font-semibold capitalize">{campaign.source_type.replace('-', ' ')}</dd>
-                        </div>
-                        <div>
-                            <dt className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider">
-                                {campaign.source_type === 'csv' ? 'Source File' : 'Source Sheet'}
-                            </dt>
-                            <dd className="mt-1 text-xs font-semibold">
-                                {campaign.source_type === 'csv' ? (
-                                    <button
-                                        onClick={handleDownloadCsv}
-                                        className="text-cta hover:underline text-xs font-bold break-all text-left"
-                                    >
+                            </div>
+
+                            <div className="px-4 py-3 flex items-center justify-between gap-3">
+                                <span className="inline-flex items-center gap-2 text-muted-foreground">
+                                    <PhoneCall className="h-3.5 w-3.5" />
+                                    Simultaneous Calls
+                                </span>
+                                <span className="font-medium text-foreground tabular-nums">
+                                    {campaign.max_concurrency ? `${campaign.max_concurrency} calls` : 'Auto'}
+                                </span>
+                            </div>
+
+                            <div className="px-4 py-3 flex items-center justify-between gap-3">
+                                <span className="inline-flex items-center gap-2 text-muted-foreground">
+                                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                                    Auto-Retries
+                                </span>
+                                <span className="font-medium text-foreground">
+                                    {campaign.retry_config?.enabled
+                                        ? `${campaign.retry_config.max_retries}x · ${Math.round(
+                                              (campaign.retry_config.retry_delay_seconds ?? 120) / 60
+                                          )}m wait`
+                                        : 'Off'}
+                                </span>
+                            </div>
+
+                            <div className="px-4 py-3 flex items-center justify-between gap-3">
+                                <span className="inline-flex items-center gap-2 text-muted-foreground">
+                                    <ShieldCheck className="h-3.5 w-3.5" />
+                                    Safety Auto-Pause
+                                </span>
+                                <span className="font-medium text-foreground">
+                                    {campaign.circuit_breaker?.enabled
+                                        ? `${Math.round((campaign.circuit_breaker.failure_threshold ?? 0.5) * 100)}% limit`
+                                        : 'Off'}
+                                </span>
+                            </div>
+
+                            {campaign.source_type === 'csv' && campaign.source_id && (
+                                <div className="px-4 py-3 flex items-center justify-between gap-3">
+                                    <span className="inline-flex items-center gap-2 text-muted-foreground">
+                                        <FileSpreadsheet className="h-3.5 w-3.5" />
+                                        Contact File
+                                    </span>
+                                    <span className="font-medium text-foreground truncate max-w-[160px]" title={campaign.source_id}>
                                         {campaign.source_id.split('/').pop()}
-                                    </button>
-                                ) : (
-                                    <a
-                                        href={campaign.source_id}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="text-cta hover:underline text-xs font-bold break-all"
-                                    >
-                                        {campaign.source_id}
-                                    </a>
-                                )}
-                            </dd>
-                        </div>
-                        <div>
-                            <dt className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider">Telephony Configuration</dt>
-                            <dd className="mt-1 text-xs font-semibold">
-                                {campaign.telephony_configuration_id ? (
-                                    <button
-                                        onClick={() => router.push(`/telephony-configurations/${campaign.telephony_configuration_id}`)}
-                                        className="text-cta hover:underline font-bold text-left"
-                                    >
-                                        {campaign.telephony_configuration_name || `Configuration #${campaign.telephony_configuration_id}`}
-                                    </button>
-                                ) : (
-                                    <span className="text-muted-foreground/60">Not assigned</span>
-                                )}
-                            </dd>
-                        </div>
-                        <div>
-                            <dt className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider">State</dt>
-                            <dd className="mt-1 text-xs font-semibold capitalize">{campaign.state}</dd>
-                        </div>
-                        <div>
-                            <dt className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider">Contacts Progress</dt>
-                            <dd className="mt-1 text-xs font-bold text-foreground">
-                                {(() => {
-                                    const totalAudience = campaign.total_rows && campaign.total_rows > 0 ? campaign.total_rows : 0;
-                                    const completed = campaign.connected_leads_count ?? campaign.completed_calls_count ?? 0;
-                                    const rawFailed = campaign.unreached_leads_count ?? campaign.failed_rows ?? 0;
-                                    const failed = totalAudience > 0
-                                        ? Math.min(rawFailed, Math.max(0, totalAudience - completed))
-                                        : rawFailed;
-                                    const active = campaign.active_count ?? 0;
-                                    const retries = campaign.scheduled_retries_count ?? 0;
-                                    const resolved = Math.min(totalAudience, completed + failed);
-                                    const pct = totalAudience > 0 ? Math.min(100, Math.round((resolved / totalAudience) * 100)) : 0;
-                                    return `${resolved} / ${totalAudience} leads finished (${pct}%)${active > 0 ? ` • ${active} in flight` : ''}${retries > 0 ? ` • ${retries} in cool-down` : ''}`;
-                                })()}
-                            </dd>
-                        </div>
-                        <div>
-                            <dt className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider">Total Call Dials</dt>
-                            <dd className="mt-1 text-xs font-semibold text-foreground">
-                                {(() => {
-                                    const dials = Math.max(
-                                        campaign.executed_count ?? 0,
-                                        (campaign.completed_calls_count ?? 0) + (campaign.failed_calls_count ?? 0) + (campaign.unanswered_calls_count ?? 0) + (campaign.active_count ?? 0)
-                                    );
-                                    return `${dials} dials (${campaign.retry_attempts_count ?? 0} retries)`;
-                                })()}
-                            </dd>
-                        </div>
-                        {campaign.parent_campaign_id && (
-                            <div>
-                                <dt className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider">Redial Of</dt>
-                                <dd className="mt-1 text-xs font-semibold">
-                                    <button
-                                        onClick={() => router.push(`/campaigns/${campaign.parent_campaign_id}`)}
-                                        className="text-cta hover:underline font-bold text-left"
-                                    >
-                                        Campaign / Event #{campaign.parent_campaign_id}
-                                    </button>
-                                </dd>
-                            </div>
-                        )}
-                        {campaign.redialed_campaign_id && (
-                            <div>
-                                <dt className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider">Redialed As</dt>
-                                <dd className="mt-1 text-xs font-semibold">
-                                    <button
-                                        onClick={() => router.push(`/campaigns/${campaign.redialed_campaign_id}`)}
-                                        className="text-cta hover:underline font-bold text-left"
-                                    >
-                                        Campaign / Event #{campaign.redialed_campaign_id}
-                                    </button>
-                                </dd>
-                            </div>
-                        )}
-                        {campaign.started_at && (
-                            <div>
-                                <dt className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider">Started At</dt>
-                                <dd className="mt-1 text-xs font-semibold">
-                                    {formatDateTime(campaign.started_at, organizationTimezone)}
-                                </dd>
-                            </div>
-                        )}
-                        {campaign.completed_at && (
-                            <div>
-                                <dt className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider">Completed At</dt>
-                                <dd className="mt-1 text-xs font-semibold">
-                                    {formatDateTime(campaign.completed_at, organizationTimezone)}
-                                </dd>
-                            </div>
-                        )}
-                    </dl>
-                </div>
-
-                {/* Campaign Settings */}
-                <div className="border border-border bg-card rounded-xl p-5 hover:bg-card/90 transition-all shadow-xs space-y-4">
-                    <div>
-                        <h2 className="text-sm font-bold text-foreground">Campaign / Event Settings</h2>
-                        <p className="text-[10px] text-muted-foreground/60 mt-0.5">Concurrency and retry configuration</p>
-                    </div>
-                    <div className="space-y-4 pt-2 border-t border-border/40">
-                        {/* Concurrency Setting */}
-                        <div>
-                            <dt className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider">Max Concurrent Calls</dt>
-                            <dd className="mt-1 text-xs font-semibold text-foreground">
-                                {campaign.max_concurrency ? (
-                                    <span>{campaign.max_concurrency}</span>
-                                ) : (
-                                    <span className="text-muted-foreground/60">Using organization default</span>
-                                )}
-                            </dd>
-                        </div>
-
-                        {/* Retry Configuration */}
-                        <div className="space-y-2">
-                            <div className="flex items-center justify-between">
-                                <span className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider">Retries Enabled</span>
-                                {campaign.retry_config.enabled ? (
-                                    <Badge variant="default" className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-1.5">
-                                        <Check className="h-2.5 w-2.5" />
-                                        Enabled
-                                    </Badge>
-                                ) : (
-                                    <Badge variant="secondary" className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-1.5">
-                                        <X className="h-2.5 w-2.5" />
-                                        Disabled
-                                    </Badge>
-                                )}
-                            </div>
-
-                            {campaign.retry_config.enabled && (
-                                <div className="grid grid-cols-3 gap-2 p-3 bg-muted/30 border border-border/50 rounded-xl mt-1.5">
-                                    <div>
-                                        <dt className="text-[9px] font-bold text-muted-foreground/50 uppercase">Max Retries</dt>
-                                        <dd className="mt-0.5 text-xs font-bold text-foreground">{campaign.retry_config.max_retries}</dd>
-                                    </div>
-                                    <div>
-                                        <dt className="text-[9px] font-bold text-muted-foreground/50 uppercase">Delay</dt>
-                                        <dd className="mt-0.5 text-xs font-bold text-foreground">{campaign.retry_config.retry_delay_seconds}s</dd>
-                                    </div>
-                                    <div>
-                                        <dt className="text-[9px] font-bold text-muted-foreground/50 uppercase">Retry On</dt>
-                                        <dd className="mt-0.5 flex flex-wrap gap-1">
-                                            {campaign.retry_config.retry_on_busy && (
-                                                <Badge variant="outline" className="text-[9px] px-1 py-0 font-bold uppercase">Busy</Badge>
-                                            )}
-                                            {campaign.retry_config.retry_on_no_answer && (
-                                                <Badge variant="outline" className="text-[9px] px-1 py-0 font-bold uppercase">No Answer</Badge>
-                                            )}
-                                            {campaign.retry_config.retry_on_voicemail && (
-                                                <Badge variant="outline" className="text-[9px] px-1 py-0 font-bold uppercase">Voicemail</Badge>
-                                            )}
-                                        </dd>
-                                    </div>
+                                    </span>
                                 </div>
                             )}
-                        </div>
 
-                        {/* Call Schedule */}
-                        <div className="space-y-2 pt-2 border-t border-border/40">
-                            <div className="flex items-center justify-between">
-                                <span className="text-[10px] font-bold text-muted-foreground/60 uppercase tracking-wider">Call Schedule</span>
-                                <div className="flex items-center gap-2">
-                                    {campaign.schedule_config?.enabled ? (
-                                        <Badge variant="default" className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-1.5">
-                                            <Clock className="h-2.5 w-2.5" />
-                                            Enabled
-                                        </Badge>
-                                    ) : (
-                                        <Badge variant="secondary" className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-1.5">
-                                            <X className="h-2.5 w-2.5" />
-                                            Not configured
-                                        </Badge>
-                                    )}
-                                </div>
-                            </div>
-
-                            {campaign.schedule_config?.enabled && (
-                                <div className="p-3 bg-muted/30 border border-border/50 rounded-xl space-y-2 mt-1.5">
-                                    <div>
-                                        <dt className="text-[9px] font-bold text-muted-foreground/50 uppercase">Timezone</dt>
-                                        <dd className="mt-0.5 text-xs font-semibold text-foreground">{campaign.schedule_config.timezone.replace(/_/g, ' ')}</dd>
-                                    </div>
-                                    <div>
-                                        <dt className="text-[9px] font-bold text-muted-foreground/50 uppercase">Time Slots</dt>
-                                        <dd className="mt-1 flex flex-wrap gap-1.5">
-                                            {campaign.schedule_config.slots.map((slot, index) => {
-                                                const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-                                                return (
-                                                    <div key={index} className="flex items-center gap-1 text-xs">
-                                                        <Badge variant="outline" className="text-[9px] px-1 py-0 font-bold uppercase">{dayNames[slot.day_of_week]}</Badge>
-                                                        <span className="font-semibold">{slot.start_time} - {slot.end_time}</span>
-                                                    </div>
-                                                );
-                                            })}
-                                        </dd>
-                                    </div>
+                            {campaign.started_at && (
+                                <div className="px-4 py-3 flex items-center justify-between gap-3">
+                                    <span className="text-muted-foreground">Started</span>
+                                    <span className="font-medium text-foreground tabular-nums">
+                                        {formatDateTime(campaign.started_at, organizationTimezone)}
+                                    </span>
                                 </div>
                             )}
-                        </div>
-                    </div>
-                </div>
-            </div>
 
-            {/* Campaign Analytics */}
-            <CampaignAnalytics campaignId={campaignId} campaign={campaign} />
+                            {campaign.completed_at && (
+                                <div className="px-4 py-3 flex items-center justify-between gap-3">
+                                    <span className="text-muted-foreground">Completed</span>
+                                    <span className="font-medium text-foreground tabular-nums">
+                                        {formatDateTime(campaign.completed_at, organizationTimezone)}
+                                    </span>
+                                </div>
+                            )}
 
-            {/* Activity Log */}
-            <div className="border border-border bg-card rounded-xl p-5 hover:bg-card/90 transition-all shadow-xs space-y-4">
-                <div>
-                    <h2 className="text-sm font-bold text-foreground">Activity Log</h2>
-                    <p className="text-[10px] text-muted-foreground/60 mt-0.5">Recent state transitions and failures. Newest first.</p>
-                </div>
-                <div className="pt-2 border-t border-border/40">
-                    {sortedLogs.length === 0 ? (
-                        <p className="text-xs text-muted-foreground/60 font-semibold py-4 text-center">No events recorded yet.</p>
-                    ) : (
-                        <ul className="space-y-3">
-                            {sortedLogs.map((entry, idx) => (
-                                <li
-                                    key={`${entry.ts}-${idx}`}
-                                    className="flex gap-3 border-b border-border/40 last:border-b-0 pb-3 last:pb-0"
-                                >
-                                    <div className="mt-0.5 shrink-0">{getLogIcon(entry.level, entry.event)}</div>
-                                    <div className="flex-1 min-w-0">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <Badge variant={getLogBadgeVariant(entry.level, entry.event)} className="text-[9px] px-1.5 py-0.5 font-bold uppercase tracking-wider">
-                                                {entry.level}
-                                            </Badge>
-                                            {getEventBadge(entry.event)}
-                                            <code className="text-xs font-semibold text-muted-foreground font-mono">
-                                                {entry.event}
-                                            </code>
-                                            <span className="text-[10px] text-muted-foreground/60 font-bold">
-                                                {formatLogTimestamp(entry.ts)}
+                            <div className="px-4 py-3 space-y-2">
+                                <span className="inline-flex items-center gap-2 text-muted-foreground">
+                                    <Clock className="h-3.5 w-3.5" />
+                                    Calling Hours
+                                </span>
+                                {campaign.schedule_config?.enabled && campaign.schedule_config.slots?.length ? (
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {campaign.schedule_config.slots.map((slot, i) => (
+                                            <span
+                                                key={i}
+                                                className="rounded-md border border-border bg-muted/30 px-2 py-0.5 text-[11px] text-foreground tabular-nums"
+                                            >
+                                                {DAYS[slot.day_of_week] ?? `D${slot.day_of_week}`} {slot.start_time}–{slot.end_time}
                                             </span>
-                                        </div>
-                                        <p className="text-xs mt-1 text-foreground font-medium leading-relaxed break-words">{entry.message}</p>
-                                        {entry.details && Object.keys(entry.details).length > 0 && (
-                                            <details className="mt-1.5">
-                                                <summary className="text-[10px] text-muted-foreground/60 font-bold uppercase tracking-wider cursor-pointer hover:text-foreground">
-                                                    Details
-                                                </summary>
-                                                <pre className="mt-1.5 text-xs bg-muted/65 border border-border/50 rounded-xl p-3 overflow-x-auto whitespace-pre-wrap break-words font-mono">
-                                                    {JSON.stringify(entry.details, null, 2)}
-                                                </pre>
-                                            </details>
-                                        )}
+                                        ))}
                                     </div>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </div>
+                                ) : (
+                                    <p className="font-medium text-foreground">Anytime (24/7)</p>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Recent Activity Card */}
+                    <div className="rounded-lg border border-border bg-card overflow-hidden">
+                        <div className="px-4 py-3 border-b border-border flex items-center justify-between">
+                            <span className="text-xs font-medium text-foreground">Activity</span>
+                            <span className="text-[11px] text-muted-foreground tabular-nums">
+                                {sortedLogs.length} {sortedLogs.length === 1 ? 'event' : 'events'}
+                            </span>
+                        </div>
+
+                        {sortedLogs.length === 0 ? (
+                            <div className="p-6 text-center text-xs text-muted-foreground">
+                                No activity recorded yet.
+                            </div>
+                        ) : (
+                            <div className="divide-y divide-border">
+                                {visibleLogs.map((entry, idx) => (
+                                    <div key={`${entry.ts}-${idx}`} className="px-4 py-3 flex items-start gap-2.5">
+                                        <span
+                                            className={`mt-1.5 h-1.5 w-1.5 rounded-full shrink-0 ${
+                                                entry.level === 'error'
+                                                    ? 'bg-rose-500'
+                                                    : entry.level === 'warning'
+                                                    ? 'bg-amber-500'
+                                                    : 'bg-emerald-500'
+                                            }`}
+                                        />
+                                        <div className="min-w-0 flex-1 space-y-0.5">
+                                            <p className="text-xs text-foreground leading-snug break-words">
+                                                {(entry.event && CUSTOMER_EVENT_LABELS[entry.event]) || entry.message}
+                                            </p>
+                                            <p className="text-[11px] text-muted-foreground tabular-nums">
+                                                {formatDateTime(entry.ts, organizationTimezone)}
+                                            </p>
+                                        </div>
+                                    </div>
+                                ))}
+                                {sortedLogs.length > 5 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowAllLogs((prev) => !prev)}
+                                        className="w-full py-2.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/30 transition-colors cursor-pointer"
+                                    >
+                                        {showAllLogs ? 'Show less' : `Show all ${sortedLogs.length} events`}
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                </aside>
             </div>
 
-            {/* Workflow Runs */}
-            <div className="w-full">
-                <CampaignRuns
-                    campaignId={campaignId}
-                    workflowId={campaign.workflow_id}
-                    searchParams={searchParams}
-                    campaignState={campaign.state}
-                />
-            </div>
-
+            {/* Redial Dialog */}
             <Dialog open={isRedialDialogOpen} onOpenChange={setIsRedialDialogOpen}>
-                <DialogContent className="max-w-md rounded-xl bg-background border border-border shadow-lg p-6">
+                <DialogContent className="max-w-md rounded-lg bg-card border border-border p-6">
                     <DialogHeader className="space-y-1.5">
-                        <DialogTitle className="text-base font-bold text-foreground">Redial Campaign / Event</DialogTitle>
+                        <DialogTitle className="text-base font-semibold text-foreground">
+                            Redial Unreached Contacts
+                        </DialogTitle>
                         <DialogDescription className="text-xs text-muted-foreground leading-relaxed">
-                            Creates a new campaign / event that re-dials unique subscribers whose
-                            last call ended with one of the selected outcomes. Subscribers
-                            who were successfully reached on a retry are skipped.
+                            Creates a follow-up campaign for contacts who weren&apos;t reached. Anyone who already
+                            answered is skipped.
                         </DialogDescription>
                     </DialogHeader>
                     <div className="space-y-4 py-2">
                         <div className="space-y-1.5">
-                            <Label htmlFor="redial-name" className="text-xs font-bold text-foreground">Name</Label>
+                            <Label htmlFor="redial-name" className="text-xs font-medium">
+                                Follow-up Campaign Name
+                            </Label>
                             <Input
                                 id="redial-name"
                                 value={redialName}
                                 onChange={(e) => setRedialName(e.target.value)}
-                                placeholder="Campaign / event name"
-                                className="h-9 rounded-lg border-border bg-background text-xs"
+                                className="h-9 text-xs"
                             />
                         </div>
-                        <div className="space-y-3">
-                            <Label className="text-xs font-bold text-foreground">Redial when last call was</Label>
-                            <div className="space-y-2 bg-muted/30 border border-border/50 rounded-xl p-4">
-                                <div className="flex items-center gap-2.5">
-                                    <Checkbox
-                                        id="redial-voicemail"
-                                        checked={redialOnVoicemail}
-                                        onCheckedChange={(v) => setRedialOnVoicemail(v === true)}
-                                    />
-                                    <Label htmlFor="redial-voicemail" className="text-xs font-semibold text-foreground cursor-pointer">
-                                        Voicemail
-                                    </Label>
-                                </div>
-                                <div className="flex items-center gap-2.5 pt-2 border-t border-border/40">
-                                    <Checkbox
-                                        id="redial-no-answer"
-                                        checked={redialOnNoAnswer}
-                                        onCheckedChange={(v) => setRedialOnNoAnswer(v === true)}
-                                    />
-                                    <Label htmlFor="redial-no-answer" className="text-xs font-semibold text-foreground cursor-pointer">
-                                        No Answer
-                                    </Label>
-                                </div>
-                                <div className="flex items-center gap-2.5 pt-2 border-t border-border/40">
-                                    <Checkbox
-                                        id="redial-busy"
-                                        checked={redialOnBusy}
-                                        onCheckedChange={(v) => setRedialOnBusy(v === true)}
-                                    />
-                                    <Label htmlFor="redial-busy" className="text-xs font-semibold text-foreground cursor-pointer">
-                                        Busy
-                                    </Label>
-                                </div>
-                                <div className="flex items-center gap-2.5 pt-2 border-t border-border/40">
-                                    <Checkbox
-                                        id="redial-failed"
-                                        checked={redialOnFailed}
-                                        onCheckedChange={(v) => setRedialOnFailed(v === true)}
-                                    />
-                                    <Label htmlFor="redial-failed" className="text-xs font-semibold text-foreground cursor-pointer">
-                                        Failed (Carrier / Telephony Error)
-                                    </Label>
-                                </div>
+                        <div className="space-y-2">
+                            <Label className="text-xs font-medium">Include contacts whose last call was</Label>
+                            <div className="grid grid-cols-2 gap-2.5">
+                                {[
+                                    { id: 'r-noanswer', label: 'No Answer', checked: redialOnNoAnswer, set: setRedialOnNoAnswer },
+                                    { id: 'r-busy', label: 'Busy Signal', checked: redialOnBusy, set: setRedialOnBusy },
+                                    { id: 'r-vm', label: 'Voicemail', checked: redialOnVoicemail, set: setRedialOnVoicemail },
+                                    { id: 'r-fail', label: 'Failed', checked: redialOnFailed, set: setRedialOnFailed },
+                                ].map((item) => (
+                                    <label
+                                        key={item.id}
+                                        htmlFor={item.id}
+                                        className="flex items-center gap-2 rounded-md border border-border px-3 py-2 text-xs cursor-pointer hover:bg-muted/30"
+                                    >
+                                        <Checkbox
+                                            id={item.id}
+                                            checked={item.checked}
+                                            onCheckedChange={(v) => item.set(Boolean(v))}
+                                        />
+                                        <span>{item.label}</span>
+                                    </label>
+                                ))}
                             </div>
                         </div>
                     </div>
-                    <DialogFooter className="mt-4 gap-3">
-                        <Button
-                            variant="outline"
-                            onClick={() => setIsRedialDialogOpen(false)}
-                            disabled={isRedialing}
-                            className="h-9 px-4 rounded-lg text-xs font-semibold"
-                        >
+                    <DialogFooter className="gap-2">
+                        <Button variant="outline" onClick={() => setIsRedialDialogOpen(false)} className="h-9 text-xs">
                             Cancel
                         </Button>
-                        <Button onClick={handleRedial} disabled={isRedialing} className="h-9 px-4 rounded-lg bg-cta text-cta-foreground hover:bg-cta/90 shadow-sm font-semibold text-xs cursor-pointer">
-                            {isRedialing ? 'Creating...' : 'Create Redial Campaign / Event'}
+                        <Button
+                            onClick={handleRedial}
+                            disabled={isRedialing}
+                            className="h-9 px-4 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-medium cursor-pointer"
+                        >
+                            {isRedialing ? 'Creating...' : 'Create Follow-up'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

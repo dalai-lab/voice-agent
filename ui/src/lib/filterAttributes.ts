@@ -141,6 +141,7 @@ export function createFilterAttributes(
 // Default workflow filter attributes
 export const workflowFilterAttributes = createFilterAttributes([
   "callerNumber",
+  "calledNumber",
   "dateRange",
   "dispositionCode",
   "duration",

@@ -1,4 +1,4 @@
-import { AlertCircle, Calendar, CheckSquare, Hash, ListFilter, Radio, RefreshCw, Tag, X } from "lucide-react";
+import { AlertCircle, Bot, Calendar, CheckSquare, Clock, Hash, ListFilter, Phone, Radio, RefreshCw, Tag, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { DateRangeFilter } from "@/components/filters/DateRangeFilter";
@@ -157,7 +157,11 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
     });
   };
 
-  const getFilterIcon = (type: FilterAttribute["type"]) => {
+  const getFilterIcon = (type: FilterAttribute["type"], id?: string) => {
+    const key = (id || "").toLowerCase();
+    if (key.includes("phone") || key.includes("caller")) return <Phone className="h-4 w-4" />;
+    if (key.includes("duration")) return <Clock className="h-4 w-4" />;
+    if (key.includes("workflow") || key.includes("agent")) return <Bot className="h-4 w-4" />;
     switch (type) {
       case "dateRange":
         return <Calendar className="h-4 w-4" />;
@@ -342,13 +346,13 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
             }}
           >
             <SelectTrigger className="h-8 text-xs border border-border/80 bg-background/60 hover:bg-accent/40 rounded-lg px-2.5 min-w-[180px] max-w-[240px]">
-              <SelectValue placeholder="+ Filter by attribute..." />
+              <SelectValue placeholder="+ Add filter..." />
             </SelectTrigger>
             <SelectContent className="border border-border bg-popover rounded-xl shadow-md">
               {availableAttributesForAdding.map((attr) => (
                 <SelectItem key={attr.id} value={attr.id} className="rounded-lg text-xs cursor-pointer">
                   <div className="flex items-center gap-2">
-                    {getFilterIcon(attr.type)}
+                    {getFilterIcon(attr.type, attr.id)}
                     <span>{attr.label}</span>
                   </div>
                 </SelectItem>
@@ -360,11 +364,11 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" className="h-8 rounded-lg text-xs font-medium px-2.5 bg-background/60 hover:bg-accent/40 border-border/80 text-muted-foreground hover:text-foreground">
-                Templates
+                Quick filters
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-[240px] border border-border bg-popover rounded-xl shadow-md p-1.5">
-              <DropdownMenuLabel className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/60 px-2 py-1">Filter Templates</DropdownMenuLabel>
+              <DropdownMenuLabel className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/60 px-2 py-1">Quick Filters</DropdownMenuLabel>
               <DropdownMenuSeparator className="bg-border/60 my-1" />
               {filterTemplates.map((template) => (
                 <DropdownMenuItem
@@ -442,7 +446,7 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
                 onClick={() => toggleFilterExpanded(index)}
               >
                 <div className="text-muted-foreground">
-                  {getFilterIcon(filter.attribute.type)}
+                  {getFilterIcon(filter.attribute.type, filter.attribute.id)}
                 </div>
                 <span className="font-semibold text-foreground">{filter.attribute.label}:</span>
                 {!expandedFilters.has(index) && (

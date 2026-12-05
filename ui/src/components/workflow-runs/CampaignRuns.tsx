@@ -248,8 +248,8 @@ export function CampaignRuns({ campaignId, workflowId, searchParams, campaignSta
             onSort={handleSort}
             workflowId={workflowId}
             onReload={handleReload}
-            title="Campaign Workflow Runs"
-            emptyMessage="No workflow runs found for this campaign"
+            hideHeader
+            emptyMessage="No calls recorded for this campaign yet"
         />
     );
 }

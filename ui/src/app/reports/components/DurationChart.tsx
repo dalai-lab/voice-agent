@@ -4,13 +4,11 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import { Clock } from 'lucide-react';
 
 interface DurationData {
   bucket: string;
@@ -24,73 +22,77 @@ interface DurationChartProps {
   data: DurationData[];
 }
 
-const COLORS = {
-  '0-10': '#312e81',    // indigo-900
-  '10-30': '#4338ca',   // indigo-700
-  '30-60': '#4f46e5',   // indigo-600
-  '60-120': '#6366f1',  // indigo-500
-  '120-180': '#818cf8', // indigo-400
-  '>180': '#a5b4fc',    // indigo-300
-};
+function CustomTooltip({ active, payload }: any) {
+  if (!active || !payload?.length) return null;
+  const item = payload[0].payload;
+  return (
+    <div className="rounded-lg border border-border bg-card px-3 py-2 shadow-sm text-xs">
+      <p className="font-medium text-foreground">{item.bucket}</p>
+      <p className="text-muted-foreground tabular-nums mt-0.5">
+        {item.count.toLocaleString()} calls ({item.percentage.toFixed(1)}%)
+      </p>
+    </div>
+  );
+}
 
 export function DurationChart({ data }: DurationChartProps) {
-  const chartData = data.map((item) => ({
-    ...item,
-    label: `${item.bucket}s`,
-    fill: COLORS[item.bucket as keyof typeof COLORS] || '#6366f1',
-  }));
-
-  const CustomTooltip = ({ active, payload }: { active?: boolean; payload?: Array<{ payload: DurationData & { label: string; fill: string } }> }) => {
-    if (active && payload && payload[0]) {
-      const item = payload[0].payload;
-      return (
-        <div className="bg-popover border border-border rounded-lg shadow-lg p-3 text-xs space-y-1">
-          <p className="font-semibold text-popover-foreground">{item.label}</p>
-          <p className="text-muted-foreground">Calls: <span className="text-popover-foreground font-mono">{item.count}</span></p>
-          <p className="text-muted-foreground"><span className="text-popover-foreground font-semibold">{item.percentage}%</span> of total</p>
-        </div>
-      );
-    }
-    return null;
-  };
+  const total = data.reduce((acc, d) => acc + d.count, 0);
 
   return (
-    <div className="p-5 rounded-xl border border-border/60 bg-card/30 shadow-xs space-y-4">
+    <div className="rounded-lg border border-border bg-card p-5 flex flex-col justify-between gap-4">
       <div className="flex items-center justify-between">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-          <Clock className="w-3.5 h-3.5 text-emerald-400" />
-          Call Duration Distribution
-        </h3>
+        <div>
+          <h3 className="text-sm font-medium text-foreground">Call Duration</h3>
+          <p className="text-xs text-muted-foreground">Distribution across length buckets</p>
+        </div>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {total.toLocaleString()} calls
+        </span>
       </div>
 
       {data.length === 0 ? (
-        <div className="h-[280px] flex items-center justify-center text-muted-foreground text-xs font-medium">
-          No duration data available for this range
+        <div className="h-56 flex items-center justify-center text-xs text-muted-foreground">
+          No duration data for this date
         </div>
       ) : (
-        <div className="h-[280px]">
+        <div className="h-52 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart
-              data={chartData}
-              margin={{ top: 10, right: 20, left: 0, bottom: 20 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" stroke="#262626" vertical={false} />
+            <BarChart data={data} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
+              <defs>
+                <linearGradient id="durationBarGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#f97316" stopOpacity={0.95} />
+                  <stop offset="100%" stopColor="#f97316" stopOpacity={0.55} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid
+                strokeDasharray="3 3"
+                vertical={false}
+                stroke="currentColor"
+                className="text-border"
+              />
               <XAxis
-                dataKey="label"
-                tick={{ fontSize: 10, fill: '#888' }}
-                stroke="#333"
+                dataKey="bucket"
+                axisLine={false}
+                tickLine={false}
+                tick={{ fontSize: 11, fill: '#71717a' }}
+                dy={6}
               />
               <YAxis
-                tick={{ fontSize: 10, fill: '#888' }}
-                stroke="#333"
+                axisLine={false}
+                tickLine={false}
+                tick={{ fontSize: 11, fill: '#71717a' }}
                 allowDecimals={false}
               />
-              <Tooltip content={<CustomTooltip />} />
-              <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-                {chartData.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={entry.fill} />
-                ))}
-              </Bar>
+              <Tooltip
+                content={<CustomTooltip />}
+                cursor={{ fill: 'currentColor', opacity: 0.05 }}
+              />
+              <Bar
+                dataKey="count"
+                fill="url(#durationBarGrad)"
+                radius={[6, 6, 0, 0]}
+                maxBarSize={42}
+              />
             </BarChart>
           </ResponsiveContainer>
         </div>

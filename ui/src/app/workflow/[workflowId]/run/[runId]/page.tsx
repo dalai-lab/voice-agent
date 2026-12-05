@@ -11,7 +11,7 @@ import {
     Pause,
     Play,
     Sparkles,
-    Video,
+    Volume2,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -31,9 +31,11 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/componen
 import { Skeleton } from '@/components/ui/skeleton';
 import { ConversationRailFrame, RealtimeFeedback, WorkflowRunLogs } from '@/components/workflow/conversation';
 import { CustomerTranscriptPanel } from '@/components/workflow/conversation/CustomerTranscriptPanel';
+import { extractSpeechSegments, type SpeechSegment } from '@/components/workflow/conversation/audioTranscriptSync';
 import { PostHogEvent } from '@/constants/posthog-events';
 import { WORKFLOW_RUN_MODES } from '@/constants/workflowRunModes';
 import { useOrganizationTimezone } from '@/hooks/useOrganizationTimezone';
+import { getDispositionBadge } from '@/lib/dispositionLabels';
 import { useAuth } from '@/lib/auth';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { formatDateTime } from '@/lib/dateTime';
@@ -159,7 +161,7 @@ function buildWaveformPeaks(audioBuffer: AudioBuffer) {
     });
 }
 
-async function loadWaveformPeaks(url: string) {
+async function loadWaveformPeaks(url: string, role: 'user' | 'assistant') {
     const response = await fetch(url);
     const audioData = await response.arrayBuffer();
     const AudioContextConstructor =
@@ -172,7 +174,11 @@ async function loadWaveformPeaks(url: string) {
     const audioContext = new AudioContextConstructor();
     try {
         const decoded = await audioContext.decodeAudioData(audioData);
-        return buildWaveformPeaks(decoded);
+        return {
+            peaks: buildWaveformPeaks(decoded),
+            segments: extractSpeechSegments(decoded, role),
+            duration: decoded.duration,
+        };
     } finally {
         void audioContext.close();
     }
@@ -219,7 +225,7 @@ function WaveformLane({
                         key={`${track}-${index}`}
                         className={cn(
                             'min-h-1 flex-1 rounded-full',
-                            track === 'user' ? 'bg-sky-500' : 'bg-emerald-500'
+                            track === 'user' ? 'bg-blue-500' : 'bg-orange-500'
                         )}
                         style={{ height: `${Math.round(peak * 100)}%` }}
                     />
@@ -234,9 +240,17 @@ function WaveformLane({
 function SplitTracksSection({
     userRecordingUrl,
     botRecordingUrl,
+    onTimeUpdate,
+    seekRequest,
+    onLoadingChange,
+    onSegmentsReady,
 }: {
     userRecordingUrl: string;
     botRecordingUrl: string;
+    onTimeUpdate?: (time: number) => void;
+    seekRequest?: { time: number; seq: number } | null;
+    onLoadingChange?: (loading: boolean) => void;
+    onSegmentsReady?: (segments: SpeechSegment[], duration: number) => void;
 }) {
     const userAudioRef = useRef<HTMLAudioElement | null>(null);
     const botAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -250,6 +264,9 @@ function SplitTracksSection({
         bot: null,
     });
     const [isLoading, setIsLoading] = useState(true);
+    useEffect(() => {
+        onLoadingChange?.(isLoading);
+    }, [isLoading, onLoadingChange]);
     const [isPlaying, setIsPlaying] = useState(false);
     const [progress, setProgress] = useState(0);
     const [playbackMode, setPlaybackMode] = useState<SplitTrackPlaybackMode>('both');
@@ -301,13 +318,25 @@ function SplitTracksSection({
                 setSignedUrls({ user: userUrl, bot: botUrl });
                 if (!userUrl || !botUrl) return;
 
-                const [userPeaks, botPeaks] = await Promise.all([
-                    loadWaveformPeaks(userUrl),
-                    loadWaveformPeaks(botUrl),
+                const [userData, botData] = await Promise.all([
+                    loadWaveformPeaks(userUrl, 'user'),
+                    loadWaveformPeaks(botUrl, 'assistant'),
                 ]);
 
                 if (isActive) {
-                    setPeaks({ user: userPeaks, bot: botPeaks });
+                    setPeaks({
+                        user: userData?.peaks ?? null,
+                        bot: botData?.peaks ?? null,
+                    });
+                    const combinedSegments = [
+                        ...(userData?.segments ?? []),
+                        ...(botData?.segments ?? []),
+                    ].sort((a, b) => a.start - b.start);
+                    const maxDuration = Math.max(
+                        userData?.duration ?? 0,
+                        botData?.duration ?? 0
+                    );
+                    onSegmentsReady?.(combinedSegments, maxDuration);
                 }
             } catch (error) {
                 console.error('Error loading split track waveforms:', error);
@@ -345,12 +374,33 @@ function SplitTracksSection({
             const { duration, currentTime } = getAudioTimelineState(activeAudios);
 
             setProgress(duration > 0 ? Math.min(1, currentTime / duration) : 0);
+            onTimeUpdate?.(currentTime);
             frameId = window.requestAnimationFrame(updateProgress);
         };
 
         frameId = window.requestAnimationFrame(updateProgress);
         return () => window.cancelAnimationFrame(frameId);
-    }, [isPlaying, playbackMode]);
+    }, [isPlaying, playbackMode, onTimeUpdate]);
+
+    useEffect(() => {
+        if (!seekRequest || !canPlay) return;
+        const activeAudios = getPlaybackAudios(playbackMode);
+        if (activeAudios.length === 0) return;
+        const { duration } = getAudioTimelineState(activeAudios);
+        const targetTime = Math.max(0, duration > 0 ? Math.min(duration, seekRequest.time) : seekRequest.time);
+        [userAudioRef.current, botAudioRef.current].forEach((audio) => {
+            if (!audio) return;
+            const maxTime = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : targetTime;
+            audio.currentTime = Math.min(targetTime, maxTime);
+        });
+        setProgress(duration > 0 ? Math.min(1, targetTime / duration) : 0);
+        onTimeUpdate?.(targetTime);
+        if (!isPlaying) {
+            Promise.all(activeAudios.map((audio) => audio.play()))
+                .then(() => setIsPlaying(true))
+                .catch(() => setIsPlaying(false));
+        }
+    }, [seekRequest]);
 
     const pauseTracks = () => {
         userAudioRef.current?.pause();
@@ -444,6 +494,7 @@ function SplitTracksSection({
             if (userAudioRef.current) userAudioRef.current.currentTime = newTime;
             if (botAudioRef.current) botAudioRef.current.currentTime = newTime;
             setProgress(percentage);
+            onTimeUpdate?.(newTime);
         }
     };
 
@@ -477,7 +528,7 @@ function SplitTracksSection({
     const playbackTargetLabel = playbackMode === 'both' ? 'split tracks' : `${playbackMode} track`;
 
     return (
-        <div className="border border-border bg-card/30 backdrop-blur-md rounded-xl p-5 shadow-xs space-y-4">
+        <div className="rounded-lg border border-border bg-card p-5 space-y-4">
             <audio
                 ref={userAudioRef}
                 src={signedUrls.user ?? undefined}
@@ -492,28 +543,35 @@ function SplitTracksSection({
                 className="hidden"
                 onEnded={handleTrackEnded}
             />
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-3">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground">Audio Recording</span>
-                <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-1.5 border border-border bg-secondary/35 rounded-lg p-0.5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+                <div className="flex items-center gap-2.5">
+                    <span className="text-sm font-medium text-foreground">Audio Recording</span>
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground capitalize">
+                        {playbackTargetLabel}
+                    </span>
+                </div>
+                <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-0.5 border border-border bg-muted/40 rounded-lg p-0.5">
                         <button
                             type="button"
                             onClick={() => handleTrackButtonClick('user')}
                             className={cn(
-                                'px-2.5 py-1 text-[10px] font-bold rounded-md transition-colors cursor-pointer',
-                                userTrackActive ? 'bg-sky-500/10 text-sky-500' : 'text-muted-foreground'
+                                'inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer',
+                                userTrackActive ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
                             )}
                         >
+                            <span className={cn('h-1.5 w-1.5 rounded-full', userTrackActive ? 'bg-blue-500' : 'bg-muted-foreground/40')} />
                             User
                         </button>
                         <button
                             type="button"
                             onClick={() => handleTrackButtonClick('bot')}
                             className={cn(
-                                'px-2.5 py-1 text-[10px] font-bold rounded-md transition-colors cursor-pointer',
-                                botTrackActive ? 'bg-emerald-500/10 text-emerald-500' : 'text-muted-foreground'
+                                'inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer',
+                                botTrackActive ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
                             )}
                         >
+                            <span className={cn('h-1.5 w-1.5 rounded-full', botTrackActive ? 'bg-orange-500' : 'bg-muted-foreground/40')} />
                             Bot
                         </button>
                     </div>
@@ -521,14 +579,14 @@ function SplitTracksSection({
                         <button
                             type="button"
                             onClick={() => downloadFile(userRecordingUrl)}
-                            className="flex items-center gap-1 px-2.5 py-1 border border-border bg-secondary/20 hover:bg-muted text-[10px] font-semibold text-foreground rounded-lg transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 border border-border bg-background hover:bg-muted text-xs font-medium text-foreground rounded-lg transition-colors cursor-pointer"
                         >
                             <Download className="w-3 h-3 text-muted-foreground" /> User
                         </button>
                         <button
                             type="button"
                             onClick={() => downloadFile(botRecordingUrl)}
-                            className="flex items-center gap-1 px-2.5 py-1 border border-border bg-secondary/20 hover:bg-muted text-[10px] font-semibold text-foreground rounded-lg transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 border border-border bg-background hover:bg-muted text-xs font-medium text-foreground rounded-lg transition-colors cursor-pointer"
                         >
                             <Download className="w-3 h-3 text-muted-foreground" /> Bot
                         </button>
@@ -542,8 +600,10 @@ function SplitTracksSection({
                     onClick={togglePlayback}
                     disabled={!canPlay}
                     className={cn(
-                        'h-9 w-9 flex items-center justify-center rounded-lg border transition-colors cursor-pointer shrink-0',
-                        isPlaying ? 'bg-cta text-cta-foreground border-cta' : 'bg-secondary/40 border-border hover:bg-muted text-foreground'
+                        'h-10 w-10 flex items-center justify-center rounded-full transition-colors cursor-pointer shrink-0',
+                        canPlay
+                            ? 'bg-orange-500 text-white hover:bg-orange-600 shadow-xs'
+                            : 'bg-muted text-muted-foreground cursor-not-allowed'
                     )}
                 >
                     {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
@@ -551,25 +611,27 @@ function SplitTracksSection({
                 <div
                     ref={timelineRef}
                     className={cn(
-                        "relative h-24 min-w-0 flex-1 overflow-hidden rounded-lg border border-border/75 bg-secondary/15 transition-colors",
-                        canPlay ? "cursor-pointer hover:border-border" : "opacity-50 cursor-not-allowed"
+                        "relative h-24 min-w-0 flex-1 overflow-hidden rounded-lg border border-border bg-muted/20 transition-colors",
+                        canPlay ? "cursor-pointer hover:border-foreground/20" : "opacity-50 cursor-not-allowed"
                     )}
                     onMouseDown={canPlay ? handleMouseDown : undefined}
                 >
-                    <div className="absolute left-3 right-3 top-1/2 h-px bg-border/40" />
+                    <div className="absolute left-3 right-3 top-1/2 h-px bg-border/60" />
                     <WaveformLane peaks={peaks.user} track="user" position="top" isActive={userTrackActive} />
                     <WaveformLane peaks={peaks.bot} track="bot" position="bottom" isActive={botTrackActive} />
                     {canPlay && (
                         <div className="pointer-events-none absolute inset-x-3 inset-y-2">
                             <div
-                                className="absolute top-0 bottom-0 w-0.5 bg-foreground/60"
+                                className="absolute top-0 bottom-0 w-0.5 bg-orange-500"
                                 style={{ left: `${progressPercent}%` }}
-                            />
+                            >
+                                <span className="absolute -top-1 -left-[3px] h-2 w-2 rounded-full bg-orange-500" />
+                            </div>
                         </div>
                     )}
                     {isLoading && (
-                        <div className="absolute inset-0 flex items-center justify-center bg-background/80 text-xs text-muted-foreground font-bold gap-1.5">
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-cta" /> Loading waveforms
+                        <div className="absolute inset-0 flex items-center justify-center bg-background/80 text-xs text-muted-foreground font-medium gap-1.5">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-orange-500" /> Loading waveforms
                         </div>
                     )}
                 </div>
@@ -646,7 +708,7 @@ function BusinessJsonViewer({
         return (
             <div className="border border-border/70 bg-card/60 backdrop-blur-md rounded-xl p-5 shadow-xs space-y-2 text-left">
                 <div className="flex items-center gap-2 border-b border-border/40 pb-2.5">
-                    <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                    <Sparkles className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
                     <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">{title}</h3>
                 </div>
                 <p className="text-xs text-muted-foreground font-medium pt-1">No data available for this section.</p>
@@ -667,7 +729,7 @@ function BusinessJsonViewer({
         <div className="border border-border/70 bg-card/60 backdrop-blur-md rounded-xl p-5 shadow-xs space-y-3.5 text-left">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-2.5">
                 <div className="flex items-center gap-2">
-                    <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                    <Sparkles className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400" />
                     <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">{title}</h3>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-secondary/80 text-muted-foreground border border-border/60">
                         {entries.length} {entries.length === 1 ? 'field' : 'fields'}
@@ -875,6 +937,11 @@ export default function WorkflowRunPage() {
     const userSplitRecordingUrl = workflowRun?.user_recording_url ?? null;
     const botSplitRecordingUrl = workflowRun?.bot_recording_url ?? null;
     const hasSplitTracks = Boolean(userSplitRecordingUrl && botSplitRecordingUrl);
+    const [audioCurrentTime, setAudioCurrentTime] = useState(0);
+    const [seekRequest, setSeekRequest] = useState<{ time: number; seq: number } | null>(null);
+    const [isAudioLoading, setIsAudioLoading] = useState(false);
+    const [audioSegments, setAudioSegments] = useState<SpeechSegment[]>([]);
+    const [audioDuration, setAudioDuration] = useState(0);
     const workflowId = String(params.workflowId);
     const runId = String(params.runId);
 
@@ -890,22 +957,16 @@ export default function WorkflowRunPage() {
         }
 
         returnValue = (
-            <div className="h-full flex items-center justify-center">
-                <div className="w-full max-w-4xl p-6">
-                    <Card>
-                        <CardHeader>
-                            <Skeleton className="h-6 w-48" />
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            <Skeleton className="h-4 w-full" />
-                            <Skeleton className="h-4 w-3/4" />
-                            <Skeleton className="h-4 w-1/2" />
-                        </CardContent>
-                        <CardFooter className="flex gap-4">
-                            <Skeleton className="h-10 w-32" />
-                            <Skeleton className="h-10 w-32" />
-                        </CardFooter>
-                    </Card>
+            <div className="flex h-full w-full min-h-0 min-w-0 overflow-hidden bg-background">
+                <div className="flex-1 min-w-0 p-6 lg:p-8 space-y-6">
+                    <div className="h-12 w-72 rounded-lg bg-muted/60 animate-pulse" />
+                    <div className="h-28 rounded-lg border border-border bg-card animate-pulse" />
+                    <div className="h-32 rounded-lg border border-border bg-card animate-pulse" />
+                    <div className="h-56 rounded-lg border border-border bg-card animate-pulse" />
+                </div>
+                <div className="hidden lg:block w-[420px] shrink-0 border-l border-border p-5 space-y-4">
+                    <div className="h-8 w-40 rounded-lg bg-muted/60 animate-pulse" />
+                    <div className="h-full max-h-[500px] rounded-lg border border-border bg-card animate-pulse" />
                 </div>
             </div>
         );
@@ -1056,10 +1117,10 @@ export default function WorkflowRunPage() {
 
         returnValue = (
             <div className={`flex ${RUN_SHELL_HEIGHT_CLASS} min-h-0 w-full overflow-hidden bg-background`}>
-                <div className="min-w-0 flex-1 overflow-y-auto">
-                    <div className="mx-auto w-full max-w-4xl px-6 py-7 space-y-6 text-left">
-                        {/* Top Navigation & Actions Bar */}
-                        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between border-b border-border pb-5">
+                <div className="min-w-0 flex-1 flex flex-col h-full min-h-0 overflow-hidden">
+                    {/* Fixed Top Navigation & Actions Bar */}
+                    <div className="shrink-0 border-b border-border bg-background">
+                        <div className="mx-auto w-full max-w-4xl px-6 py-4 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between text-left">
                             <div className="space-y-1.5 min-w-0">
                                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                                     <button
@@ -1113,7 +1174,7 @@ export default function WorkflowRunPage() {
                                             disabled={!workflowRun?.recording_url || !auth.isAuthenticated}
                                             className="h-8 text-xs font-medium gap-1.5"
                                         >
-                                            <Video className="w-3.5 h-3.5 text-muted-foreground" />
+                                            <Volume2 className="w-3.5 h-3.5 text-muted-foreground" />
                                             Audio
                                         </Button>
                                     </>
@@ -1133,174 +1194,214 @@ export default function WorkflowRunPage() {
                                 )}
                             </div>
                         </div>
+                    </div>
 
-                        {/* Unified Call Metadata & Metrics Strip */}
-                        <div className="rounded-lg border border-border bg-card divide-y divide-border">
-                            {/* Dedicated From / To Row */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-border">
-                                <div className="px-4 py-3.5 space-y-0.5">
-                                    <span className="text-[11px] text-muted-foreground">From</span>
-                                    <p className="text-sm font-medium text-foreground tabular-nums select-all">
-                                        {isTextChatRun ? "Web User" : (callerNumber || "—")}
-                                    </p>
-                                </div>
-                                <div className="px-4 py-3.5 space-y-0.5">
-                                    <span className="text-[11px] text-muted-foreground">To</span>
-                                    <p className="text-sm font-medium text-foreground tabular-nums select-all">
-                                        {isTextChatRun ? "Web Agent" : (calledNumber || "—")}
-                                    </p>
-                                </div>
-                            </div>
-
-                            {/* Direction, Outcome, Date & Time */}
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4">
-                                <div className="space-y-1">
-                                    <span className="text-[11px] text-muted-foreground">Direction</span>
-                                    <p className="text-sm font-medium text-foreground">
-                                        {isTextChatRun ? "Web Chat" : workflowRun?.call_type === "inbound" ? "Inbound" : "Outbound"}
-                                    </p>
-                                </div>
-                                <div className="space-y-1">
-                                    <span className="text-[11px] text-muted-foreground">Outcome</span>
-                                    <p className="text-sm font-medium text-foreground truncate">
-                                        {callDisp ? formatDetailLabel(callDisp) : "Completed"}
-                                    </p>
-                                </div>
-                                <div className="space-y-1">
-                                    <span className="text-[11px] text-muted-foreground">Date & Time</span>
-                                    <p className="text-sm font-medium text-foreground tabular-nums truncate">
-                                        {workflowRun?.created_at ? formatDateTime(workflowRun.created_at, organizationTimezone) : "—"}
-                                    </p>
-                                </div>
-                            </div>
-
-                            <div className={`grid grid-cols-2 ${isAdmin ? 'sm:grid-cols-5' : 'sm:grid-cols-4'} divide-y sm:divide-y-0 sm:divide-x divide-border bg-muted/20`}>
-                                <div className="px-4 py-3 flex items-center justify-between sm:block sm:space-y-0.5">
-                                    <span className="text-[11px] text-muted-foreground">Duration</span>
-                                    <p className="text-sm font-semibold tabular-nums text-foreground">{formatDuration(workflowRun?.cost_info?.call_duration_seconds)}</p>
-                                </div>
-                                <div className="px-4 py-3 flex items-center justify-between sm:block sm:space-y-0.5">
-                                    <span className="text-[11px] text-muted-foreground">Caller messages</span>
-                                    <p className="text-sm font-semibold tabular-nums text-foreground">{metrics.userTurns}</p>
-                                </div>
-                                <div className="px-4 py-3 flex items-center justify-between sm:block sm:space-y-0.5">
-                                    <span className="text-[11px] text-muted-foreground">Agent responses</span>
-                                    <p className="text-sm font-semibold tabular-nums text-foreground">{metrics.botTurns}</p>
-                                </div>
-                                <div className="px-4 py-3 flex items-center justify-between sm:block sm:space-y-0.5">
-                                    <span className="text-[11px] text-muted-foreground">Actions</span>
-                                    <p className="text-sm font-semibold tabular-nums text-foreground">{metrics.toolCalls}</p>
-                                </div>
-                                {isAdmin && (
-                                    <div className="px-4 py-3 flex items-center justify-between sm:block sm:space-y-0.5 col-span-2 sm:col-span-1">
-                                        <span className="text-[11px] text-muted-foreground">Nodes</span>
-                                        <p className="text-sm font-semibold tabular-nums text-foreground">{metrics.visitedNodes}</p>
+                    {/* Scrollable Inner Content */}
+                    <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden">
+                        <div className="mx-auto w-full max-w-4xl px-6 py-6 space-y-6 text-left">
+                            {/* Unified Call Metadata & Metrics Strip */}
+                            <div className="rounded-lg border border-border bg-card overflow-hidden divide-y divide-border">
+                                {/* Route & Status Row */}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-border">
+                                    <div className="px-4 py-3.5 space-y-1">
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-[11px] font-medium text-muted-foreground">From</span>
+                                            <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                                {isTextChatRun ? "Web Chat" : workflowRun?.call_type === "inbound" ? "Inbound" : "Outbound"}
+                                            </span>
+                                        </div>
+                                        <p className="text-sm font-medium font-mono text-foreground tabular-nums select-all">
+                                            {isTextChatRun ? "Web User" : (callerNumber || "—")}
+                                        </p>
                                     </div>
-                                )}
+                                    <div className="px-4 py-3.5 space-y-1">
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-[11px] font-medium text-muted-foreground">To</span>
+                                            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-foreground">
+                                                <span className={cn("h-1.5 w-1.5 rounded-full", getDispositionBadge(callDisp).dotClass)} />
+                                                {callDisp ? formatDetailLabel(callDisp) : "Completed"}
+                                            </span>
+                                        </div>
+                                        <p className="text-sm font-medium font-mono text-foreground tabular-nums select-all">
+                                            {isTextChatRun ? "Web Agent" : (calledNumber || "—")}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                {/* Metrics & Timestamp Row */}
+                                <div className={`grid grid-cols-2 ${isAdmin ? 'sm:grid-cols-6' : 'sm:grid-cols-5'} divide-y sm:divide-y-0 sm:divide-x divide-border bg-muted/20`}>
+                                    <div className="px-4 py-3 space-y-0.5 col-span-2 sm:col-span-1">
+                                        <span className="text-[11px] text-muted-foreground">Date &amp; Time</span>
+                                        <p className="text-xs font-medium tabular-nums text-foreground truncate pt-0.5">
+                                            {workflowRun?.created_at ? formatDateTime(workflowRun.created_at, organizationTimezone) : "—"}
+                                        </p>
+                                    </div>
+                                    <div className="px-4 py-3 space-y-0.5">
+                                        <span className="text-[11px] text-muted-foreground">Duration</span>
+                                        <p className="text-base font-semibold tabular-nums text-foreground">{formatDuration(workflowRun?.cost_info?.call_duration_seconds)}</p>
+                                    </div>
+                                    <div className="px-4 py-3 space-y-0.5">
+                                        <span className="text-[11px] text-muted-foreground">Caller messages</span>
+                                        <p className="text-base font-semibold tabular-nums text-foreground">{metrics.userTurns}</p>
+                                    </div>
+                                    <div className="px-4 py-3 space-y-0.5">
+                                        <span className="text-[11px] text-muted-foreground">Agent responses</span>
+                                        <p className="text-base font-semibold tabular-nums text-foreground">{metrics.botTurns}</p>
+                                    </div>
+                                    <div className="px-4 py-3 space-y-0.5">
+                                        <span className="text-[11px] text-muted-foreground">Actions</span>
+                                        <p className="text-base font-semibold tabular-nums text-foreground">{metrics.toolCalls}</p>
+                                    </div>
+                                    {isAdmin && (
+                                        <div className="px-4 py-3 space-y-0.5 col-span-2 sm:col-span-1">
+                                            <span className="text-[11px] text-muted-foreground">Nodes</span>
+                                            <p className="text-base font-semibold tabular-nums text-foreground">{metrics.visitedNodes}</p>
+                                        </div>
+                                    )}
+                                </div>
                             </div>
+
+                            {/* Editorial Call Summary */}
+                            {summaryText && (
+                                <div className="space-y-2">
+                                    <h2 className="text-xs font-semibold text-muted-foreground">Summary</h2>
+                                    <p className="border-l-2 border-border pl-4 text-sm text-foreground/90 leading-relaxed">
+                                        {summaryText}
+                                    </p>
+                                </div>
+                            )}
+
+                            {/* Split Audio Tracks */}
+                            {!isTextChatRun && hasSplitTracks && (
+                                <SplitTracksSection
+                                    userRecordingUrl={userSplitRecordingUrl as string}
+                                    botRecordingUrl={botSplitRecordingUrl as string}
+                                    onTimeUpdate={setAudioCurrentTime}
+                                    seekRequest={seekRequest}
+                                    onLoadingChange={setIsAudioLoading}
+                                    onSegmentsReady={(segments, duration) => {
+                                        setAudioSegments(segments);
+                                        setAudioDuration(duration);
+                                    }}
+                                />
+                            )}
+
+                            {/* Captured Information Property Grid */}
+                            {detailEntries.length > 0 && (
+                                <div className="rounded-lg border border-border bg-card overflow-hidden">
+                                    <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+                                        <h2 className="text-sm font-medium text-foreground">Captured Details</h2>
+                                        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                                            {detailEntries.length} {detailEntries.length === 1 ? "field" : "fields"}
+                                        </span>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-border">
+                                        {detailEntries.map(([key, val]) => {
+                                            const displayVal = typeof val === "object" ? JSON.stringify(val) : String(val);
+                                            const isMono = /id|ref|phone|number/i.test(key);
+                                            return (
+                                                <div key={key} className="bg-card px-4 py-3 space-y-1">
+                                                    <div className="text-[11px] font-medium text-muted-foreground">
+                                                        {formatDetailLabel(key)}
+                                                    </div>
+                                                    <div className={cn("text-xs font-medium text-foreground break-words", isMono && "font-mono tabular-nums")}>
+                                                        {displayVal}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* QA Scorecard (if present) */}
+                            {workflowRun?.annotations && Object.keys(workflowRun.annotations).length > 0 && (
+                                <QaScorecardSection annotations={workflowRun.annotations} />
+                            )}
+
+                            {/* Initial Context Property Grid (filtered for customers, full for admins) */}
+                            {initialContextEntries.length > 0 && (
+                                <div className="rounded-lg border border-border bg-card overflow-hidden">
+                                    <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+                                        <h2 className="text-sm font-medium text-foreground">
+                                            {isAdmin ? "Initial Context" : "Lead & Call Context"}
+                                        </h2>
+                                        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                                            {initialContextEntries.length} {initialContextEntries.length === 1 ? "field" : "fields"}
+                                        </span>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-border">
+                                        {initialContextEntries.map(([key, val]) => {
+                                            const displayVal = typeof val === "object" ? JSON.stringify(val) : String(val);
+                                            const isMono = /id|ref|phone|number/i.test(key);
+                                            return (
+                                                <div key={key} className="bg-card px-4 py-3 space-y-1">
+                                                    <div className="text-[11px] font-medium text-muted-foreground">
+                                                        {formatDetailLabel(key)}
+                                                    </div>
+                                                    <div className={cn("text-xs font-medium text-foreground break-words", isMono && "font-mono tabular-nums")}>
+                                                        {displayVal}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Admin-only internal traversal & raw JSON */}
+                            {isAdmin && workflowRun?.gathered_context && Object.keys(workflowRun.gathered_context).length > 0 && (
+                                <NodeJourneySection gatheredContext={workflowRun.gathered_context} />
+                            )}
+
+                            {isAdmin && workflowRun && (
+                                <details className="rounded-lg border border-border bg-card">
+                                    <summary className="cursor-pointer select-none px-4 py-3 text-xs font-semibold text-muted-foreground hover:text-foreground">
+                                        Raw Run JSON (Admin Only)
+                                    </summary>
+                                    <div className="border-t border-border p-4">
+                                        <pre className="max-h-96 overflow-auto rounded-md bg-muted/40 p-3 text-[11px] font-mono text-foreground/90">
+                                            {JSON.stringify(
+                                                {
+                                                    id: runId,
+                                                    workflow_id: workflowId,
+                                                    call_type: workflowRun.call_type,
+                                                    mode: workflowRun.mode,
+                                                    is_completed: workflowRun.is_completed,
+                                                    initial_context: workflowRun.initial_context,
+                                                    gathered_context: workflowRun.gathered_context,
+                                                    extracted_data: workflowRun.extracted_data,
+                                                    annotations: workflowRun.annotations,
+                                                    cost_info: workflowRun.cost_info,
+                                                },
+                                                null,
+                                                2
+                                            )}
+                                        </pre>
+                                    </div>
+                                </details>
+                            )}
                         </div>
-
-                        {/* Editorial Call Summary */}
-                        {summaryText && (
-                            <div className="space-y-2">
-                                <h2 className="text-xs font-semibold text-muted-foreground">Summary</h2>
-                                <p className="border-l-2 border-border pl-4 text-sm text-foreground/90 leading-relaxed">
-                                    {summaryText}
-                                </p>
-                            </div>
-                        )}
-
-                        {/* Split Audio Tracks */}
-                        {!isTextChatRun && hasSplitTracks && (
-                            <SplitTracksSection
-                                userRecordingUrl={userSplitRecordingUrl as string}
-                                botRecordingUrl={botSplitRecordingUrl as string}
-                            />
-                        )}
-
-                        {/* Captured Information Key-Value Table */}
-                        {detailEntries.length > 0 && (
-                            <div className="space-y-2.5">
-                                <h2 className="text-xs font-semibold text-muted-foreground">Captured Details</h2>
-                                <div className="rounded-lg border border-border bg-card divide-y divide-border">
-                                    {detailEntries.map(([key, val]) => (
-                                        <div key={key} className="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4 px-4 py-3 text-xs">
-                                            <span className="font-medium text-muted-foreground">{formatDetailLabel(key)}</span>
-                                            <span className="sm:col-span-2 text-foreground break-words">
-                                                {typeof val === "object" ? JSON.stringify(val) : String(val)}
-                                            </span>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-
-                        {/* QA Scorecard (if present) */}
-                        {workflowRun?.annotations && Object.keys(workflowRun.annotations).length > 0 && (
-                            <QaScorecardSection annotations={workflowRun.annotations} />
-                        )}
-
-                        {/* Initial Context Key-Value Table (filtered for customers, full for admins) */}
-                        {initialContextEntries.length > 0 && (
-                            <div className="space-y-2.5">
-                                <h2 className="text-xs font-semibold text-muted-foreground">
-                                    {isAdmin ? "Initial Context" : "Lead & Call Context"}
-                                </h2>
-                                <div className="rounded-lg border border-border bg-card divide-y divide-border">
-                                    {initialContextEntries.map(([key, val]) => (
-                                        <div key={key} className="grid grid-cols-1 sm:grid-cols-3 gap-1 sm:gap-4 px-4 py-3 text-xs">
-                                            <span className="font-medium text-muted-foreground">{formatDetailLabel(key)}</span>
-                                            <span className="sm:col-span-2 text-foreground break-words">
-                                                {typeof val === "object" ? JSON.stringify(val) : String(val)}
-                                            </span>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        )}
-
-                        {/* Admin-only internal traversal & raw JSON */}
-                        {isAdmin && workflowRun?.gathered_context && Object.keys(workflowRun.gathered_context).length > 0 && (
-                            <NodeJourneySection gatheredContext={workflowRun.gathered_context} />
-                        )}
-
-                        {isAdmin && workflowRun && (
-                            <details className="rounded-lg border border-border bg-card">
-                                <summary className="cursor-pointer select-none px-4 py-3 text-xs font-semibold text-muted-foreground hover:text-foreground">
-                                    Raw Run JSON (Admin Only)
-                                </summary>
-                                <div className="border-t border-border p-4">
-                                    <pre className="max-h-96 overflow-auto rounded-md bg-muted/40 p-3 text-[11px] font-mono text-foreground/90">
-                                        {JSON.stringify(
-                                            {
-                                                id: runId,
-                                                workflow_id: workflowId,
-                                                call_type: workflowRun.call_type,
-                                                mode: workflowRun.mode,
-                                                is_completed: workflowRun.is_completed,
-                                                initial_context: workflowRun.initial_context,
-                                                gathered_context: workflowRun.gathered_context,
-                                                extracted_data: workflowRun.extracted_data,
-                                                annotations: workflowRun.annotations,
-                                                cost_info: workflowRun.cost_info,
-                                            },
-                                            null,
-                                            2
-                                        )}
-                                    </pre>
-                                </div>
-                            </details>
-                        )}
                     </div>
                 </div>
 
-                <div className="h-full min-h-0 w-[420px] shrink-0 border-l border-border bg-background p-5">
+                <div className="h-full min-h-0 w-[300px] lg:w-[340px] xl:w-[400px] shrink-0 border-l border-border bg-background p-4 xl:p-5">
                     {isAdmin ? (
                         <ConversationRailFrame className="h-full">
                             <RealtimeFeedback mode="historical" logs={workflowRun?.logs ?? null} />
                         </ConversationRailFrame>
                     ) : (
-                        <CustomerTranscriptPanel logs={workflowRun?.logs ?? null} agentName={workflowName ?? undefined} />
+                        <CustomerTranscriptPanel
+                            logs={workflowRun?.logs ?? null}
+                            agentName={workflowName ?? undefined}
+                            currentTime={audioCurrentTime}
+                            isAudioLoading={hasSplitTracks && isAudioLoading}
+                            audioSegments={audioSegments}
+                            audioDuration={audioDuration}
+                            onSeekToTime={(time) =>
+                                setSeekRequest((prev) => ({ time, seq: (prev?.seq ?? 0) + 1 }))
+                            }
+                        />
                     )}
                 </div>
             </div>

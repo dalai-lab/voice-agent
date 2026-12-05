@@ -1,14 +1,20 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Check, Copy, MessageSquare, Search, X } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, Check, Copy, Loader2, MessageSquare, Search, X } from "lucide-react";
 import { conversationItemsFromRealtimeFeedbackEvents } from "@/components/workflow/conversation/adapters/fromRealtimeFeedback";
+import { alignMessagesToAudioSegments, type SpeechSegment } from "@/components/workflow/conversation/audioTranscriptSync";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import type { WorkflowRunLogs } from "@/components/workflow/conversation";
 
 interface CustomerTranscriptPanelProps {
     logs: WorkflowRunLogs | null;
     agentName?: string;
+    currentTime?: number;
+    onSeekToTime?: (seconds: number) => void;
+    isAudioLoading?: boolean;
+    audioSegments?: SpeechSegment[];
+    audioDuration?: number;
 }
 
 function formatMessageTime(ts?: string) {
@@ -22,9 +28,21 @@ function formatMessageTime(ts?: string) {
     }
 }
 
-export function CustomerTranscriptPanel({ logs, agentName }: CustomerTranscriptPanelProps) {
+export function CustomerTranscriptPanel({
+    logs,
+    agentName,
+    currentTime,
+    onSeekToTime,
+    isAudioLoading,
+    audioSegments,
+    audioDuration,
+}: CustomerTranscriptPanelProps) {
     const [searchQuery, setSearchQuery] = useState("");
     const [copied, setCopied] = useState(false);
+    const [autoScrollPaused, setAutoScrollPaused] = useState(false);
+    const [pendingSeek, setPendingSeek] = useState<{ id: string; seconds: number } | null>(null);
+    const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+    const messageRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
     const messages = useMemo(() => {
         const events = logs?.realtime_feedback_events ?? [];
@@ -36,6 +54,81 @@ export function CustomerTranscriptPanel({ logs, agentName }: CustomerTranscriptP
                 (item.role !== "user" || item.final !== false)
         );
     }, [logs]);
+
+    const messageRanges = useMemo(() => {
+        if (audioSegments && audioSegments.length > 0) {
+            return alignMessagesToAudioSegments(messages, audioSegments, audioDuration || 0);
+        }
+        // Fallback to timestamp-based offsets if split-track audio segments aren't available
+        const map = new Map<string, { start: number; end: number }>();
+        const firstEventTs = logs?.realtime_feedback_events?.[0]?.timestamp || messages[0]?.timestamp;
+        const callStartMs = firstEventTs ? new Date(firstEventTs).getTime() : NaN;
+        if (Number.isNaN(callStartMs)) return map;
+
+        let prevStart = 0;
+        for (let i = 0; i < messages.length; i++) {
+            const m = messages[i];
+            if (!m.timestamp) continue;
+            const ms = new Date(m.timestamp).getTime();
+            if (Number.isNaN(ms)) continue;
+            let start = Math.max(0, (ms - callStartMs) / 1000);
+            if (m.role === "user") {
+                start = Math.max(prevStart > 0 ? prevStart + 0.2 : 0, start - 2.0);
+            }
+            const nextMsg = messages[i + 1];
+            const nextMs = nextMsg?.timestamp ? new Date(nextMsg.timestamp).getTime() : NaN;
+            const end = !Number.isNaN(nextMs) ? Math.max(start, (nextMs - callStartMs) / 1000) : start + 5;
+            map.set(m.id, { start, end });
+            prevStart = start;
+        }
+        return map;
+    }, [messages, logs, audioSegments, audioDuration]);
+
+    const activeMessageId = useMemo(() => {
+        if (currentTime === undefined || currentTime <= 0) return null;
+        let activeId: string | null = null;
+        for (const m of messages) {
+            const range = messageRanges.get(m.id);
+            if (range && range.start <= currentTime + 0.15) {
+                activeId = m.id;
+            }
+        }
+        return activeId;
+    }, [currentTime, messages, messageRanges]);
+
+    useEffect(() => {
+        if (!isAudioLoading && pendingSeek) {
+            onSeekToTime?.(pendingSeek.seconds);
+            setPendingSeek(null);
+        }
+    }, [isAudioLoading, pendingSeek, onSeekToTime]);
+
+    const scrollMessageIntoCenter = (el: HTMLDivElement) => {
+        const container = scrollContainerRef.current;
+        if (!container) {
+            el.scrollIntoView({ behavior: "smooth", block: "center" });
+            return;
+        }
+        const containerRect = container.getBoundingClientRect();
+        const elRect = el.getBoundingClientRect();
+        const currentScrollTop = container.scrollTop;
+        const targetTop =
+            currentScrollTop +
+            (elRect.top - containerRect.top) -
+            (containerRect.height / 2 - elRect.height / 2);
+        container.scrollTo({
+            top: Math.max(0, targetTop),
+            behavior: "smooth",
+        });
+    };
+
+    useEffect(() => {
+        if (!activeMessageId || autoScrollPaused) return;
+        const el = messageRefs.current.get(activeMessageId);
+        if (el) {
+            scrollMessageIntoCenter(el);
+        }
+    }, [activeMessageId, autoScrollPaused]);
 
     const filteredMessages = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
@@ -86,6 +179,12 @@ export function CustomerTranscriptPanel({ logs, agentName }: CustomerTranscriptP
                         <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
                             {messages.length}
                         </span>
+                        {isAudioLoading && (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-500">
+                                <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                Loading audio...
+                            </span>
+                        )}
                     </div>
                     {messages.length > 0 && (
                         <button
@@ -133,7 +232,32 @@ export function CustomerTranscriptPanel({ logs, agentName }: CustomerTranscriptP
             </div>
 
             {/* Minimal SaaS Chat Canvas */}
-            <div className="flex-1 overflow-y-auto bg-background px-4 py-4 space-y-3">
+            <div
+                ref={scrollContainerRef}
+                onWheel={() => {
+                    if (activeMessageId) setAutoScrollPaused(true);
+                }}
+                onTouchMove={() => {
+                    if (activeMessageId) setAutoScrollPaused(true);
+                }}
+                className="relative flex-1 overflow-y-auto bg-background px-4 py-4 space-y-3"
+            >
+                {autoScrollPaused && activeMessageId && (
+                    <div className="sticky top-0 z-10 flex justify-center pb-1">
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setAutoScrollPaused(false);
+                                const el = messageRefs.current.get(activeMessageId);
+                                if (el) scrollMessageIntoCenter(el);
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-orange-500 px-3 py-1 text-[11px] font-medium text-white shadow-sm hover:bg-orange-600 transition-colors cursor-pointer"
+                        >
+                            <ArrowDown className="h-3 w-3" />
+                            Resume sync
+                        </button>
+                    </div>
+                )}
                 {filteredMessages.length === 0 ? (
                     <div className="flex h-full min-h-[220px] flex-col items-center justify-center px-6 text-center space-y-1.5">
                         <MessageSquare className="h-5 w-5 text-muted-foreground/40" />
@@ -152,10 +276,20 @@ export function CustomerTranscriptPanel({ logs, agentName }: CustomerTranscriptP
                         const prevRole = idx > 0 ? filteredMessages[idx - 1].role : null;
                         const showSpeaker = prevRole !== msg.role;
                         const timeLabel = formatMessageTime(msg.timestamp);
+                        const offsetSeconds = messageRanges.get(msg.id)?.start ?? null;
+                        const isActive = activeMessageId === msg.id;
+                        const isClickable = Boolean(onSeekToTime && offsetSeconds !== null);
 
                         return (
                             <div
                                 key={msg.id}
+                                ref={(el) => {
+                                    if (el) {
+                                        messageRefs.current.set(msg.id, el);
+                                    } else {
+                                        messageRefs.current.delete(msg.id);
+                                    }
+                                }}
                                 className={`flex flex-col ${isAgent ? "items-start" : "items-end"} ${
                                     showSpeaker && idx > 0 ? "pt-1.5" : ""
                                 }`}
@@ -166,16 +300,37 @@ export function CustomerTranscriptPanel({ logs, agentName }: CustomerTranscriptP
                                     </span>
                                 )}
                                 <div
-                                    className={`max-w-[84%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed ${
-                                        isAgent
-                                            ? "rounded-tl-xs bg-muted/70 text-foreground"
-                                            : "rounded-tr-xs bg-blue-500/10 border border-blue-500/20 text-foreground"
+                                    onClick={() => {
+                                        if (isClickable && offsetSeconds !== null) {
+                                            setAutoScrollPaused(false);
+                                            if (isAudioLoading) {
+                                                setPendingSeek({ id: msg.id, seconds: offsetSeconds });
+                                            } else {
+                                                onSeekToTime?.(offsetSeconds);
+                                            }
+                                        }
+                                    }}
+                                    title={isClickable ? "Click to play from here" : undefined}
+                                    className={`max-w-[84%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed transition-all ${
+                                        isClickable ? "cursor-pointer hover:ring-1 hover:ring-orange-500/40" : ""
+                                    } ${
+                                        isActive
+                                            ? "ring-2 ring-orange-500/80 bg-orange-500/15 text-foreground shadow-sm"
+                                            : isAgent
+                                                ? "rounded-tl-xs bg-muted/70 text-foreground"
+                                                : "rounded-tr-xs bg-orange-500/10 border border-orange-500/20 text-foreground"
                                     }`}
                                 >
                                     <p className="break-words">{renderHighlightedText(msg.text, isAgent)}</p>
-                                    {timeLabel && (
-                                        <div className="mt-1 text-right text-[10px] tabular-nums text-muted-foreground">
-                                            {timeLabel}
+                                    {(timeLabel || (pendingSeek?.id === msg.id && isAudioLoading)) && (
+                                        <div className="mt-1 flex items-center justify-end gap-2 text-[10px] tabular-nums text-muted-foreground">
+                                            {pendingSeek?.id === msg.id && isAudioLoading && (
+                                                <span className="inline-flex items-center gap-1 text-orange-500 font-medium">
+                                                    <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                                    Loading audio...
+                                                </span>
+                                            )}
+                                            {timeLabel && <span>{timeLabel}</span>}
                                         </div>
                                     )}
                                 </div>

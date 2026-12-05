@@ -156,6 +156,14 @@ def apply_workflow_run_filters(
                         .in_(codes)
                     )
 
+            elif filter_type == "multiSelect" and field == "workflow_id":
+                codes = value.get("codes", [])
+                if codes:
+                    workflow_ids = [int(c) for c in codes]
+                    filter_conditions.append(
+                        WorkflowRunModel.workflow_id.in_(workflow_ids)
+                    )
+
             elif field == "is_completed":
                 status = (
                     value.get("status")

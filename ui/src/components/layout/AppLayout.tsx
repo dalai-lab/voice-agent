@@ -461,7 +461,7 @@ const AppLayout: React.FC<AppLayoutProps> = ({
             <LeadFormsProvider>
               <div className="flex min-h-screen w-full">
                 <AppSidebar />
-                <SidebarInset className="flex-1">
+                <SidebarInset className="flex-1 min-w-0 overflow-x-hidden">
                   <TalkarStatusGate />
                   <BackendStatusBanner />
                   <LowBalanceBanner />

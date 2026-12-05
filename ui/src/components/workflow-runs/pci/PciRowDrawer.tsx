@@ -5,14 +5,17 @@ import {
     Check,
     Copy,
     FileText,
-    Headphones,
+    Loader2,
+    Pause,
+    Play,
     Sparkles,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { WorkflowRunResponseSchema } from "@/client/types.gen";
 import { Button } from "@/components/ui/button";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import { getSignedUrl } from "@/lib/files";
 import { UniversalPciCell } from "./UniversalPciCell";
 
 interface PciRowDrawerProps {
@@ -23,6 +26,52 @@ interface PciRowDrawerProps {
 export function PciRowDrawer({ run, schema }: PciRowDrawerProps) {
     const router = useRouter();
     const [copiedSummary, setCopiedSummary] = useState(false);
+    const audioRef = useRef<HTMLAudioElement | null>(null);
+    const [isPlaying, setIsPlaying] = useState(false);
+    const [currentTime, setCurrentTime] = useState(0);
+    const [duration, setDuration] = useState(0);
+    const [signedRecordingUrl, setSignedRecordingUrl] = useState<string | null>(null);
+    const [isAudioLoading, setIsAudioLoading] = useState(Boolean(run.recording_url));
+
+    useEffect(() => {
+        let cancelled = false;
+        if (run.recording_url) {
+            setIsAudioLoading(true);
+            getSignedUrl(run.recording_url)
+                .then((url) => {
+                    if (!cancelled && url) setSignedRecordingUrl(url);
+                })
+                .catch(() => {
+                    if (!cancelled) setIsAudioLoading(false);
+                });
+        }
+        return () => {
+            cancelled = true;
+            if (audioRef.current) {
+                audioRef.current.pause();
+            }
+        };
+    }, [run.recording_url]);
+
+    const toggleAudio = (e: React.MouseEvent) => {
+        e.stopPropagation();
+        const audio = audioRef.current;
+        if (!audio) return;
+        if (isPlaying) {
+            audio.pause();
+            setIsPlaying(false);
+        } else {
+            audio.play().catch(() => {});
+            setIsPlaying(true);
+        }
+    };
+
+    const formatAudioTime = (secs: number) => {
+        if (!Number.isFinite(secs) || secs < 0) return "0:00";
+        const m = Math.floor(secs / 60);
+        const s = Math.floor(secs % 60);
+        return `${m}:${s.toString().padStart(2, "0")}`;
+    };
 
     const extracted = run.extracted_data as Record<string, unknown> | null | undefined;
     if (!extracted || Object.keys(extracted).length === 0) {
@@ -80,32 +129,83 @@ export function PciRowDrawer({ run, schema }: PciRowDrawerProps) {
     };
 
     return (
-        <div className="bg-muted/15 border-b border-border/60 p-4 md:p-5 space-y-4 text-left transition-all animate-in fade-in-50 duration-200">
+        <div className="bg-muted/10 border-b border-border/60 p-4 md:p-5 space-y-4 text-left transition-all animate-in fade-in-50 duration-200">
             {/* Header & Quick Action */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/40 pb-3">
-                <div className="flex items-center gap-2">
-                    <span className="flex items-center justify-center h-6 w-6 rounded-md bg-indigo-500/10 text-indigo-500 border border-indigo-500/20">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 pb-3">
+                <div className="flex items-center gap-2.5">
+                    <span className="flex items-center justify-center h-6 w-6 rounded-md bg-orange-500/10 text-orange-500 border border-orange-500/20">
                         <Sparkles className="h-3.5 w-3.5" />
                     </span>
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                        Call Intelligence & Summary
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-foreground">
+                        Call Intelligence
                     </h4>
                     <span className="text-[11px] font-mono text-muted-foreground">
-                        Run #{run.id}
+                        #{run.id}
                     </span>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2.5">
                     {run.recording_url && (
-                        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium bg-secondary text-secondary-foreground border border-border/50">
-                            <Headphones className="h-3 w-3 text-primary" />
-                            Audio Available
-                        </span>
+                        <div
+                            className="inline-flex items-center gap-2.5 px-2.5 py-1 rounded-lg bg-background border border-border/70 shadow-2xs"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <audio
+                                ref={audioRef}
+                                src={signedRecordingUrl || undefined}
+                                preload="metadata"
+                                onLoadedMetadata={(e) => {
+                                    setDuration(e.currentTarget.duration || 0);
+                                    setIsAudioLoading(false);
+                                }}
+                                onCanPlay={() => setIsAudioLoading(false)}
+                                onError={() => setIsAudioLoading(false)}
+                                onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime || 0)}
+                                onEnded={() => {
+                                    setIsPlaying(false);
+                                    setCurrentTime(0);
+                                }}
+                            />
+                            <button
+                                type="button"
+                                onClick={toggleAudio}
+                                disabled={isAudioLoading || !signedRecordingUrl}
+                                className="h-6 w-6 rounded-full bg-orange-500 hover:bg-orange-600 disabled:opacity-70 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                                title={isAudioLoading ? "Loading recording..." : isPlaying ? "Pause recording" : "Play recording"}
+                            >
+                                {isAudioLoading ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : isPlaying ? (
+                                    <Pause className="h-3 w-3 fill-current" />
+                                ) : (
+                                    <Play className="h-3 w-3 fill-current ml-0.5" />
+                                )}
+                            </button>
+                            <input
+                                type="range"
+                                min={0}
+                                max={duration || 0}
+                                step={0.1}
+                                value={currentTime}
+                                disabled={isAudioLoading || !signedRecordingUrl}
+                                onChange={(e) => {
+                                    const next = parseFloat(e.target.value);
+                                    setCurrentTime(next);
+                                    if (audioRef.current) {
+                                        audioRef.current.currentTime = next;
+                                    }
+                                }}
+                                className="w-24 sm:w-32 h-1 accent-orange-500 cursor-pointer disabled:opacity-50"
+                            />
+                            <span className="text-[11px] font-mono tabular-nums text-muted-foreground shrink-0">
+                                {isAudioLoading ? "Loading..." : `${formatAudioTime(currentTime)} / ${formatAudioTime(duration)}`}
+                            </span>
+                        </div>
                     )}
                     <Button
                         size="sm"
-                        variant="default"
-                        className="h-7 text-xs font-semibold gap-1.5 rounded-lg shadow-2xs"
+                        variant="outline"
+                        className="h-7 text-xs font-medium gap-1.5 rounded-lg border-border/70 hover:border-orange-500/50 hover:text-orange-500 transition-colors"
                         onClick={() => router.push(`/workflow/${run.workflow_id}/run/${run.id}`)}
                     >
                         <span>Full Call Dossier</span>
@@ -118,11 +218,11 @@ export function PciRowDrawer({ run, schema }: PciRowDrawerProps) {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 {/* Executive Call Summary (Col 7) */}
                 {summaryText && (
-                    <div className="lg:col-span-7 rounded-xl border border-border/60 bg-background/80 p-3.5 space-y-2 shadow-2xs">
+                    <div className="lg:col-span-7 rounded-xl border border-border/60 bg-card/80 p-4 space-y-2.5 shadow-2xs">
                         <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                                <FileText className="h-3 w-3 text-indigo-500" />
-                                Executive Call Summary
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                                <FileText className="h-3 w-3 text-orange-500" />
+                                Call Summary
                             </span>
                             <Button
                                 variant="ghost"
@@ -143,14 +243,14 @@ export function PciRowDrawer({ run, schema }: PciRowDrawerProps) {
                                 )}
                             </Button>
                         </div>
-                        <p className="text-xs text-foreground/90 leading-relaxed font-normal italic">
-                            "{summaryText}"
+                        <p className="text-[13px] text-foreground/90 leading-relaxed font-normal">
+                            {summaryText}
                         </p>
                     </div>
                 )}
 
                 {/* Structured Key-Value Grid (Col 5) */}
-                <div className={`${summaryText ? "lg:col-span-5" : "lg:col-span-12"} rounded-xl border border-border/60 bg-background/80 p-3.5 shadow-2xs space-y-2.5`}>
+                <div className={`${summaryText ? "lg:col-span-5" : "lg:col-span-12"} rounded-xl border border-border/60 bg-card/80 p-4 shadow-2xs space-y-2.5`}>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
                         Extracted Business Data
                     </span>

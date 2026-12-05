@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, X } from 'lucide-react';
+import { Copy, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useId } from 'react';
 import TimezoneSelect, { type ITimezoneOption } from 'react-timezone-select';
@@ -57,12 +57,30 @@ export interface CampaignAdvancedSettingsProps {
     onCircuitBreakerMinCallsChange: (value: string) => void;
 }
 
+const TIME_OPTIONS = Array.from({ length: 48 }, (_, i) => {
+    const h24 = Math.floor(i / 2);
+    const m = i % 2 === 0 ? '00' : '30';
+    const value = `${String(h24).padStart(2, '0')}:${m}`;
+    const period = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    return { value, label: `${h12}:${m} ${period}` };
+});
+
+function formatTimeOptionLabel(value: string): string {
+    const found = TIME_OPTIONS.find((t) => t.value === value);
+    if (found) return found.label;
+    const [hStr, mStr] = value.split(':');
+    const h24 = parseInt(hStr, 10);
+    if (isNaN(h24)) return value;
+    const period = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    return `${h12}:${mStr || '00'} ${period}`;
+}
+
 /** Extract the string timezone value from ITimezoneOption | string */
 export function getTimezoneValue(tz: ITimezoneOption | string): string {
     const val = typeof tz === 'string' ? tz : tz.value;
 
-    // Map common deprecated IANA timezones to modern equivalents
-    // to prevent Python ZoneInfo validation errors on the backend
     const tzMap: Record<string, string> = {
         'Asia/Calcutta': 'Asia/Kolkata',
         'Asia/Katmandu': 'Asia/Kathmandu',
@@ -79,18 +97,19 @@ const timezoneSelectStyles = {
     control: (base: Record<string, unknown>, state: { isFocused: boolean }) => ({
         ...base,
         minHeight: '36px',
-        fontSize: '14px',
+        fontSize: '12px',
         backgroundColor: 'var(--background)',
         borderColor: state.isFocused ? 'var(--ring)' : 'var(--border)',
-        boxShadow: state.isFocused ? '0 0 0 2px color-mix(in srgb, var(--ring) 20%, transparent)' : 'none',
+        boxShadow: 'none',
         '&:hover': { borderColor: 'var(--border)' },
     }),
     menu: (base: Record<string, unknown>) => ({
         ...base,
         zIndex: 9999,
+        fontSize: '12px',
         backgroundColor: 'var(--popover)',
         border: '1px solid var(--border)',
-        boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)',
+        boxShadow: '0 4px 12px rgb(0 0 0 / 0.1)',
     }),
     menuList: (base: Record<string, unknown>) => ({
         ...base,
@@ -99,10 +118,9 @@ const timezoneSelectStyles = {
     }),
     option: (base: Record<string, unknown>, state: { isSelected: boolean; isFocused: boolean }) => ({
         ...base,
-        backgroundColor: state.isSelected ? 'var(--accent)' : state.isFocused ? 'var(--accent)' : 'var(--popover)',
+        backgroundColor: state.isSelected || state.isFocused ? 'var(--accent)' : 'var(--popover)',
         color: 'var(--foreground)',
         cursor: 'pointer',
-        '&:active': { backgroundColor: 'var(--accent)' },
     }),
     singleValue: (base: Record<string, unknown>) => ({ ...base, color: 'var(--foreground)' }),
     input: (base: Record<string, unknown>) => ({ ...base, color: 'var(--foreground)' }),
@@ -125,53 +143,93 @@ export default function CampaignAdvancedSettings({
     timeSlots, onTimeSlotsChange,
     circuitBreakerEnabled, onCircuitBreakerEnabledChange,
     circuitBreakerFailureThreshold, onCircuitBreakerFailureThresholdChange,
-    circuitBreakerWindowSeconds,
-    onCircuitBreakerWindowSecondsChange,
-    circuitBreakerMinCalls,
-    onCircuitBreakerMinCallsChange,
+    circuitBreakerWindowSeconds, onCircuitBreakerWindowSecondsChange,
+    circuitBreakerMinCalls, onCircuitBreakerMinCallsChange,
 }: CampaignAdvancedSettingsProps) {
     const timezoneSelectId = useId();
 
     return (
-        <div className="space-y-4">
-            {/* Max Concurrent Calls */}
-            <div className="border border-border bg-card rounded-xl p-5 hover:bg-card/90 transition-all shadow-xs space-y-3">
-                <Label htmlFor="max-concurrency" className="text-xs font-bold text-foreground">Max Concurrent Calls</Label>
-                <Input
-                    id="max-concurrency"
-                    type="number"
-                    placeholder={`Default: ${effectiveLimit}`}
-                    value={maxConcurrency}
-                    onChange={(e) => onMaxConcurrencyChange(e.target.value)}
-                    min={1}
-                    max={effectiveLimit}
-                    className="h-9 rounded-lg border-border bg-background text-xs"
-                />
-                <div className="space-y-1 text-[10px] text-muted-foreground/60 leading-relaxed font-semibold">
-                    <p>
-                        Maximum number of simultaneous calls. Leave empty to use {effectiveLimit}.
-                        {fromNumbersCount > 0 && ` You have ${fromNumbersCount} CLI${fromNumbersCount !== 1 ? 's' : ''} and an org limit of ${orgConcurrentLimit}.`}
-                    </p>
-                    {fromNumbersCount > 0 && fromNumbersCount < orgConcurrentLimit && (
-                        <p className="text-amber-600 dark:text-amber-400">
-                            Concurrency is limited to {fromNumbersCount} by your configured phone numbers. To use the full org limit of {orgConcurrentLimit}, add more CLIs in <Link href="/telephony-configurations" className="underline font-bold">Telephony Configuration</Link>.
+        <div className="divide-y divide-border">
+            {/* 1. Simultaneous Calls */}
+            <div className="pb-5 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                        <Label htmlFor="max-concurrency" className="text-xs font-medium text-foreground">
+                            Simultaneous Calls
+                        </Label>
+                        <p className="text-xs text-muted-foreground">
+                            How many calls can run at the same time (max {effectiveLimit}).
                         </p>
-                    )}
-                    {fromNumbersCount === 0 && (
-                        <p className="text-amber-600 dark:text-amber-400 font-bold">
-                            No phone numbers configured. Add CLIs in <Link href="/telephony-configurations" className="underline font-bold">Telephony Configuration</Link> before running the campaign.
-                        </p>
-                    )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                        <button
+                            type="button"
+                            onClick={() => onMaxConcurrencyChange('')}
+                            className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                                !maxConcurrency
+                                    ? 'border-orange-500/40 bg-orange-500/10 text-orange-600 dark:text-orange-400'
+                                    : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                            }`}
+                        >
+                            Auto ({effectiveLimit})
+                        </button>
+                        {[1, 2, 5, 10]
+                            .filter((n) => n <= effectiveLimit)
+                            .map((n) => (
+                                <button
+                                    key={n}
+                                    type="button"
+                                    onClick={() => onMaxConcurrencyChange(String(n))}
+                                    className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium tabular-nums transition-colors cursor-pointer ${
+                                        maxConcurrency === String(n)
+                                            ? 'border-orange-500/40 bg-orange-500/10 text-orange-600 dark:text-orange-400'
+                                            : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                                    }`}
+                                >
+                                    {n}
+                                </button>
+                            ))}
+                        <Input
+                            id="max-concurrency"
+                            type="number"
+                            placeholder="Custom"
+                            value={maxConcurrency}
+                            onChange={(e) => onMaxConcurrencyChange(e.target.value)}
+                            min={1}
+                            max={effectiveLimit}
+                            className="h-8 w-20 rounded-lg border-border bg-background text-xs tabular-nums"
+                        />
+                    </div>
                 </div>
+                {fromNumbersCount > 0 && fromNumbersCount < orgConcurrentLimit && (
+                    <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                        Limited to {fromNumbersCount} by your active phone numbers. Add more in{' '}
+                        <Link href="/telephony-configurations" className="underline font-medium">
+                            Phone Settings
+                        </Link>{' '}
+                        to reach {orgConcurrentLimit}.
+                    </p>
+                )}
+                {fromNumbersCount === 0 && (
+                    <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                        No phone numbers configured. Add numbers in{' '}
+                        <Link href="/telephony-configurations" className="underline">
+                            Phone Settings
+                        </Link>{' '}
+                        before launching.
+                    </p>
+                )}
             </div>
 
-            {/* Retry Configuration */}
-            <div className="border border-border bg-card rounded-xl p-5 hover:bg-card/90 transition-all shadow-xs space-y-4">
-                <div className="flex items-center justify-between">
+            {/* 2. Automatic Retries */}
+            <div className="py-5 space-y-4">
+                <div className="flex items-center justify-between gap-4">
                     <div className="space-y-0.5">
-                        <Label htmlFor="retry-enabled" className="text-xs font-bold text-foreground">Enable Retries</Label>
-                        <p className="text-[10px] text-muted-foreground/60 font-semibold">
-                            Automatically retry failed calls
+                        <Label htmlFor="retry-enabled" className="text-xs font-medium text-foreground">
+                            Automatic Retries
+                        </Label>
+                        <p className="text-xs text-muted-foreground">
+                            Call back automatically when a customer doesn&apos;t pick up.
                         </p>
                     </div>
                     <Switch
@@ -182,62 +240,122 @@ export default function CampaignAdvancedSettings({
                 </div>
 
                 {retryEnabled && (
-                    <div className="space-y-4 pt-3 border-t border-border/40">
-                        <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div className="space-y-2">
-                                <Label htmlFor="max-retries" className="text-xs font-bold text-foreground">Max Retries</Label>
-                                <Input
-                                    id="max-retries"
-                                    type="number"
-                                    value={maxRetries}
-                                    onChange={(e) => onMaxRetriesChange(e.target.value)}
-                                    min={0}
-                                    max={10}
-                                    className="h-9 rounded-lg border-border bg-background text-xs"
-                                />
+                                <span className="text-[11px] font-medium text-muted-foreground block">
+                                    Max Attempts
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                    {['1', '2', '3', '5'].map((val) => (
+                                        <button
+                                            key={val}
+                                            type="button"
+                                            onClick={() => onMaxRetriesChange(val)}
+                                            className={`flex-1 py-1.5 rounded-lg border text-xs font-medium tabular-nums transition-colors cursor-pointer ${
+                                                maxRetries === val
+                                                    ? 'border-orange-500/40 bg-orange-500/10 text-orange-600 dark:text-orange-400'
+                                                    : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                                            }`}
+                                        >
+                                            {val}x
+                                        </button>
+                                    ))}
+                                    <Input
+                                        id="max-retries"
+                                        type="number"
+                                        placeholder="Custom"
+                                        value={['1', '2', '3', '5'].includes(maxRetries) ? '' : maxRetries}
+                                        onChange={(e) => onMaxRetriesChange(e.target.value)}
+                                        min={0}
+                                        max={10}
+                                        className="h-8 w-16 rounded-lg border-border bg-background text-xs tabular-nums"
+                                    />
+                                </div>
                             </div>
+
                             <div className="space-y-2">
-                                <Label htmlFor="retry-delay" className="text-xs font-bold text-foreground">Retry Delay (seconds)</Label>
-                                <Input
-                                    id="retry-delay"
-                                    type="number"
-                                    value={retryDelaySeconds}
-                                    onChange={(e) => onRetryDelaySecondsChange(e.target.value)}
-                                    min={30}
-                                    max={3600}
-                                    className="h-9 rounded-lg border-border bg-background text-xs"
-                                />
+                                <span className="text-[11px] font-medium text-muted-foreground block">
+                                    Wait Before Retry
+                                </span>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    {[
+                                        { label: '2m', sec: '120' },
+                                        { label: '5m', sec: '300' },
+                                        { label: '15m', sec: '900' },
+                                        { label: '30m', sec: '1800' },
+                                        { label: '1h', sec: '3600' },
+                                    ].map((preset) => (
+                                        <button
+                                            key={preset.sec}
+                                            type="button"
+                                            onClick={() => onRetryDelaySecondsChange(preset.sec)}
+                                            className={`px-2.5 py-1.5 rounded-lg border text-xs font-medium tabular-nums transition-colors cursor-pointer ${
+                                                retryDelaySeconds === preset.sec
+                                                    ? 'border-orange-500/40 bg-orange-500/10 text-orange-600 dark:text-orange-400'
+                                                    : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                                            }`}
+                                        >
+                                            {preset.label}
+                                        </button>
+                                    ))}
+                                    <Input
+                                        id="retry-delay"
+                                        type="number"
+                                        placeholder="Sec"
+                                        value={['120', '300', '900', '1800', '3600'].includes(retryDelaySeconds) ? '' : retryDelaySeconds}
+                                        onChange={(e) => onRetryDelaySecondsChange(e.target.value)}
+                                        min={30}
+                                        max={3600}
+                                        className="h-8 w-16 rounded-lg border-border bg-background text-xs tabular-nums"
+                                    />
+                                </div>
                             </div>
                         </div>
 
-                        <div className="space-y-3">
-                            <Label className="text-xs font-bold text-foreground">Retry On</Label>
-                            <div className="space-y-2 bg-muted/30 border border-border/50 rounded-xl p-4">
-                                <div className="flex items-center justify-between">
-                                    <span className="text-xs font-semibold text-foreground">Busy Signal</span>
-                                    <Switch checked={retryOnBusy} onCheckedChange={onRetryOnBusyChange} />
-                                </div>
-                                <div className="flex items-center justify-between pt-2 border-t border-border/40">
-                                    <span className="text-xs font-semibold text-foreground">No Answer</span>
-                                    <Switch checked={retryOnNoAnswer} onCheckedChange={onRetryOnNoAnswerChange} />
-                                </div>
-                                <div className="flex items-center justify-between pt-2 border-t border-border/40">
-                                    <span className="text-xs font-semibold text-foreground">Voicemail</span>
-                                    <Switch checked={retryOnVoicemail} onCheckedChange={onRetryOnVoicemailChange} />
-                                </div>
+                        <div className="space-y-2">
+                            <span className="text-[11px] font-medium text-muted-foreground block">
+                                Retry when call ends as
+                            </span>
+                            <div className="flex flex-wrap gap-2">
+                                {[
+                                    { label: 'Busy Signal', checked: retryOnBusy, onChange: onRetryOnBusyChange },
+                                    { label: 'No Answer', checked: retryOnNoAnswer, onChange: onRetryOnNoAnswerChange },
+                                    { label: 'Voicemail', checked: retryOnVoicemail, onChange: onRetryOnVoicemailChange },
+                                ].map((item) => (
+                                    <button
+                                        key={item.label}
+                                        type="button"
+                                        onClick={() => item.onChange(!item.checked)}
+                                        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                                            item.checked
+                                                ? 'border-orange-500/40 bg-orange-500/10 text-orange-600 dark:text-orange-400'
+                                                : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                                        }`}
+                                    >
+                                        <span
+                                            className={`h-1.5 w-1.5 rounded-full ${
+                                                item.checked ? 'bg-orange-500' : 'bg-muted-foreground/40'
+                                            }`}
+                                        />
+                                        {item.label}
+                                    </button>
+                                ))}
                             </div>
                         </div>
                     </div>
                 )}
             </div>
 
-            {/* Call Schedule */}
-            <div className="border border-border bg-card rounded-xl p-5 hover:bg-card/90 transition-all shadow-xs space-y-4">
-                <div className="flex items-center justify-between">
+            {/* 3. Calling Hours */}
+            <div className="py-5 space-y-4">
+                <div className="flex items-center justify-between gap-4">
                     <div className="space-y-0.5">
-                        <Label htmlFor="schedule-enabled" className="text-xs font-bold text-foreground">Call Schedule</Label>
-                        <p className="text-[10px] text-muted-foreground/60 font-semibold">
-                            Restrict when calls are made
+                        <Label htmlFor="schedule-enabled" className="text-xs font-medium text-foreground">
+                            Calling Hours
+                        </Label>
+                        <p className="text-xs text-muted-foreground">
+                            Only place calls during specific days and hours.
                         </p>
                     </div>
                     <Switch
@@ -248,9 +366,9 @@ export default function CampaignAdvancedSettings({
                 </div>
 
                 {scheduleEnabled && (
-                    <div className="space-y-4 pt-3 border-t border-border/40">
-                        <div className="space-y-2">
-                            <Label className="text-xs font-bold text-foreground">Timezone</Label>
+                    <div className="space-y-4">
+                        <div className="space-y-1.5">
+                            <Label className="text-[11px] font-medium text-muted-foreground">Timezone</Label>
                             <TimezoneSelect
                                 instanceId={timezoneSelectId}
                                 value={scheduleTimezone}
@@ -260,84 +378,212 @@ export default function CampaignAdvancedSettings({
                         </div>
 
                         <div className="space-y-3">
-                            <Label className="text-xs font-bold text-foreground">Time Slots</Label>
-                            <div className="space-y-2">
-                                {timeSlots.map((slot, index) => (
-                                    <div key={index} className="flex items-center gap-2">
-                                        <Select
-                                            value={String(slot.day_of_week)}
-                                            onValueChange={(val) => {
-                                                const updated = [...timeSlots];
-                                                updated[index] = { ...updated[index], day_of_week: parseInt(val) };
-                                                onTimeSlotsChange(updated);
-                                            }}
-                                        >
-                                            <SelectTrigger className="w-[120px] h-9 rounded-lg text-xs">
-                                                <SelectValue />
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, i) => (
-                                                    <SelectItem key={i} value={String(i)} className="text-xs">{day}</SelectItem>
-                                                ))}
-                                            </SelectContent>
-                                        </Select>
-                                        <Input
-                                            type="time"
-                                            value={slot.start_time}
-                                            onChange={(e) => {
-                                                const updated = [...timeSlots];
-                                                updated[index] = { ...updated[index], start_time: e.target.value };
-                                                onTimeSlotsChange(updated);
-                                            }}
-                                            className="w-[130px] h-9 rounded-lg text-xs"
-                                        />
-                                        <span className="text-xs text-muted-foreground">to</span>
-                                        <Input
-                                            type="time"
-                                            value={slot.end_time}
-                                            onChange={(e) => {
-                                                const updated = [...timeSlots];
-                                                updated[index] = { ...updated[index], end_time: e.target.value };
-                                                onTimeSlotsChange(updated);
-                                            }}
-                                            className="w-[130px] h-9 rounded-lg text-xs"
-                                        />
-                                        {timeSlots.length > 1 && (
-                                            <Button
-                                                type="button"
-                                                variant="ghost"
-                                                size="icon"
-                                                onClick={() => onTimeSlotsChange(timeSlots.filter((_, i) => i !== index))}
-                                                className="h-9 w-9 rounded-lg text-destructive hover:text-destructive hover:bg-destructive/10"
-                                            >
-                                                <X className="h-4 w-4" />
-                                            </Button>
-                                        )}
-                                    </div>
-                                ))}
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <Label className="text-[11px] font-medium text-muted-foreground">Weekly Schedule</Label>
+                                <div className="flex items-center gap-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            onTimeSlotsChange(
+                                                [0, 1, 2, 3, 4].map((d) => ({
+                                                    day_of_week: d,
+                                                    start_time: '09:00',
+                                                    end_time: '17:00',
+                                                }))
+                                            )
+                                        }
+                                        className="rounded-md border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                                    >
+                                        Weekdays 9–5
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            onTimeSlotsChange(
+                                                [0, 1, 2, 3, 4, 5].map((d) => ({
+                                                    day_of_week: d,
+                                                    start_time: '09:00',
+                                                    end_time: '18:00',
+                                                }))
+                                            )
+                                        }
+                                        className="rounded-md border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                                    >
+                                        Mon–Sat 9–6
+                                    </button>
+                                </div>
                             </div>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => onTimeSlotsChange([...timeSlots, { day_of_week: 0, start_time: '09:00', end_time: '17:00' }])}
-                                className="h-8 rounded-lg text-xs font-semibold"
-                            >
-                                <Plus className="h-3.5 w-3.5 mr-1" />
-                                Add Time Slot
-                            </Button>
+
+                            <div className="rounded-lg border border-border bg-background divide-y divide-border overflow-hidden">
+                                {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(
+                                    (dayName, dayIdx) => {
+                                        const daySlots = timeSlots
+                                            .map((s, idx) => ({ ...s, _idx: idx }))
+                                            .filter((s) => s.day_of_week === dayIdx);
+                                        const isDayEnabled = daySlots.length > 0;
+
+                                        return (
+                                            <div
+                                                key={dayIdx}
+                                                className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-2.5 transition-colors ${
+                                                    isDayEnabled ? 'bg-background' : 'bg-muted/20'
+                                                }`}
+                                            >
+                                                <div className="flex items-center gap-3 min-w-[130px]">
+                                                    <Switch
+                                                        checked={isDayEnabled}
+                                                        onCheckedChange={(checked) => {
+                                                            if (checked) {
+                                                                onTimeSlotsChange([
+                                                                    ...timeSlots,
+                                                                    { day_of_week: dayIdx, start_time: '09:00', end_time: '17:00' },
+                                                                ]);
+                                                            } else {
+                                                                onTimeSlotsChange(
+                                                                    timeSlots.filter((s) => s.day_of_week !== dayIdx)
+                                                                );
+                                                            }
+                                                        }}
+                                                    />
+                                                    <span
+                                                        className={`text-xs font-medium ${
+                                                            isDayEnabled ? 'text-foreground' : 'text-muted-foreground'
+                                                        }`}
+                                                    >
+                                                        {dayName}
+                                                    </span>
+                                                </div>
+
+                                                {isDayEnabled ? (
+                                                    <div className="flex flex-col gap-2">
+                                                        {daySlots.map((slot, slotPos) => {
+                                                            const startOptions = TIME_OPTIONS.some((t) => t.value === slot.start_time)
+                                                                ? TIME_OPTIONS
+                                                                : [{ value: slot.start_time, label: formatTimeOptionLabel(slot.start_time) }, ...TIME_OPTIONS];
+                                                            const endOptions = TIME_OPTIONS.some((t) => t.value === slot.end_time)
+                                                                ? TIME_OPTIONS
+                                                                : [{ value: slot.end_time, label: formatTimeOptionLabel(slot.end_time) }, ...TIME_OPTIONS];
+
+                                                            return (
+                                                                <div key={slot._idx} className="flex items-center gap-1.5">
+                                                                    <Select
+                                                                        value={slot.start_time}
+                                                                        onValueChange={(val) => {
+                                                                            const updated = [...timeSlots];
+                                                                            updated[slot._idx] = {
+                                                                                ...updated[slot._idx],
+                                                                                start_time: val,
+                                                                            };
+                                                                            onTimeSlotsChange(updated);
+                                                                        }}
+                                                                    >
+                                                                        <SelectTrigger className="w-[108px] h-8 rounded-md text-xs bg-muted/25 border-border tabular-nums">
+                                                                            <SelectValue />
+                                                                        </SelectTrigger>
+                                                                        <SelectContent className="max-h-60">
+                                                                            {startOptions.map((opt) => (
+                                                                                <SelectItem key={opt.value} value={opt.value} className="text-xs tabular-nums">
+                                                                                    {opt.label}
+                                                                                </SelectItem>
+                                                                            ))}
+                                                                        </SelectContent>
+                                                                    </Select>
+                                                                    <span className="text-xs text-muted-foreground px-0.5">–</span>
+                                                                    <Select
+                                                                        value={slot.end_time}
+                                                                        onValueChange={(val) => {
+                                                                            const updated = [...timeSlots];
+                                                                            updated[slot._idx] = {
+                                                                                ...updated[slot._idx],
+                                                                                end_time: val,
+                                                                            };
+                                                                            onTimeSlotsChange(updated);
+                                                                        }}
+                                                                    >
+                                                                        <SelectTrigger className="w-[108px] h-8 rounded-md text-xs bg-muted/25 border-border tabular-nums">
+                                                                            <SelectValue />
+                                                                        </SelectTrigger>
+                                                                        <SelectContent className="max-h-60">
+                                                                            {endOptions.map((opt) => (
+                                                                                <SelectItem key={opt.value} value={opt.value} className="text-xs tabular-nums">
+                                                                                    {opt.label}
+                                                                                </SelectItem>
+                                                                            ))}
+                                                                        </SelectContent>
+                                                                    </Select>
+                                                                    {slotPos === 0 ? (
+                                                                        <div className="flex items-center">
+                                                                            <button
+                                                                                type="button"
+                                                                                title="Add another window for this day"
+                                                                                onClick={() =>
+                                                                                    onTimeSlotsChange([
+                                                                                        ...timeSlots,
+                                                                                        { day_of_week: dayIdx, start_time: '18:00', end_time: '20:00' },
+                                                                                    ])
+                                                                                }
+                                                                                className="h-8 w-8 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                                                                            >
+                                                                                <Plus className="h-3.5 w-3.5" />
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                title="Apply these hours to all active days"
+                                                                                onClick={() => {
+                                                                                    const activeDays = Array.from(new Set(timeSlots.map((s) => s.day_of_week)));
+                                                                                    onTimeSlotsChange(
+                                                                                        activeDays.map((d) => ({
+                                                                                            day_of_week: d,
+                                                                                            start_time: slot.start_time,
+                                                                                            end_time: slot.end_time,
+                                                                                        }))
+                                                                                    );
+                                                                                }}
+                                                                                className="h-8 w-8 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                                                                            >
+                                                                                <Copy className="h-3.5 w-3.5" />
+                                                                            </button>
+                                                                        </div>
+                                                                    ) : (
+                                                                        <button
+                                                                            type="button"
+                                                                            title="Remove window"
+                                                                            onClick={() =>
+                                                                                onTimeSlotsChange(
+                                                                                    timeSlots.filter((_, i) => i !== slot._idx)
+                                                                                )
+                                                                            }
+                                                                            className="h-8 w-8 inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                                                                        >
+                                                                            <X className="h-3.5 w-3.5" />
+                                                                        </button>
+                                                                    )}
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                ) : (
+                                                    <span className="text-xs text-muted-foreground">Unavailable</span>
+                                                )}
+                                            </div>
+                                        );
+                                    }
+                                )}
+                            </div>
                         </div>
                     </div>
                 )}
             </div>
 
-            {/* Circuit Breaker */}
-            <div className="border border-border bg-card rounded-xl p-5 hover:bg-card/90 transition-all shadow-xs space-y-4">
-                <div className="flex items-center justify-between">
+            {/* 4. Safety Auto-Pause */}
+            <div className="pt-5 space-y-4">
+                <div className="flex items-center justify-between gap-4">
                     <div className="space-y-0.5">
-                        <Label htmlFor="circuit-breaker-enabled" className="text-xs font-bold text-foreground">Circuit Breaker</Label>
-                        <p className="text-[10px] text-muted-foreground/60 font-semibold">
-                            Auto-pause campaign / event on high failure rates
+                        <Label htmlFor="circuit-breaker-enabled" className="text-xs font-medium text-foreground">
+                            Safety Auto-Pause
+                        </Label>
+                        <p className="text-xs text-muted-foreground">
+                            Automatically pause the campaign if too many calls fail in a row.
                         </p>
                     </div>
                     <Switch
@@ -348,37 +594,58 @@ export default function CampaignAdvancedSettings({
                 </div>
 
                 {circuitBreakerEnabled && (
-                    <div className="space-y-4 pt-3 border-t border-border/40">
-                        <div className="space-y-2">
-                            <Label htmlFor="cb-failure-threshold" className="text-xs font-bold text-foreground">Failure Threshold (%)</Label>
-                            <Input
-                                id="cb-failure-threshold"
-                                type="number"
-                                value={circuitBreakerFailureThreshold}
-                                onChange={(e) => onCircuitBreakerFailureThresholdChange(e.target.value)}
-                                min={1}
-                                max={100}
-                                className="h-9 rounded-lg border-border bg-background text-xs"
-                            />
-                            <p className="text-[10px] text-muted-foreground/60 font-semibold">
-                                Pause when failure rate exceeds this percentage
-                            </p>
-                        </div>
-                        <div className="grid grid-cols-2 gap-4">
+                    <div className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                             <div className="space-y-2">
-                                <Label htmlFor="cb-window" className="text-xs font-bold text-foreground">Window (seconds)</Label>
-                                <Input
-                                    id="cb-window"
-                                    type="number"
-                                    value={circuitBreakerWindowSeconds}
-                                    onChange={(e) => onCircuitBreakerWindowSecondsChange(e.target.value)}
-                                    min={30}
-                                    max={600}
-                                    className="h-9 rounded-lg border-border bg-background text-xs"
-                                />
+                                <span className="text-[11px] font-medium text-muted-foreground block">
+                                    Failure Rate Limit
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                    {['25', '50', '75'].map((pct) => (
+                                        <button
+                                            key={pct}
+                                            type="button"
+                                            onClick={() => onCircuitBreakerFailureThresholdChange(pct)}
+                                            className={`flex-1 py-1.5 rounded-lg border text-xs font-medium tabular-nums transition-colors cursor-pointer ${
+                                                circuitBreakerFailureThreshold === pct
+                                                    ? 'border-orange-500/40 bg-orange-500/10 text-orange-600 dark:text-orange-400'
+                                                    : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                                            }`}
+                                        >
+                                            {pct}%
+                                        </button>
+                                    ))}
+                                </div>
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="cb-min-calls" className="text-xs font-bold text-foreground">Min Calls in Window</Label>
+                                <span className="text-[11px] font-medium text-muted-foreground block">
+                                    Time Window
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                    {[
+                                        { label: '1m', sec: '60' },
+                                        { label: '2m', sec: '120' },
+                                        { label: '5m', sec: '300' },
+                                    ].map((w) => (
+                                        <button
+                                            key={w.sec}
+                                            type="button"
+                                            onClick={() => onCircuitBreakerWindowSecondsChange(w.sec)}
+                                            className={`flex-1 py-1.5 rounded-lg border text-xs font-medium tabular-nums transition-colors cursor-pointer ${
+                                                circuitBreakerWindowSeconds === w.sec
+                                                    ? 'border-orange-500/40 bg-orange-500/10 text-orange-600 dark:text-orange-400'
+                                                    : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                                            }`}
+                                        >
+                                            {w.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="cb-min-calls" className="text-[11px] font-medium text-muted-foreground block">
+                                    After at least (calls)
+                                </Label>
                                 <Input
                                     id="cb-min-calls"
                                     type="number"
@@ -386,10 +653,18 @@ export default function CampaignAdvancedSettings({
                                     onChange={(e) => onCircuitBreakerMinCallsChange(e.target.value)}
                                     min={1}
                                     max={100}
-                                    className="h-9 rounded-lg border-border bg-background text-xs"
+                                    className="h-8 rounded-lg border-border bg-background text-xs tabular-nums"
                                 />
                             </div>
                         </div>
+                        <p className="text-[11px] text-muted-foreground bg-muted/30 rounded-md px-3 py-2 border border-border/60">
+                            Pauses automatically if more than{' '}
+                            <span className="font-medium text-foreground">{circuitBreakerFailureThreshold || '50'}%</span> of calls fail within{' '}
+                            <span className="font-medium text-foreground">
+                                {Math.round((parseInt(circuitBreakerWindowSeconds, 10) || 120) / 60)} min
+                            </span>{' '}
+                            (once at least <span className="font-medium text-foreground">{circuitBreakerMinCalls || '5'}</span> calls are placed).
+                        </p>
                     </div>
                 )}
             </div>

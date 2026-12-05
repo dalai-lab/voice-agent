@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import {
     ArrowDown,
     ArrowRight,
@@ -79,6 +80,7 @@ export interface WorkflowRunsTableProps {
     // Optional customization
     title?: string;
     subtitle?: string;
+    hideHeader?: boolean;
     showFilters?: boolean;
     emptyMessage?: string;
     /**
@@ -168,12 +170,11 @@ function getCallDuration(run: WorkflowRunResponseSchema): number | null {
  */
 function formatCallDuration(seconds: number | null): string {
     if (seconds === null || isNaN(seconds)) return "—";
-    if (seconds <= 0) return "0s";
+    if (seconds <= 0) return "00:00";
     const total = Math.round(seconds);
     const mins = Math.floor(total / 60);
     const secs = total % 60;
-    if (mins === 0) return `${secs}s`;
-    return `${mins}m ${secs < 10 ? '0' : ''}${secs}s`;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
 export function WorkflowRunsTable({
@@ -200,6 +201,7 @@ export function WorkflowRunsTable({
     onAutoRefreshChange,
     title = "Call History",
     subtitle,
+    hideHeader = false,
     showFilters = true,
     emptyMessage = "No workflow runs found",
     activeTab: activeTabProp,
@@ -223,6 +225,8 @@ export function WorkflowRunsTable({
     };
 
     const [expandedRowIds, setExpandedRowIds] = useState<Set<number>>(new Set());
+    const [activeDateSection, setActiveDateSection] = useState<string | null>(null);
+    const tableScrollRef = React.useRef<HTMLDivElement>(null);
     const organizationTimezone = useOrganizationTimezone();
 
     const toggleRowExpand = (e: React.MouseEvent, runId: number) => {
@@ -253,7 +257,19 @@ export function WorkflowRunsTable({
     };
 
     // All records returned from server query are preserved
-    const visibleRuns = runs;
+    const selectedAgentNames = useMemo(() => {
+        const agentFilter = activeFilters.find((f) => f.attribute.id === "workflowId");
+        const codes = (agentFilter?.value as { codes?: string[] } | undefined)?.codes;
+        return codes && codes.length > 0 ? new Set(codes) : null;
+    }, [activeFilters]);
+
+    const visibleRuns = useMemo(() => {
+        if (!selectedAgentNames) return runs;
+        return runs.filter((run) => {
+            const name = (run as any).workflow_name || `Agent #${run.workflow_id}`;
+            return selectedAgentNames.has(name);
+        });
+    }, [runs, selectedAgentNames]);
 
     const formatTimeOnly = (dateString: string) => {
         return new Date(dateString).toLocaleTimeString('en-US', {
@@ -337,51 +353,38 @@ export function WorkflowRunsTable({
             {/* Title and Filters */}
             {showFilters && (
                 <div className="space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div className="space-y-1">
-                            <div className="flex items-center gap-2.5">
-                                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">{title}</h1>
-                                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-muted/80 text-muted-foreground tabular-nums">
-                                    {(isAdmin ? totalCount : visibleRuns.length).toLocaleString()} {(isAdmin ? totalCount : visibleRuns.length) === 1 ? 'call' : 'calls'}
-                                </span>
+                    {!hideHeader && (
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
+                            <div className="space-y-1">
+                                <div className="flex items-center gap-2.5">
+                                    <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-muted text-muted-foreground tabular-nums">
+                                        {(isAdmin ? totalCount : visibleRuns.length).toLocaleString()} {(isAdmin ? totalCount : visibleRuns.length) === 1 ? 'call' : 'calls'}
+                                    </span>
+                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                    {subtitle || (isAdmin
+                                        ? `Showing ${runs.length} of ${totalCount} total calls across all active agents`
+                                        : `Showing ${visibleRuns.length} calls across active agents`)}
+                                </p>
                             </div>
-                            <p className="text-xs text-muted-foreground">
-                                {subtitle || (isAdmin
-                                    ? `Showing ${runs.length} of ${totalCount} total calls across all active agents`
-                                    : `Showing ${visibleRuns.length} calls across active agents`)}
-                            </p>
+                            <div className="flex items-center gap-2 self-start sm:self-auto">
+                                {onReload && (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-9 px-3.5 rounded-lg border-border bg-card hover:bg-muted gap-1.5 text-xs font-medium cursor-pointer"
+                                        onClick={onReload}
+                                        disabled={loading}
+                                        title="Refresh Call Records"
+                                    >
+                                        <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                                        <span>Refresh</span>
+                                    </Button>
+                                )}
+                            </div>
                         </div>
-                        <div className="flex items-center gap-2 self-start sm:self-auto">
-                            {onAutoRefreshChange && (
-                                <button
-                                    type="button"
-                                    onClick={() => onAutoRefreshChange(!autoRefresh)}
-                                    className={`inline-flex items-center gap-1.5 h-8.5 px-3 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
-                                        autoRefresh
-                                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                                            : "border-border/70 bg-card text-muted-foreground hover:bg-muted/80 hover:text-foreground"
-                                    }`}
-                                    title={autoRefresh ? "Auto-update is active (refreshes automatically)" : "Auto-update is paused"}
-                                >
-                                    <span className={`h-2 w-2 rounded-full ${autoRefresh ? "bg-emerald-500" : "bg-muted-foreground/40"}`} />
-                                    <span>Auto-update {autoRefresh ? "On" : "Off"}</span>
-                                </button>
-                            )}
-                            {onReload && (
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-8.5 px-3 rounded-lg border-border/70 hover:bg-muted/80 gap-2 text-xs font-medium shadow-2xs transition-colors"
-                                    onClick={onReload}
-                                    disabled={loading}
-                                    title="Refresh Call Records"
-                                >
-                                    <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-                                    <span>Refresh</span>
-                                </Button>
-                            )}
-                        </div>
-                    </div>
+                    )}
                     <FilterBuilder
                         availableAttributes={availableAttributes}
                         activeFilters={activeFilters}
@@ -414,7 +417,7 @@ export function WorkflowRunsTable({
             ) : (
                 <div className="space-y-4">
                     {/* Underline Tab Bar (Stripe / Linear style) */}
-                    <div className="border-b border-border flex items-center gap-6 overflow-x-auto">
+                    <div className="border-b border-border flex items-center gap-6 overflow-x-auto overflow-y-hidden">
                         {(
                             [
                                 {
@@ -450,18 +453,16 @@ export function WorkflowRunsTable({
                                     key={tab.id}
                                     type="button"
                                     onClick={() => handleTabClick(tab.id)}
-                                    className={`inline-flex items-center gap-2 pb-2.5 -mb-px text-xs transition-colors cursor-pointer whitespace-nowrap border-b-2 ${
-                                        isActive
+                                    className={`inline-flex items-center gap-2 pb-2.5 -mb-px text-xs transition-colors cursor-pointer whitespace-nowrap border-b-2 ${isActive
                                             ? "border-foreground text-foreground font-semibold"
                                             : "border-transparent text-muted-foreground hover:text-foreground font-medium"
-                                    }`}
+                                        }`}
                                 >
                                     <span>{tab.label}</span>
-                                    <span className={`text-[11px] px-1.5 py-0.5 rounded-md tabular-nums ${
-                                        isActive
+                                    <span className={`text-[11px] px-1.5 py-0.5 rounded-md tabular-nums ${isActive
                                             ? "bg-muted text-foreground font-medium"
                                             : "text-muted-foreground/80"
-                                    }`}>
+                                        }`}>
                                         {tab.count}
                                     </span>
                                 </button>
@@ -470,14 +471,37 @@ export function WorkflowRunsTable({
                     </div>
 
                     {/* Framed Modern Table Container */}
-                    <div className="w-full rounded-lg border border-border bg-card overflow-hidden">
-                        <div className="overflow-x-auto">
+                    <div
+                        ref={tableScrollRef}
+                        onScroll={(e) => {
+                            const container = e.currentTarget;
+                            const headers = container.querySelectorAll<HTMLElement>('[data-date-section]');
+                            const top = container.getBoundingClientRect().top;
+                            let current: string | null = null;
+                            headers.forEach((el) => {
+                                if (el.getBoundingClientRect().top < top) {
+                                    current = el.getAttribute('data-date-section');
+                                }
+                            });
+                            if (current !== activeDateSection) {
+                                setActiveDateSection(current);
+                            }
+                        }}
+                        className="relative w-full rounded-lg border border-border bg-card max-h-[calc(100vh-260px)] overflow-y-auto overflow-x-auto [&_[data-slot=table-container]]:overflow-visible"
+                    >
+                        {activeDateSection && (
+                            <div className="sticky top-0 z-20 bg-orange-500/15 backdrop-blur-xs border-b border-orange-500/40 border-l-4 border-l-orange-500 px-4 py-2.5 flex items-center gap-2 text-xs">
+                                <span className="font-semibold text-orange-600 dark:text-orange-400">
+                                    {activeDateSection}
+                                </span>
+                            </div>
+                        )}
+                        <div>
                             <Table>
                                 <TableHeader>
                                     <TableRow className="bg-muted/20 border-b border-border hover:bg-transparent">
                                         <TableHead className="w-8 py-3 px-2 text-center"></TableHead>
-                                        <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap">Call</TableHead>
-                                        <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap">Participants</TableHead>
+                                        <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap">Contact</TableHead>
                                         {!workflowId && (
                                             <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5">
                                                 Agent
@@ -497,12 +521,13 @@ export function WorkflowRunsTable({
                                                 )}
                                             </div>
                                         </TableHead>
+                                        <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap">Time</TableHead>
 
                                         {/* Usage Column: Hidden per user preference (DO NOT REMOVE) */}
                                         <TableHead className={showUsageColumn ? "font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap" : "hidden"}>
                                             Usage
                                         </TableHead>
-                                        <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 text-right pr-4 w-24 whitespace-nowrap">Actions</TableHead>
+                                        <TableHead className="py-3 px-3.5 text-right pr-4 w-20"></TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
@@ -519,12 +544,12 @@ export function WorkflowRunsTable({
                                             </TableCell>
                                         </TableRow>
                                     ) : (
-                                        groupedRuns.map((group) => (
-                                            <React.Fragment key={group.dateSection}>
-                                                <TableRow className="bg-muted/15 hover:bg-muted/15 border-y border-border/50">
-                                                    <TableCell colSpan={40} className="py-2 px-4">
-                                                        <div className="flex items-center gap-2 text-[11px]">
-                                                            <span className="font-medium text-foreground/80">
+                                        groupedRuns.map((group, groupIdx) => (
+                                            <React.Fragment key={`${group.dateSection}-${groupIdx}`}>
+                                                <TableRow data-date-section={group.dateSection} className="hover:bg-transparent border-y border-orange-500/30">
+                                                    <TableCell colSpan={40} className="bg-orange-500/10 py-2.5 px-4 border-l-4 border-l-orange-500">
+                                                        <div className="flex items-center gap-2 text-xs">
+                                                            <span className="font-semibold text-orange-600 dark:text-orange-400">
                                                                 {group.dateSection}
                                                             </span>
                                                             <span className="text-muted-foreground tabular-nums">
@@ -544,8 +569,8 @@ export function WorkflowRunsTable({
                                                     return (
                                                         <React.Fragment key={run.id}>
                                                             <TableRow
-                                                                className={`cursor-pointer hover:bg-muted/40 transition-colors border-b border-border/40 last:border-none ${selectedRowId === run.id || isExpanded ? "bg-muted/40" : ""}`}
-                                                                onClick={() => handleRowClick(run.id, run.workflow_id)}
+                                                                className={`cursor-pointer hover:bg-muted/40 transition-colors border-b border-border/40 last:border-none ${selectedRowId === run.id || isExpanded ? "bg-orange-500/10 border-l-2 border-l-orange-500" : ""}`}
+                                                                onClick={(e) => toggleRowExpand(e, run.id)}
                                                             >
                                                                 {/* Expand Chevron Toggle */}
                                                                 <TableCell
@@ -573,55 +598,29 @@ export function WorkflowRunsTable({
                                                                     )}
                                                                 </TableCell>
 
-                                                                {/* Call: ID + Type + Retry */}
+                                                                {/* Contact: Customer number + Direction · #ID */}
                                                                 <TableCell className="py-2.5 px-3.5 whitespace-nowrap">
                                                                     <div className="flex flex-col gap-0.5">
-                                                                        <div className="flex items-center gap-2">
-                                                                            <span className="text-[13px] font-medium text-foreground tabular-nums">#{run.id}</span>
-                                                                            <span className="text-[11px] text-muted-foreground">
-                                                                                {isWebMode ? "Web" : run.call_type === "inbound" ? "Inbound" : "Outbound"}
-                                                                            </span>
+                                                                        <span className="text-[13px] font-medium text-foreground tabular-nums select-all">
+                                                                            {isWebMode ? "Web User" : (calledNumber || callerNumber || "—")}
+                                                                        </span>
+                                                                        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums">
+                                                                            <span>{isWebMode ? "Web" : run.call_type === "inbound" ? "Inbound" : "Outbound"}</span>
+                                                                            <span>·</span>
+                                                                            <span>#{run.id}</span>
+                                                                            {(() => {
+                                                                                const initCtx = run.initial_context as Record<string, any> | undefined;
+                                                                                const attempt = initCtx?.retry_attempt;
+                                                                                if (initCtx?.is_retry || attempt) {
+                                                                                    return (
+                                                                                        <span className="text-amber-600 dark:text-amber-400">
+                                                                                            · Retry #{attempt || 1}
+                                                                                        </span>
+                                                                                    );
+                                                                                }
+                                                                                return null;
+                                                                            })()}
                                                                         </div>
-                                                                        {(() => {
-                                                                            const initCtx = run.initial_context as Record<string, any> | undefined;
-                                                                            const isRetry = initCtx?.is_retry;
-                                                                            const attempt = initCtx?.retry_attempt;
-                                                                            const reason = initCtx?.retry_reason;
-                                                                            if (isRetry || attempt) {
-                                                                                return (
-                                                                                    <span
-                                                                                        className="text-[11px] text-amber-600 dark:text-amber-400"
-                                                                                        title={reason ? `Retry #${attempt} due to ${reason}` : `Retry #${attempt}`}
-                                                                                    >
-                                                                                        Retry #{attempt || 1}{reason ? ` · ${reason}` : ""}
-                                                                                    </span>
-                                                                                );
-                                                                            }
-                                                                            return null;
-                                                                        })()}
-                                                                    </div>
-                                                                </TableCell>
-
-                                                                {/* Participants (Primary + Secondary number) */}
-                                                                <TableCell className="py-2.5 px-3.5 whitespace-nowrap">
-                                                                    <div className="flex flex-col gap-0.5">
-                                                                        {isWebMode ? (
-                                                                            <>
-                                                                                <span className="text-[13px] font-medium text-foreground">Web User</span>
-                                                                                <span className="text-[11px] text-muted-foreground">Web Agent</span>
-                                                                            </>
-                                                                        ) : (
-                                                                            <>
-                                                                                <span className="text-[13px] font-medium text-foreground tabular-nums select-all">
-                                                                                    {calledNumber || callerNumber || "—"}
-                                                                                </span>
-                                                                                {callerNumber && calledNumber && (
-                                                                                    <span className="text-[11px] text-muted-foreground tabular-nums select-all">
-                                                                                        from {callerNumber}
-                                                                                    </span>
-                                                                                )}
-                                                                            </>
-                                                                        )}
                                                                     </div>
                                                                 </TableCell>
 
@@ -645,84 +644,75 @@ export function WorkflowRunsTable({
                                                                             ((run as any).disposition as string | undefined) ||
                                                                             (run.gathered_context?.call_disposition as string | undefined) ||
                                                                             (run.gathered_context?.disposition as string | undefined);
-                                                                        const label = rawDisp
-                                                                            ? getDispositionBadge(rawDisp).label
+                                                                        const badge = rawDisp
+                                                                            ? getDispositionBadge(rawDisp)
                                                                             : run.is_completed
-                                                                                ? "Completed"
-                                                                                : "In Progress";
+                                                                                ? getDispositionBadge("completed")
+                                                                                : { label: "In Progress", dotClass: "bg-orange-500 animate-pulse" };
                                                                         return (
                                                                             <span className="inline-flex items-center gap-2 text-[13px] text-foreground/90">
-                                                                                <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${run.is_completed ? "bg-emerald-500" : "bg-sky-500"}`} />
-                                                                                {label}
+                                                                                <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${badge.dotClass}`} />
+                                                                                {badge.label}
                                                                             </span>
                                                                         );
                                                                     })()}
                                                                 </TableCell>
 
-                                                                {/* Duration & Time */}
+                                                                {/* Duration */}
+                                                                <TableCell className="py-2.5 px-3.5 whitespace-nowrap tabular-nums text-[13px] font-medium text-foreground">
+                                                                    {formatCallDuration(durationSecs)}
+                                                                </TableCell>
+
+                                                                {/* Time */}
                                                                 <TableCell
-                                                                    className="py-2.5 px-3.5 whitespace-nowrap tabular-nums"
+                                                                    className="py-2.5 px-3.5 whitespace-nowrap tabular-nums text-xs text-muted-foreground"
                                                                     title={formatDateTime(run.created_at, organizationTimezone)}
                                                                 >
-                                                                    <div className="flex flex-col gap-0.5">
-                                                                        <span className="text-[13px] font-medium text-foreground">
-                                                                            {formatCallDuration(durationSecs)}
-                                                                        </span>
-                                                                        <span className="text-[11px] text-muted-foreground">
-                                                                            {formatTimeOnly(run.created_at)}
-                                                                        </span>
+                                                                    {formatTimeOnly(run.created_at)}
+                                                                </TableCell>
+
+                                                                {/* Usage Cell: Hidden per user preference (DO NOT REMOVE) */}
+                                                                <TableCell className={showUsageColumn ? "py-3 px-3.5" : "hidden"}>
+                                                                    <RunUsagePills
+                                                                        usageInfo={run.usage_info}
+                                                                        costInfo={run.cost_info}
+                                                                        logs={(run as any).logs}
+                                                                        showEmpty
+                                                                    />
+                                                                </TableCell>
+
+                                                                {/* Actions */}
+                                                                <TableCell className="text-right pr-4 py-3 px-3.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                                                                    <div className="inline-flex items-center justify-end">
+                                                                        <Button
+                                                                            variant="outline"
+                                                                            size="icon"
+                                                                            className="h-8 w-8 rounded-lg border-border/70 text-muted-foreground hover:text-orange-500 hover:border-orange-500/50 hover:bg-orange-500/10 transition-colors"
+                                                                            onClick={() => handleRowClick(run.id, run.workflow_id)}
+                                                                            title="View Call Details"
+                                                                        >
+                                                                            <ArrowRight className="h-4 w-4" />
+                                                                        </Button>
                                                                     </div>
                                                                 </TableCell>
-
-                                                                    {/* Usage Cell: Hidden per user preference (DO NOT REMOVE) */}
-                                                                    <TableCell className={showUsageColumn ? "py-3 px-3.5" : "hidden"}>
-                                                                        <RunUsagePills
-                                                                            usageInfo={run.usage_info}
-                                                                            costInfo={run.cost_info}
-                                                                            logs={(run as any).logs}
-                                                                            showEmpty
-                                                                        />
-                                                                    </TableCell>
-
-                                                            {/* Actions */}
-                                                            <TableCell className="text-right pr-4 py-3 px-3.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                                                                <div className="inline-flex items-center gap-1 justify-end">
-                                                                    <MediaPreviewButton
-                                                                        recordingUrl={run.recording_url}
-                                                                        transcriptUrl={run.transcript_url}
-                                                                        runId={run.id}
-                                                                        onOpenPreview={mediaPreview.openPreview}
-                                                                        onSelect={setSelectedRowId}
-                                                                    />
-                                                                    <Button
-                                                                        variant="ghost"
-                                                                        size="icon"
-                                                                        className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted"
-                                                                        onClick={() => handleRowClick(run.id, run.workflow_id)}
-                                                                        title="View Call Details"
-                                                                    >
-                                                                        <ArrowRight className="h-3.5 w-3.5" />
-                                                                    </Button>
-                                                                </div>
-                                                            </TableCell>
-                                                        </TableRow>
-
-                                                        {/* Expandable Quick-Look Row Drawer */}
-                                                        {isExpanded && (
-                                                            <TableRow className="hover:bg-transparent bg-muted/10 border-b border-border/60">
-                                                                <TableCell colSpan={40} className="p-0">
-                                                                    <PciRowDrawer run={run} schema={postCallSchema} />
-                                                                </TableCell>
                                                             </TableRow>
-                                                        )}
-                                                    </React.Fragment>
-                                                );
-                                            })}
-                                        </React.Fragment>
-                                    ))
-                                )}
-                            </TableBody>
-                        </Table>
+
+                                                            {/* Expandable Quick-Look Row Drawer */}
+                                                            {isExpanded && (
+                                                                <TableRow className="hover:bg-transparent bg-muted/10 border-b border-border/60">
+                                                                    <TableCell colSpan={40} className="p-0">
+                                                                        <PciRowDrawer run={run} schema={postCallSchema} />
+                                                                    </TableCell>
+                                                                </TableRow>
+                                                            )}
+                                                        </React.Fragment>
+                                                    );
+                                                })}
+                                            </React.Fragment>
+                                        ))
+                                    )}
+                                </TableBody>
+                            </Table>
                         </div>
                     </div>
 

@@ -65,6 +65,7 @@ export default function WalletPage() {
   const [invoices, setInvoices] = useState<any[]>([]);
   const [filter, setFilter] = useState<string>("all");
   const [page, setPage] = useState<number>(1);
+  const [walletTab, setWalletTab] = useState<"billing" | "plans" | "activity" | "suborgs">("billing");
   const [subscription, setSubscription] = useState<any>(null);
   const [usage, setUsage] = useState<any>(null);
   
@@ -674,15 +675,15 @@ export default function WalletPage() {
     : [2000, 5000, 10000, 25000];
 
   return (
-    <div className="max-w-6xl mx-auto px-6 py-8 space-y-8 bg-background text-foreground font-sans">
+    <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 bg-background text-foreground">
       <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="lazyOnload" />
 
       {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Wallet & Billing</h1>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            Manage your call balance, voice tier rates, auto-reload settings, and invoices.
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-border pb-5">
+        <div className="space-y-1">
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">Wallet &amp; Billing</h1>
+          <p className="text-xs text-muted-foreground">
+            Manage your call balance, voice tier rates, auto-reload settings, and tax invoices.
           </p>
         </div>
 
@@ -692,17 +693,19 @@ export default function WalletPage() {
               onClick={() => handleTopup(true)}
               variant="outline"
               size="sm"
-              className="text-xs font-medium border-border/80 text-muted-foreground hover:text-foreground"
+              className="h-9 text-xs font-medium border-border text-muted-foreground hover:text-foreground"
             >
               Dev Test Deposit
             </Button>
           )}
           <Button
             onClick={() => {
-              const el = document.getElementById("add-funds-card");
-              if (el) el.scrollIntoView({ behavior: "smooth" });
+              setWalletTab("billing");
+              setTimeout(() => {
+                document.getElementById("add-funds-card")?.scrollIntoView({ behavior: "smooth" });
+              }, 50);
             }}
-            className="text-xs font-medium bg-foreground text-background hover:bg-foreground/90 rounded-lg px-3.5 h-9 shadow-xs"
+            className="text-xs font-medium bg-orange-500 hover:bg-orange-600 text-white rounded-lg px-4 h-9 cursor-pointer"
           >
             Add Funds
           </Button>
@@ -829,78 +832,95 @@ export default function WalletPage() {
         </div>
       )}
 
-      {/* Overview Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Balance */}
-        <div className="rounded-xl border border-border/70 bg-card p-4 shadow-2xs space-y-3">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Available Balance</span>
-            <Wallet className="h-4 w-4 text-muted-foreground/80" />
+      {/* Unified KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border rounded-lg border border-border bg-card">
+        <div className="p-4 sm:p-5 space-y-1.5">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>Available balance</span>
+            <Wallet className="h-3.5 w-3.5 text-muted-foreground/60" />
           </div>
-          <div>
-            <div className="text-2xl font-bold tracking-tight text-foreground">
-              <span className="text-sm font-normal text-muted-foreground mr-1">₹</span>
-              {balanceRupees}
-            </div>
-            <p className="text-[11px] text-muted-foreground mt-1">
-              {balanceRupeesNumber >= 500 ? "Active for live calls" : "Min. ₹500 required"}
-            </p>
-          </div>
+          <p className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+            <span className="text-sm font-normal text-muted-foreground mr-0.5">₹</span>
+            {balanceRupees}
+          </p>
+          <p className="text-[11px] text-muted-foreground">
+            {balanceRupeesNumber >= 500 ? "Active for live calls" : "Min. ₹500 required"}
+          </p>
         </div>
 
-        {/* Card 2: Voice Tier */}
-        <div className="rounded-xl border border-border/70 bg-card p-4 shadow-2xs space-y-3">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Active Plan</span>
-            <PhoneCall className="h-4 w-4 text-muted-foreground/80" />
+        <div className="p-4 sm:p-5 space-y-1.5">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>Active plan</span>
+            <PhoneCall className="h-3.5 w-3.5 text-muted-foreground/60" />
           </div>
-          <div>
-            <div className="text-2xl font-bold tracking-tight text-foreground capitalize">
-              {subscription?.tier === "custom" ? (subscription?.custom_plan_label || "Custom") : currentPlan}
-            </div>
-            <p className="text-[11px] text-muted-foreground mt-1">
-              ₹{currentMinuteRate.toFixed(2)}/min · {subscription?.tier === "pro" ? "10 lines" : "2 lines"}
-            </p>
-          </div>
+          <p className="text-2xl font-semibold tracking-tight text-foreground capitalize">
+            {subscription?.tier === "custom" ? (subscription?.custom_plan_label || "Custom") : currentPlan}
+          </p>
+          <p className="text-[11px] text-muted-foreground tabular-nums">
+            ₹{currentMinuteRate.toFixed(2)}/min · {subscription?.tier === "pro" ? "10 lines" : "2 lines"}
+          </p>
         </div>
 
-        {/* Card 3: Monthly Usage */}
-        <div className="rounded-xl border border-border/70 bg-card p-4 shadow-2xs space-y-3">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Current Month Usage</span>
-            <Clock className="h-4 w-4 text-muted-foreground/80" />
+        <div className="p-4 sm:p-5 space-y-1.5">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>This month</span>
+            <Clock className="h-3.5 w-3.5 text-muted-foreground/60" />
           </div>
-          <div>
-            <div className="text-2xl font-bold tracking-tight text-foreground">
-              {usage?.total_minutes ?? 0} <span className="text-xs font-normal text-muted-foreground">mins</span>
-            </div>
-            <p className="text-[11px] text-muted-foreground mt-1">
-              ₹{((usage?.total_spend_paise ?? 0) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })} spent
-            </p>
-          </div>
+          <p className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+            {usage?.total_minutes ?? 0} <span className="text-xs font-normal text-muted-foreground">mins</span>
+          </p>
+          <p className="text-[11px] text-muted-foreground tabular-nums">
+            ₹{((usage?.total_spend_paise ?? 0) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })} spent
+          </p>
         </div>
 
-        {/* Card 4: Auto-Reload */}
-        <div className="rounded-xl border border-border/70 bg-card p-4 shadow-2xs space-y-3">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Auto-Reload</span>
-            <RefreshCw className="h-4 w-4 text-muted-foreground/80" />
+        <div className="p-4 sm:p-5 space-y-1.5">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>Auto-reload</span>
+            <RefreshCw className="h-3.5 w-3.5 text-muted-foreground/60" />
           </div>
-          <div>
-            <div className="text-2xl font-bold tracking-tight text-foreground">
-              {autoRechargeEnabled ? "Enabled" : "Off"}
-            </div>
-            <p className="text-[11px] text-muted-foreground mt-1 truncate">
-              {autoRechargeEnabled ? `Triggers at ₹${Number(threshold).toLocaleString()}` : "Manual reload only"}
-            </p>
-          </div>
+          <p className="text-2xl font-semibold tracking-tight text-foreground">
+            {autoRechargeEnabled ? "Enabled" : "Off"}
+          </p>
+          <p className="text-[11px] text-muted-foreground truncate tabular-nums">
+            {autoRechargeEnabled ? `Triggers at ₹${Number(threshold).toLocaleString()}` : "Manual reload only"}
+          </p>
         </div>
       </div>
 
-      {/* Main Grid: Add Funds & Auto-Recharge side by side */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Top-Level Underline Navigation Tabs */}
+      <div className="border-b border-border flex items-center gap-6 overflow-x-auto overflow-y-hidden">
+        {(
+          [
+            { id: "billing" as const, label: "Billing & Top-Up", visible: true },
+            { id: "plans" as const, label: "Plans & Capacity", visible: !isCustomPlan },
+            { id: "activity" as const, label: "Transactions & Invoices", visible: true },
+            { id: "suborgs" as const, label: `Workspaces (${subOrgs.length})`, visible: !isSubOrg && subOrgs.length > 0 },
+          ].filter((t) => t.visible)
+        ).map((tab) => {
+          const active = walletTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setWalletTab(tab.id)}
+              className={`pb-2.5 text-xs font-medium whitespace-nowrap transition-colors border-b-2 -mb-px cursor-pointer ${
+                active
+                  ? "border-orange-500 text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Tab 1: Add Funds & Auto-Recharge */}
+      {walletTab === "billing" && (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left: Add Funds */}
-        <div id="add-funds-card" className="lg:col-span-7 rounded-xl border border-border/70 bg-card p-5 sm:p-6 shadow-2xs space-y-5">
+        <div id="add-funds-card" className="lg:col-span-7 rounded-lg border border-border bg-card p-5 sm:p-6 space-y-5">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-base font-semibold text-foreground">Add Funds</h2>
@@ -1028,7 +1048,7 @@ export default function WalletPage() {
                 isProcessing ||
                 (buyerGstin.trim().length > 0 && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(buyerGstin.trim()))
               }
-              className="w-full sm:flex-1 h-10 rounded-lg text-xs font-semibold bg-foreground text-background hover:bg-foreground/90 shadow-xs"
+              className="w-full sm:flex-1 h-10 rounded-lg text-xs font-medium bg-orange-500 hover:bg-orange-600 text-white cursor-pointer"
             >
               {isProcessing
                 ? "Opening Checkout..."
@@ -1040,7 +1060,7 @@ export default function WalletPage() {
         </div>
 
         {/* Right: Auto-Recharge Settings */}
-        <div className="lg:col-span-5 rounded-xl border border-border/70 bg-card p-5 sm:p-6 shadow-2xs space-y-5">
+        <div className="lg:col-span-5 rounded-lg border border-border bg-card p-5 sm:p-6 space-y-5">
           <div className="flex items-start justify-between gap-4">
             <div>
               <h2 className="text-base font-semibold text-foreground">Auto-Reload</h2>
@@ -1138,9 +1158,10 @@ export default function WalletPage() {
           </div>
         </div>
       </div>
+      )}
 
-      {/* Plan Selection Section */}
-      {!isCustomPlan && (
+      {/* Tab 2: Plan Selection Section */}
+      {walletTab === "plans" && !isCustomPlan && (
         <div className="space-y-4">
           <div>
             <h2 className="text-base font-semibold text-foreground">Calling Plans & Capacity</h2>
@@ -1309,8 +1330,8 @@ export default function WalletPage() {
         </div>
       )}
 
-      {/* Sub-Organizations Management Section (Issue 5 / Caveat 4) */}
-      {!isSubOrg && subOrgs.length > 0 && (
+      {/* Tab 4: Sub-Organizations Management Section */}
+      {walletTab === "suborgs" && !isSubOrg && subOrgs.length > 0 && (
         <div className="rounded-xl border border-border/70 bg-card p-5 sm:p-6 shadow-2xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/50">
             <div>
@@ -1405,8 +1426,9 @@ export default function WalletPage() {
         </div>
       )}
 
-      {/* Activity & Invoices Tabs */}
-      <div className="rounded-xl border border-border/70 bg-card p-5 sm:p-6 shadow-2xs space-y-5">
+      {/* Tab 3: Activity & Invoices Tabs */}
+      {walletTab === "activity" && (
+      <div className="rounded-lg border border-border bg-card p-5 sm:p-6 space-y-5">
         <Tabs defaultValue="transactions">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/50">
             <TabsList className="bg-muted/40 p-1 rounded-lg">
@@ -1575,6 +1597,7 @@ export default function WalletPage() {
           </TabsContent>
         </Tabs>
       </div>
+      )}
 
       {/* Switch Plan Confirmation Modal */}
       {selectedTierToSwitch && (

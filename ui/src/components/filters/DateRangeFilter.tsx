@@ -123,6 +123,7 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
             <PopoverContent className="w-auto p-0" align="start">
               <Calendar
                 mode="single"
+                defaultMonth={value.from || undefined}
                 selected={value.from || undefined}
                 onSelect={handleFromChange}
                 initialFocus
@@ -149,6 +150,7 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
             <PopoverContent className="w-auto p-0" align="start">
               <Calendar
                 mode="single"
+                defaultMonth={value.to || value.from || undefined}
                 selected={value.to || undefined}
                 onSelect={handleToChange}
                 initialFocus

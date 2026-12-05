@@ -125,9 +125,9 @@ export const MultiSelectFilter: React.FC<MultiSelectFilterProps> = ({
                   No options found
                 </p>
               ) : (
-                filteredOptions.map((option) => (
+                filteredOptions.map((option, idx) => (
                   <div
-                    key={option}
+                    key={`${option}-${idx}`}
                     className="flex items-center space-x-2 p-2 hover:bg-accent rounded-sm cursor-pointer"
                     onClick={() => handleToggleOption(option)}
                   >

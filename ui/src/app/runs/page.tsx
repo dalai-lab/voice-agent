@@ -24,7 +24,7 @@ function RunsView() {
     const [totalPages, setTotalPages] = useState(1);
     const [totalCount, setTotalCount] = useState(0);
     const [isExecutingFilters, setIsExecutingFilters] = useState(false);
-    const [configuredAttributes] = useState<FilterAttribute[]>(availableAttributes);
+    const [configuredAttributes, setConfiguredAttributes] = useState<FilterAttribute[]>(availableAttributes);
     const [autoRefresh, setAutoRefresh] = useState(true);
     const [activeTab, setActiveTab] = useState<'all' | 'completed' | 'in_progress' | 'telephony' | 'web'>('all');
     const restoredSnapshotRef = useRef(false);
@@ -71,6 +71,31 @@ function RunsView() {
     });
 
     const { isAuthenticated } = useAuth();
+
+    const [workflowsList, setWorkflowsList] = useState<Array<{ id: number; name: string; status: string }>>([]);
+
+    useEffect(() => {
+        if (!isAuthenticated) return;
+        client.get<Array<{ id: number; name: string; status: string }>>({ url: "/api/v1/workflow/fetch" })
+            .then((res) => {
+                const list = Array.isArray(res.data) ? res.data.filter((w) => w.status !== "archived") : [];
+                if (list.length === 0) return;
+                setWorkflowsList(list);
+                setConfiguredAttributes([
+                    ...availableAttributes,
+                    {
+                        id: "workflowId",
+                        label: "Voice Agent",
+                        type: "multiSelect",
+                        field: "workflow_name",
+                        config: {
+                            options: Array.from(new Set(list.map((w) => w.name))),
+                        },
+                    },
+                ]);
+            })
+            .catch(() => {});
+    }, [isAuthenticated]);
 
     // Initialize filters from URL
     const [activeFilters, setActiveFilters] = useState<ActiveFilter[]>(() => {
@@ -131,11 +156,24 @@ function RunsView() {
             // Prepare filter data for API
             let filterParam = undefined;
             if (effectiveFilters && effectiveFilters.length > 0) {
-                const filterData = effectiveFilters.map(filter => ({
-                    attribute: filter.attribute.id,
-                    type: filter.attribute.type,
-                    value: filter.value
-                }));
+                const filterData = effectiveFilters.map(filter => {
+                    if (filter.attribute.id === "workflowId") {
+                        const codes = (filter.value as { codes?: string[] })?.codes || [];
+                        const ids = workflowsList
+                            .filter(w => codes.includes(w.name))
+                            .map(w => w.id);
+                        return {
+                            attribute: filter.attribute.id,
+                            type: filter.attribute.type,
+                            value: { codes: ids }
+                        };
+                    }
+                    return {
+                        attribute: filter.attribute.id,
+                        type: filter.attribute.type,
+                        value: filter.value
+                    };
+                });
                 filterParam = JSON.stringify(filterData);
             }
 
@@ -175,7 +213,7 @@ function RunsView() {
                 setLoading(false);
             }
         }
-    }, [isAuthenticated, activeTab, appliedFilters, getEffectiveFilters]);
+    }, [isAuthenticated, activeTab, appliedFilters, getEffectiveFilters, workflowsList]);
 
     const updatePageInUrl = useCallback((page: number, filters?: ActiveFilter[], sortByParam?: string | null, sortOrderParam?: 'asc' | 'desc') => {
         const params = new URLSearchParams();
@@ -279,7 +317,7 @@ function RunsView() {
     }, [fetchWorkflowRuns, currentPage, appliedFilters, sortBy, sortOrder]);
 
     return (
-        <div className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 bg-background text-foreground">
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 bg-background text-foreground">
             <WorkflowRunsTable
                 runs={workflowRuns}
                 loading={loading}

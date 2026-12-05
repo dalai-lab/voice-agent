@@ -44,6 +44,7 @@ export function CustomerTranscriptPanel({
     onActiveNodeChange,
     onDownloadTranscript,
     transitionToolNames,
+    flowTools,
 }: CustomerTranscriptPanelProps) {
     const [searchQuery, setSearchQuery] = useState("");
     const [copied, setCopied] = useState(false);
@@ -472,10 +473,25 @@ export function CustomerTranscriptPanel({
                             </div>
                             {(toolCallsAfterMsg.get(msg.id) ?? []).map((tc) => {
                                 const tcTime = formatMessageTime(tc.timestamp);
+                                const normFn = tc.functionName.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+                                const matchedTool =
+                                    flowTools?.find((t) => {
+                                        const tNorm = (t.name ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+                                        return tNorm === normFn || t.name === tc.functionName;
+                                    }) ??
+                                    flowTools?.find((t) => {
+                                        const tNorm = (t.name ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+                                        return tNorm.length >= 3 && (normFn.includes(tNorm) || tNorm.includes(normFn));
+                                    });
                                 return (
                                     <div key={tc.id} className="flex justify-start py-0.5 max-w-full">
                                         <div className="inline-flex max-w-full items-center gap-2.5 rounded-xl border border-border/60 bg-card/80 px-2.5 py-1.5 text-[11px] text-muted-foreground">
-                                            <ToolLogoBadge name={tc.functionName} size="sm" />
+                                            <ToolLogoBadge
+                                                name={tc.functionName}
+                                                icon={matchedTool?.icon}
+                                                category={matchedTool?.category}
+                                                size="sm"
+                                            />
                                             <span className="font-medium text-foreground truncate min-w-0">
                                                 {formatToolDisplayName(tc.functionName)}
                                             </span>

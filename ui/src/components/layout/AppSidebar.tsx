@@ -196,17 +196,17 @@ function DevBypassToggle({ isAdminBypass }: { isAdminBypass: boolean }) {
           variant="outline"
           size="icon"
           onClick={() => {
-             if (isAdminBypass) {
-               document.cookie = "talkar_admin_bypass=; Max-Age=0; path=/";
-             } else {
-               document.cookie = "talkar_admin_bypass=true; path=/";
-             }
-             window.location.reload();
+            if (isAdminBypass) {
+              document.cookie = "talkar_admin_bypass=; Max-Age=0; path=/";
+            } else {
+              document.cookie = "talkar_admin_bypass=true; path=/";
+            }
+            window.location.reload();
           }}
           className={cn(
             "h-8 w-8 shrink-0 rounded-lg border",
-            isAdminBypass 
-              ? "border-amber-500 bg-amber-500/20 hover:bg-amber-500/30 text-amber-600 dark:text-amber-400" 
+            isAdminBypass
+              ? "border-amber-500 bg-amber-500/20 hover:bg-amber-500/30 text-amber-600 dark:text-amber-400"
               : "border-border bg-sidebar-accent/50 hover:bg-sidebar-accent text-sidebar-foreground"
           )}
         >
@@ -256,7 +256,7 @@ export function AppSidebar() {
           setOpenGroups((prev) => ({ ...prev, CRM: true }));
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [user, isTalkarCustomer, dograhOrgId]);
 
   const isCustomerView = isTalkarCustomer && !isAdminBypass;
@@ -277,30 +277,30 @@ export function AppSidebar() {
 
     const visibleSections = isCustomerView
       ? NAV_SECTIONS.map(section => ({
-          ...section,
-          items: section.items.map(item => {
-            if (item.type === "group") {
-              const group = item as SidebarGroupItem;
-              return {
-                ...group,
-                items: group.items
-                  .map(subItem => (subItem.url === "/workflow" ? { ...subItem, url: "/agents" } : subItem))
-                  .filter(subItem => {
-                    const url = subItem.url;
-                    return url ? !TALKAR_CUSTOMER_HIDDEN_URLS.includes(url) : true;
-                  })
-              };
-            }
-            const single = item as SidebarSingleItem;
-            return single.url === "/workflow" ? { ...single, url: "/agents" } : item;
-          }).filter(item => {
-            if (item.type === "group") {
-              return (item as SidebarGroupItem).items.length > 0;
-            }
-            // Treat items without type="group" as single items (type can be "single" or undefined)
-            return !(item as SidebarSingleItem).url || !TALKAR_CUSTOMER_HIDDEN_URLS.includes((item as SidebarSingleItem).url);
-          }),
-        })).filter(section => section.items.length > 0)
+        ...section,
+        items: section.items.map(item => {
+          if (item.type === "group") {
+            const group = item as SidebarGroupItem;
+            return {
+              ...group,
+              items: group.items
+                .map(subItem => (subItem.url === "/workflow" ? { ...subItem, url: "/agents" } : subItem))
+                .filter(subItem => {
+                  const url = subItem.url;
+                  return url ? !TALKAR_CUSTOMER_HIDDEN_URLS.includes(url) : true;
+                })
+            };
+          }
+          const single = item as SidebarSingleItem;
+          return single.url === "/workflow" ? { ...single, url: "/agents" } : item;
+        }).filter(item => {
+          if (item.type === "group") {
+            return (item as SidebarGroupItem).items.length > 0;
+          }
+          // Treat items without type="group" as single items (type can be "single" or undefined)
+          return !(item as SidebarSingleItem).url || !TALKAR_CUSTOMER_HIDDEN_URLS.includes((item as SidebarSingleItem).url);
+        }),
+      })).filter(section => section.items.length > 0)
       : NAV_SECTIONS.map(section => ({ ...section, items: [...section.items] }));
 
     if (isTalkarCustomer && visibleSections.length > 0) {
@@ -416,8 +416,8 @@ export function AppSidebar() {
           isCollapsed
             ? "mx-auto h-8.5"
             : isSubItem
-            ? "ml-6 mr-2 w-[calc(100%-32px)] h-8"
-            : "mx-2 w-[calc(100%-16px)] h-8.5",
+              ? "ml-6 mr-2 w-[calc(100%-32px)] h-8"
+              : "mx-2 w-[calc(100%-16px)] h-8.5",
           isItemActive
             ? "bg-cta/[0.05] border-transparent text-cta font-semibold before:absolute before:left-0.5 before:top-[20%] before:h-[60%] before:w-0.75 before:rounded-full before:bg-cta"
             : "border-transparent text-sidebar-foreground/75 hover:bg-sidebar-accent/30 hover:text-sidebar-foreground"

@@ -1,8 +1,7 @@
 "use client";
 
 import React from "react";
-import { Wrench } from "lucide-react";
-import { renderToolIcon } from "@/app/tools/config";
+import { getToolIconColor, renderToolIcon } from "@/app/tools/config";
 
 export function formatToolDisplayName(rawName?: string | null): string {
     if (!rawName) return "External Tool";
@@ -17,21 +16,25 @@ export function ToolLogoBadge({
     name,
     icon,
     category,
+    iconColor,
     size = "sm",
 }: {
     name?: string | null;
     icon?: string | null;
     category?: string | null;
+    iconColor?: string | null;
     size?: "xs" | "sm";
 }) {
     const dim = size === "xs" ? "h-4 w-4 rounded" : "h-8 w-8 rounded-lg";
     const iconDim = size === "xs" ? "h-2.5 w-2.5" : "h-4 w-4";
+    const resolvedColor = iconColor || getToolIconColor(category || icon || "");
     return (
         <span
             title={formatToolDisplayName(name)}
-            className={`inline-flex shrink-0 items-center justify-center border border-border bg-background text-foreground shadow-2xs ${dim}`}
+            style={resolvedColor ? { color: resolvedColor } : undefined}
+            className={`inline-flex shrink-0 items-center justify-center border border-border bg-background shadow-2xs ${dim}`}
         >
-            {icon || category ? renderToolIcon(icon || category || "", iconDim) : <Wrench className={iconDim} />}
+            {renderToolIcon(icon || category || "", iconDim)}
         </span>
     );
 }

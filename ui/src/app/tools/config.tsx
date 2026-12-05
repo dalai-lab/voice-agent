@@ -1,6 +1,6 @@
 "use client";
 
-import { Calculator, Cog, Globe, type LucideIcon, PhoneForwarded, PhoneOff, Puzzle } from "lucide-react";
+import { Calculator, Cog, Globe, type LucideIcon, PhoneForwarded, PhoneOff, Puzzle, Wrench } from "lucide-react";
 import { type ReactNode } from "react";
 import { BrandSvgIcon, getSimpleIconBySlug } from "@/components/tools/ToolIconPicker";
 
@@ -159,7 +159,7 @@ export function getCategoryConfig(category: ToolCategory): ToolCategoryConfig | 
 
 export function getToolIcon(category: string): LucideIcon {
     const config = TOOL_CATEGORIES.find(c => c.value === category);
-    return config?.icon ?? Globe;
+    return config?.icon ?? Wrench;
 }
 
 export function getToolIconColor(category: string, fallbackColor?: string): string {

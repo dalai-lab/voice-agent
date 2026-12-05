@@ -201,7 +201,9 @@ export function CallFlowSyncCard({
                                 <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#f97316" />
                             </marker>
                         </defs>
-                        {edges.map((edge, idx) => {
+                        {Array.from(
+                            new Map(edges.map((e) => [`${e.source}->${e.target}`, e])).values()
+                        ).map((edge, idx) => {
                             const from = posMap.get(edge.source);
                             const to = posMap.get(edge.target);
                             if (!from || !to) return null;

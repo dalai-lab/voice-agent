@@ -599,28 +599,28 @@ export default function CampaignDetailPage() {
                             </div>
 
                             {/* Segmented Bar */}
-                            <div className="h-2 w-full rounded-full bg-muted overflow-hidden flex">
+                            <div className="h-3.5 w-full rounded-lg border border-border/60 bg-muted/70 p-0.5 overflow-hidden flex gap-0.5">
                                 {connectedPct > 0 && (
                                     <div
-                                        className="h-full bg-emerald-500 transition-all duration-300"
+                                        className="h-full rounded-[5px] bg-emerald-500 transition-all duration-300"
                                         style={{ width: `${connectedPct}%` }}
                                     />
                                 )}
                                 {activePct > 0 && (
                                     <div
-                                        className="h-full bg-sky-500 animate-[pulse_3s_ease-in-out_infinite] transition-all duration-300"
+                                        className="h-full rounded-[5px] bg-sky-500 animate-[pulse_3s_ease-in-out_infinite] transition-all duration-300"
                                         style={{ width: `${activePct}%` }}
                                     />
                                 )}
                                 {retriesPct > 0 && (
                                     <div
-                                        className="h-full bg-amber-500 transition-all duration-300"
+                                        className="h-full rounded-[5px] bg-amber-500 transition-all duration-300"
                                         style={{ width: `${retriesPct}%` }}
                                     />
                                 )}
                                 {unreachedPct > 0 && (
                                     <div
-                                        className="h-full bg-rose-500 transition-all duration-300"
+                                        className="h-full rounded-[5px] bg-rose-500 transition-all duration-300"
                                         style={{ width: `${unreachedPct}%` }}
                                     />
                                 )}
@@ -889,14 +889,19 @@ export default function CampaignDetailPage() {
                                     Calling Hours
                                 </span>
                                 {campaign.schedule_config?.enabled && campaign.schedule_config.slots?.length ? (
-                                    <div className="flex flex-wrap gap-1.5">
+                                    <div className="rounded-md border border-border/60 bg-muted/20 divide-y divide-border/50">
                                         {campaign.schedule_config.slots.map((slot, i) => (
-                                            <span
+                                            <div
                                                 key={i}
-                                                className="rounded-md border border-border bg-muted/30 px-2 py-0.5 text-[11px] text-foreground tabular-nums"
+                                                className="flex items-center justify-between px-2.5 py-1.5 text-[11px]"
                                             >
-                                                {DAYS[slot.day_of_week] ?? `D${slot.day_of_week}`} {slot.start_time}–{slot.end_time}
-                                            </span>
+                                                <span className="font-medium text-muted-foreground">
+                                                    {DAYS[slot.day_of_week] ?? `D${slot.day_of_week}`}
+                                                </span>
+                                                <span className="font-mono text-foreground tabular-nums">
+                                                    {slot.start_time} – {slot.end_time}
+                                                </span>
+                                            </div>
                                         ))}
                                     </div>
                                 ) : (

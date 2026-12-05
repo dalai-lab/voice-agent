@@ -56,8 +56,8 @@ export function SidebarWalletWidget({ isCollapsed = false, className }: SidebarW
             <PhosphorIcons.Wallet className="h-4 w-4 text-orange-500" />
           </Link>
         </TooltipTrigger>
-        <TooltipContent side="right" className="py-1.5 px-3">
-          <p className="text-xs font-medium text-foreground tabular-nums">
+        <TooltipContent side="right" className="py-1.5 px-3 bg-popover text-popover-foreground border border-border">
+          <p className="text-xs font-medium text-popover-foreground tabular-nums">
             Wallet · {wallet.currency}{wallet.balanceRupees}
           </p>
           <p className="text-[11px] text-muted-foreground capitalize">

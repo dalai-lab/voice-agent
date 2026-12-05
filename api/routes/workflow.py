@@ -1082,6 +1082,7 @@ async def get_customer_workflow_overview(
             "last_call_at": last_call_at,
         },
         "capabilities": capabilities,
+        "template_context_variables": getattr(workflow, "template_context_variables", None) or {},
         "nodes": safe_nodes,
         "edges": safe_edges,
     }

@@ -89,6 +89,23 @@ export function useRealtimeWallet(): RealtimeWalletState {
             : lastCredit?.amount_paise;
         if (referencePeakPaise) {
           setLastRechargePaise(referencePeakPaise);
+        } else {
+          try {
+            const invRes = await fetch(`/api/talkar/invoices/by-org/${resolvedOrgId}`);
+            if (invRes.ok) {
+              const invData = await invRes.json();
+              const firstInv = Array.isArray(invData?.invoices) ? invData.invoices[0] : null;
+              const invPaise =
+                firstInv?.amount_paise ??
+                firstInv?.total_paise ??
+                (typeof firstInv?.amount === "number" ? Math.round(firstInv.amount * 100) : null);
+              if (typeof invPaise === "number" && invPaise > 0) {
+                setLastRechargePaise(invPaise);
+              }
+            }
+          } catch {
+            // ignore invoice fallback error
+          }
         }
       }
 

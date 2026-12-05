@@ -1,5 +1,7 @@
 'use client';
 
+import { WorkflowRunsTable } from '@/components/workflow-runs/WorkflowRunsTable';
+
 import { addDays, eachDayOfInterval, format, subDays } from 'date-fns';
 import {
   ArrowUpRight,
@@ -90,6 +92,8 @@ export default function ReportsPage() {
   const [workflows, setWorkflows] = useState<WorkflowOption[]>([]);
   const [report, setReport] = useState<DailyReport | null>(null);
   const [runsDetail, setRunsDetail] = useState<WorkflowRunDetail[]>([]);
+  const [runsPage, setRunsPage] = useState(1);
+  const RUNS_PAGE_SIZE = 20;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [timezone, setTimezone] = useState(() => {
@@ -521,64 +525,44 @@ export default function ReportsPage() {
             </p>
           </div>
         ) : (
-          <div className="max-h-[420px] overflow-y-auto overflow-x-auto">
-            <Table>
-              <TableHeader className="sticky top-0 z-10 bg-card">
-                <TableRow className="bg-muted/30 hover:bg-muted/30">
-                  <TableHead className="text-xs font-medium text-muted-foreground pl-5">Call</TableHead>
-                  <TableHead className="text-xs font-medium text-muted-foreground">Agent</TableHead>
-                  <TableHead className="text-xs font-medium text-muted-foreground">Outcome</TableHead>
-                  <TableHead className="text-xs font-medium text-muted-foreground text-right">Duration</TableHead>
-                  <TableHead className="text-xs font-medium text-muted-foreground text-right">Time</TableHead>
-                  <TableHead className="text-xs font-medium text-muted-foreground text-right pr-5">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {runsDetail.map((run) => {
-                  const badge = getDispositionBadge(run.disposition);
-                  const timeStr = run.created_at
-                    ? new Date(run.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                    : '—';
-                  return (
-                    <TableRow key={run.run_id} className="hover:bg-muted/30">
-                      <TableCell className="pl-5 py-3">
-                        <div className="text-xs font-medium text-foreground tabular-nums">
-                          {run.phone_number || `Call #${run.run_id}`}
-                        </div>
-                        <div className="text-[11px] text-muted-foreground">
-                          {formatContactOrigin(run.phone_number || '')}
-                        </div>
-                      </TableCell>
-                      <TableCell className="py-3 text-xs text-foreground">
-                        {run.workflow_name || `Agent #${run.workflow_id}`}
-                      </TableCell>
-                      <TableCell className="py-3">
-                        <span className="inline-flex items-center gap-2 text-xs text-foreground/90">
-                          <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${badge.dotClass}`} />
-                          {badge.label}
-                        </span>
-                      </TableCell>
-                      <TableCell className="py-3 text-right text-xs tabular-nums text-muted-foreground">
-                        {formatDuration(run.duration_seconds)}
-                      </TableCell>
-                      <TableCell className="py-3 text-right text-xs tabular-nums text-muted-foreground">
-                        {timeStr}
-                      </TableCell>
-                      <TableCell className="py-3 pr-5 text-right">
-                        <Link
-                          href={`/workflow/${run.workflow_id}/run/${run.run_id}`}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-foreground hover:underline"
-                        >
-                          View
-                          <ArrowUpRight className="h-3 w-3 text-muted-foreground" />
-                        </Link>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </div>
+          <WorkflowRunsTable
+            runs={runsDetail
+              .slice((runsPage - 1) * RUNS_PAGE_SIZE, runsPage * RUNS_PAGE_SIZE)
+              .map((run) => ({
+                id: run.run_id,
+                name: run.workflow_name ?? 'Voice Call',
+                workflow_id: run.workflow_id,
+                workflow_name: run.workflow_name,
+                created_at: run.created_at,
+                is_completed: true,
+                cost_info: {
+                  call_duration_seconds: run.duration_seconds ?? 0,
+                },
+                gathered_context: {
+                  customer_phone_number: run.phone_number ?? undefined,
+                  disposition: run.disposition ?? undefined,
+                },
+                recording_url: (run as any).recording_url ?? null,
+                transcript_url: (run as any).transcript_url ?? null,
+              })) as any}
+            loading={loading}
+            error={null}
+            currentPage={runsPage}
+            totalPages={Math.max(1, Math.ceil(runsDetail.length / RUNS_PAGE_SIZE))}
+            totalCount={runsDetail.length}
+            onPageChange={setRunsPage}
+            availableAttributes={[]}
+            activeFilters={[]}
+            onFiltersChange={() => {}}
+            onApplyFilters={() => {}}
+            onClearFilters={() => {}}
+            isExecutingFilters={false}
+            hasAppliedFilters={false}
+            showFilters={false}
+            isAdmin={false}
+            title="Call Logs"
+            subtitle={`${runsDetail.length} ${runsDetail.length === 1 ? 'call' : 'calls'} recorded`}
+          />
         )}
       </div>
     </div>

@@ -718,31 +718,35 @@ export function WorkflowRunsTable({
 
                     {/* Pagination */}
                     {totalPages > 1 && (
-                        <div className="flex items-center justify-between mt-6 px-1">
-                            <p className="text-xs text-muted-foreground">
-                                Page <span className="font-semibold text-foreground">{currentPage}</span> of{" "}
-                                <span className="font-semibold text-foreground">{totalPages}</span>
-                            </p>
+                        <div className="flex items-center justify-between border-t border-border px-5 py-3 text-xs text-muted-foreground">
+                            <span className="tabular-nums">
+                                {totalCount !== undefined
+                                    ? `${totalCount.toLocaleString()} total`
+                                    : `Page ${currentPage} of ${totalPages}`}
+                            </span>
                             <div className="flex items-center gap-2">
                                 <Button
                                     variant="outline"
                                     size="sm"
-                                    className="h-8 text-xs font-medium rounded-lg border-border/70 gap-1.5 shadow-2xs"
-                                    onClick={() => onPageChange(currentPage - 1)}
-                                    disabled={currentPage === 1}
+                                    className="h-7 px-2.5 text-xs"
+                                    onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+                                    disabled={currentPage <= 1}
                                 >
-                                    <ChevronLeft className="h-3.5 w-3.5" />
+                                    <ChevronLeft className="h-3.5 w-3.5 mr-1" />
                                     Previous
                                 </Button>
+                                <span className="tabular-nums text-[11px]">
+                                    Page {currentPage} of {totalPages}
+                                </span>
                                 <Button
                                     variant="outline"
                                     size="sm"
-                                    className="h-8 text-xs font-medium rounded-lg border-border/70 gap-1.5 shadow-2xs"
-                                    onClick={() => onPageChange(currentPage + 1)}
-                                    disabled={currentPage === totalPages}
+                                    className="h-7 px-2.5 text-xs"
+                                    onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
+                                    disabled={currentPage >= totalPages}
                                 >
                                     Next
-                                    <ChevronRight className="h-3.5 w-3.5" />
+                                    <ChevronRight className="h-3.5 w-3.5 ml-1" />
                                 </Button>
                             </div>
                         </div>

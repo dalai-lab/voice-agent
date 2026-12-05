@@ -478,11 +478,47 @@ export default function NewCampaignPage() {
                                     </p>
                                 </div>
                             </div>
-                            {showAdvancedSettings ? (
-                                <ChevronUp className="h-4 w-4 text-muted-foreground shrink-0" />
-                            ) : (
-                                <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
-                            )}
+                            <div className="flex items-center gap-2.5 shrink-0">
+                                <span
+                                    role="button"
+                                    tabIndex={0}
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        setMaxConcurrency('');
+                                        setRetryEnabled(true);
+                                        setMaxRetries('2');
+                                        setRetryDelaySeconds('120');
+                                        setRetryOnBusy(true);
+                                        setRetryOnNoAnswer(true);
+                                        setRetryOnVoicemail(true);
+                                        setScheduleEnabled(false);
+                                        setTimeSlots([{ day_of_week: 0, start_time: '09:00', end_time: '17:00' }]);
+                                    }}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            setMaxConcurrency('');
+                                            setRetryEnabled(true);
+                                            setMaxRetries('2');
+                                            setRetryDelaySeconds('120');
+                                            setRetryOnBusy(true);
+                                            setRetryOnNoAnswer(true);
+                                            setRetryOnVoicemail(true);
+                                            setScheduleEnabled(false);
+                                            setTimeSlots([{ day_of_week: 0, start_time: '09:00', end_time: '17:00' }]);
+                                        }
+                                    }}
+                                    className="rounded-md border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                                >
+                                    Use Defaults
+                                </span>
+                                {showAdvancedSettings ? (
+                                    <ChevronUp className="h-4 w-4 text-muted-foreground shrink-0" />
+                                ) : (
+                                    <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
+                                )}
+                            </div>
                         </button>
 
                         {showAdvancedSettings && (

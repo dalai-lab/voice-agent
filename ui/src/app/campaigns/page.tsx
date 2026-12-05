@@ -53,6 +53,8 @@ export default function CampaignsPage() {
     const [isLoading, setIsLoading] = useState(true);
     const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'paused' | 'completed' | 'draft'>('all');
     const [searchQuery, setSearchQuery] = useState('');
+    const [currentPage, setCurrentPage] = useState(1);
+    const PAGE_SIZE = 15;
 
     useEffect(() => {
         if (!loading && !user) {
@@ -95,7 +97,18 @@ export default function CampaignsPage() {
         const interval = setInterval(() => {
             fetchCampaigns(true);
         }, 4000);
-        return () => clearInterval(interval);
+        const totalPages = Math.max(1, Math.ceil(filteredCampaigns.length / PAGE_SIZE));
+    const safePage = Math.min(currentPage, totalPages);
+    const paginatedCampaigns = useMemo(() => {
+        const start = (safePage - 1) * PAGE_SIZE;
+        return filteredCampaigns.slice(start, start + PAGE_SIZE);
+    }, [filteredCampaigns, safePage]);
+
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [searchQuery, statusFilter]);
+
+    return () => clearInterval(interval);
     }, [campaignsData, fetchCampaigns]);
 
     const campaigns = campaignsData?.campaigns ?? [];
@@ -126,6 +139,17 @@ export default function CampaignsPage() {
             return true;
         });
     }, [campaigns, statusFilter, searchQuery]);
+
+    const totalPages = Math.max(1, Math.ceil(filteredCampaigns.length / PAGE_SIZE));
+    const safePage = Math.min(currentPage, totalPages);
+    const paginatedCampaigns = useMemo(() => {
+        const start = (safePage - 1) * PAGE_SIZE;
+        return filteredCampaigns.slice(start, start + PAGE_SIZE);
+    }, [filteredCampaigns, safePage]);
+
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [searchQuery, statusFilter]);
 
     return (
         <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 bg-background text-foreground">
@@ -177,7 +201,18 @@ export default function CampaignsPage() {
                         ] as const
                     ).map((tab) => {
                         const active = statusFilter === tab.id;
-                        return (
+                        const totalPages = Math.max(1, Math.ceil(filteredCampaigns.length / PAGE_SIZE));
+    const safePage = Math.min(currentPage, totalPages);
+    const paginatedCampaigns = useMemo(() => {
+        const start = (safePage - 1) * PAGE_SIZE;
+        return filteredCampaigns.slice(start, start + PAGE_SIZE);
+    }, [filteredCampaigns, safePage]);
+
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [searchQuery, statusFilter]);
+
+    return (
                             <button
                                 key={tab.id}
                                 type="button"
@@ -239,7 +274,7 @@ export default function CampaignsPage() {
                     </div>
                 ) : (
                     <div className="divide-y divide-border">
-                        {filteredCampaigns.map((campaign) => {
+                        {paginatedCampaigns.map((campaign) => {
                             const activeCount = campaign.active_count ?? 0;
                             const totalContacts = campaign.total_rows ?? 0;
                             const completedContacts =
@@ -334,6 +369,36 @@ export default function CampaignsPage() {
                                 </div>
                             );
                         })}
+                    </div>
+                )}
+                {filteredCampaigns.length > PAGE_SIZE && (
+                    <div className="flex items-center justify-between border-t border-border px-5 py-3 text-xs text-muted-foreground">
+                        <span className="tabular-nums">
+                            Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filteredCampaigns.length)} of {filteredCampaigns.length}
+                        </span>
+                        <div className="flex items-center gap-2">
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={safePage <= 1}
+                                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                                className="h-7 px-2.5 text-xs"
+                            >
+                                Previous
+                            </Button>
+                            <span className="tabular-nums text-[11px]">
+                                Page {safePage} of {totalPages}
+                            </span>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={safePage >= totalPages}
+                                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                                className="h-7 px-2.5 text-xs"
+                            >
+                                Next
+                            </Button>
+                        </div>
                     </div>
                 )}
             </div>

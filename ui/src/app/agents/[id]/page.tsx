@@ -8,12 +8,16 @@ import { client } from "@/client/client.gen";
 import { WorkflowRunResponseSchema } from "@/client/types.gen";
 import { WorkflowRunsTable } from "@/components/workflow-runs";
 import { useAuth } from "@/lib/auth";
+import { PhoneCall } from "lucide-react";
+import { ToolLogoBadge } from "@/components/workflow/conversation/toolVisuals";
+import { PhoneCallDialog } from "@/app/workflow/[workflowId]/components/PhoneCallDialog";
 import { useOrganizationTimezone } from "@/hooks/useOrganizationTimezone";
 
 interface SafeNode {
     id: string;
     type: string;
     label: string;
+    tools?: Array<{ name?: string; icon?: string; category?: string }>;
 }
 
 interface SafeEdge {
@@ -48,6 +52,7 @@ export default function CustomerAgentDetailPage() {
 
     const [agent, setAgent] = useState<CustomerAgentOverview | null>(null);
     const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+    const [isPhoneCallOpen, setIsPhoneCallOpen] = useState(false);
     const [overviewLoading, setOverviewLoading] = useState(true);
     const [overviewError, setOverviewError] = useState<string | null>(null);
 
@@ -221,6 +226,14 @@ export default function CustomerAgentDetailPage() {
                         </span>
                     </div>
                 </div>
+                <button
+                    type="button"
+                    onClick={() => setIsPhoneCallOpen(true)}
+                    className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-orange-500 px-3.5 py-2 text-xs font-medium text-white hover:bg-orange-600 transition-colors cursor-pointer"
+                >
+                    <PhoneCall className="h-3.5 w-3.5" />
+                    Make a Call
+                </button>
             </div>
 
             {/* Unified Metrics Strip */}
@@ -428,10 +441,23 @@ export default function CustomerAgentDetailPage() {
                                                     />
                                                     {isStart ? "Start" : isEnd ? "End" : "Stage"}
                                                 </span>
-                                                {outgoing.length > 0 && (
-                                                    <span className="text-[10px] text-muted-foreground tabular-nums">
-                                                        {outgoing.length} {outgoing.length === 1 ? "path" : "paths"}
-                                                    </span>
+                                                {node.tools && node.tools.length > 0 && (
+                                                    <div className="flex items-center gap-1">
+                                                        {node.tools.slice(0, 4).map((tool, tIdx) => (
+                                                            <ToolLogoBadge
+                                                                key={`${node.id}-tool-${tIdx}`}
+                                                                name={tool.name}
+                                                                icon={tool.icon}
+                                                                category={tool.category}
+                                                                size="xs"
+                                                            />
+                                                        ))}
+                                                        {node.tools.length > 4 && (
+                                                            <span className="rounded bg-muted px-1 py-0.5 text-[9px] font-medium text-muted-foreground">
+                                                                +{node.tools.length - 4}
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                 )}
                                             </div>
                                             <p className="text-[13px] font-semibold text-foreground truncate" title={node.label}>
@@ -468,6 +494,13 @@ export default function CustomerAgentDetailPage() {
                 isAdmin={false}
                 title="Agent Call History"
                 subtitle={`Calls handled by ${agent.name}`}
+            />
+
+            <PhoneCallDialog
+                open={isPhoneCallOpen}
+                onOpenChange={setIsPhoneCallOpen}
+                workflowId={Number(agentId)}
+                user={{ id: "" }}
             />
         </div>
     );

@@ -1,5 +1,7 @@
 "use client";
 
+import { client } from "@/client/client.gen";
+
 import 'react-international-phone/style.css';
 
 import { ChevronDown, ChevronRight, Info, Loader2, Phone, Search, Star, Clock, UserPlus, PhoneCall, CheckCircle2, AlertTriangle, PhoneForwarded } from "lucide-react";
@@ -104,12 +106,40 @@ export const PhoneCallDialog = ({
     const [isSavingContact, setIsSavingContact] = useState(false);
 
     const [callVars, setCallVars] = useState<Record<string, string>>({});
+    const [fetchedContextVars, setFetchedContextVars] = useState<ContextVarInfo | null>(null);
+    const resolvedContextVars = defaultContextVars ?? fetchedContextVars;
 
     useEffect(() => {
         if (open && defaultContextVars) {
             setCallVars(defaultContextVars.mergedVars);
         }
     }, [open, defaultContextVars]);
+
+    useEffect(() => {
+        if (!open || defaultContextVars || !workflowId) return;
+        let cancelled = false;
+        client
+            .get<{ template_context_variables?: Record<string, string> }>({
+                url: `/api/v1/workflow/${workflowId}/customer-overview`,
+            })
+            .then((res) => {
+                const vars = (res.data as { template_context_variables?: Record<string, string> } | undefined)?.template_context_variables;
+                if (cancelled || !vars) return;
+                const keys = Object.keys(vars);
+                if (keys.length > 0) {
+                    setFetchedContextVars({
+                        mergedVars: vars,
+                        scannedKeys: [],
+                        savedKeys: keys,
+                    });
+                    setCallVars((prev) => ({ ...vars, ...prev }));
+                }
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, [open, defaultContextVars, workflowId]);
 
     // Load Contacts from localStorage
     useEffect(() => {
@@ -494,17 +524,17 @@ export const PhoneCallDialog = ({
     const renderPhoneCallForm = () => (
         <div className="flex flex-col md:flex-row flex-1 min-h-0">
             {/* LEFT SIDEBAR: CONTACTS */}
-            <div className="w-full md:w-[320px] border-r border-border/60 bg-muted/20 flex flex-col shrink-0">
-                <div className="p-4 border-b border-border/60">
-                    <h3 className="font-semibold text-sm mb-3 flex items-center gap-2 text-foreground">
-                        <UserPlus className="h-4 w-4" />
+            <div className="w-full md:w-[260px] border-r border-border/60 bg-muted/15 flex flex-col shrink-0">
+                <div className="p-3.5 border-b border-border/60 space-y-2.5">
+                    <h3 className="font-semibold text-xs uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                        <UserPlus className="h-3.5 w-3.5" />
                         Contacts
                     </h3>
                     <div className="relative">
                         <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
                         <Input 
                             placeholder="Search contacts..." 
-                            className="pl-8 h-8 text-xs bg-background shadow-sm"
+                            className="pl-8 h-8 text-xs bg-background"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                         />
@@ -569,29 +599,29 @@ export const PhoneCallDialog = ({
                     renderCallStatus()
                 ) : (
                     <>
-                        <div className="p-6 flex-1 overflow-y-auto">
-                            <div className="mb-6">
-                                <h2 className="flex items-center gap-2 text-xl font-semibold mb-1">
-                                    <PhoneCall className="h-5 w-5 text-primary" />
+                        <div className="p-5 flex-1 overflow-y-auto space-y-5">
+                            <div>
+                                <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
+                                    <PhoneCall className="h-4 w-4 text-orange-500" />
                                     Test via Phone
                                 </h2>
-                                <p className="text-sm text-muted-foreground">
-                                    Call this workflow directly to test latency and voice quality.
+                                <p className="text-xs text-muted-foreground mt-0.5">
+                                    Place an outbound test call to verify voice quality and latency.
                                 </p>
                             </div>
 
-                            <div className="space-y-6">
+                            <div className="space-y-4">
                                 {/* Number Input Area */}
-                                <div className="space-y-3 bg-muted/20 p-4 rounded-xl border border-border/50 shadow-sm">
-                                    <Label className="text-sm font-semibold flex items-center justify-between">
+                                <div className="space-y-3 bg-card/50 p-4 rounded-xl border border-border">
+                                    <Label className="text-xs font-medium flex items-center justify-between">
                                         Destination Number
                                         {phoneNumber && !isCurrentNumberKnown && (
                                             <button 
                                                 type="button"
                                                 onClick={() => setIsSavingContact(!isSavingContact)}
-                                                className="text-[11px] text-primary font-medium hover:underline flex items-center gap-1"
+                                                className="text-[11px] text-orange-500 font-medium hover:underline flex items-center gap-1 cursor-pointer"
                                             >
-                                                <Star className="h-3 w-3" /> Save to contacts
+                                                <Star className="h-3 w-3" /> Save contact
                                             </button>
                                         )}
                                     </Label>
@@ -693,32 +723,72 @@ export const PhoneCallDialog = ({
                                     )}
                                 </div>
 
-                                {/* Context Variables Readonly Display */}
-                                {defaultContextVars && (defaultContextVars.scannedKeys.length > 0 || defaultContextVars.savedKeys.length > 0) && (
-                                    <div className="mt-6">
-                                        <ContextVarOverridePanel 
-                                            vars={callVars}
-                                            onChange={setCallVars}
-                                            scannedKeys={defaultContextVars.scannedKeys}
-                                            savedKeys={defaultContextVars.savedKeys}
-                                            disabled={false}
-                                        />
-                                    </div>
-                                )}
+                                {/* Call Details / Business Variables */}
+                                {(() => {
+                                    const isPhoneKey = (k: string) => /^(called_number|phone_number|customer_phone_number|to_number|caller_number)$/i.test(k.trim());
+                                    const filteredScanned = (resolvedContextVars?.scannedKeys ?? []).filter((k) => !isPhoneKey(k));
+                                    const filteredSaved = (resolvedContextVars?.savedKeys ?? []).filter((k) => !isPhoneKey(k));
+                                    const allKeys = Array.from(new Set([...filteredScanned, ...filteredSaved, ...Object.keys(callVars).filter((k) => !isPhoneKey(k))]));
+                                    const formatVarLabel = (k: string) =>
+                                        k.replace(/[_-]+/g, " ").trim().replace(/\b\w/g, (c) => c.toUpperCase());
+
+                                    return (
+                                        <div className="rounded-xl border border-border bg-card/50 p-4 space-y-3">
+                                            <div className="flex items-center justify-between">
+                                                <div>
+                                                    <h3 className="text-xs font-medium text-foreground">Call Details (Optional)</h3>
+                                                    <p className="text-[11px] text-muted-foreground">
+                                                        Personalize what the agent knows before dialing.
+                                                    </p>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const nextKey = `detail_${allKeys.length + 1}`;
+                                                        setCallVars((prev) => ({ ...prev, [nextKey]: "" }));
+                                                    }}
+                                                    className="text-[11px] font-medium text-orange-500 hover:underline cursor-pointer"
+                                                >
+                                                    + Add detail
+                                                </button>
+                                            </div>
+                                            {allKeys.length > 0 && (
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                                                    {allKeys.map((key) => (
+                                                        <div key={key} className="space-y-1">
+                                                            <Label htmlFor={`call-var-${key}`} className="text-[11px] text-muted-foreground">
+                                                                {formatVarLabel(key)}
+                                                            </Label>
+                                                            <Input
+                                                                id={`call-var-${key}`}
+                                                                value={callVars[key] ?? ""}
+                                                                onChange={(e) => setCallVars((prev) => ({ ...prev, [key]: e.target.value }))}
+                                                                placeholder={`Enter ${formatVarLabel(key).toLowerCase()}...`}
+                                                                className="h-8 text-xs bg-background"
+                                                            />
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })()}
                             </div>
                         </div>
 
                         {/* Footer */}
-                        <div className="p-4 border-t border-border/60 bg-muted/10 flex items-center justify-between shrink-0">
+                        <div className="px-5 py-3.5 border-t border-border/60 bg-muted/10 flex items-center justify-between shrink-0">
                             <DialogClose asChild>
-                                <Button variant="ghost" className="hover:bg-muted/50">Cancel</Button>
+                                <Button variant="ghost" size="sm" className="h-8 text-xs hover:bg-muted/50 cursor-pointer">
+                                    Cancel
+                                </Button>
                             </DialogClose>
                             <Button
                                 onClick={handleStartCall}
                                 disabled={!phoneNumber || !selectedConfigId}
-                                className="min-w-[140px] shadow-md shadow-primary/20"
+                                className="h-8 px-4 text-xs font-medium bg-orange-500 hover:bg-orange-600 text-white cursor-pointer disabled:opacity-40"
                             >
-                                <Phone className="h-4 w-4 mr-2" />
+                                <Phone className="h-3.5 w-3.5 mr-1.5" />
                                 Start Call
                             </Button>
                         </div>
@@ -730,7 +800,7 @@ export const PhoneCallDialog = ({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="w-[90vw] sm:max-w-[1000px] md:max-w-[1200px] h-[90vh] p-0 overflow-hidden gap-0 rounded-xl flex flex-col [&>button]:hidden">
+            <DialogContent className="w-[92vw] sm:max-w-[820px] h-[580px] max-h-[85vh] p-0 overflow-hidden gap-0 rounded-xl flex flex-col [&>button]:hidden">
                 <DialogTitle className="sr-only">Phone Call Test</DialogTitle>
                 {checkingConfig || needsConfiguration === null
                     ? renderLoading()

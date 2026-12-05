@@ -629,7 +629,7 @@ export default function CampaignDetailPage() {
                             <div className="flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground">
                                 <span className="inline-flex items-center gap-1.5">
                                     <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                                    Connected ({connectedContacts})
+                                    Answered ({connectedContacts})
                                 </span>
                                 {activeCount > 0 && (
                                     <span className="inline-flex items-center gap-1.5">
@@ -665,7 +665,7 @@ export default function CampaignDetailPage() {
                                 </p>
                             </div>
                             <div className="p-4 space-y-0.5">
-                                <span className="text-xs text-muted-foreground">Connected</span>
+                                <span className="text-xs text-muted-foreground">Answered</span>
                                 <p className="text-xl font-semibold tabular-nums text-foreground">
                                     {connectedContacts.toLocaleString()}
                                 </p>

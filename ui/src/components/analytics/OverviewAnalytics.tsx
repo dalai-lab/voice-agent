@@ -368,7 +368,7 @@ export function OverviewAnalytics() {
                                         axisLine={false}
                                         allowDecimals={false}
                                     />
-                                    <Tooltip content={<VolumeTooltip />} />
+                                    <Tooltip content={<VolumeTooltip />} wrapperStyle={{ zIndex: 50 }} />
                                     <Area
                                         type="monotone"
                                         dataKey="Calls"
@@ -421,7 +421,7 @@ export function OverviewAnalytics() {
                                                 <Cell key={`cell-${index}`} fill={getDispositionColor(entry.name)} />
                                             ))}
                                         </Pie>
-                                        <Tooltip content={<OutcomeTooltip />} />
+                                        <Tooltip content={<OutcomeTooltip />} wrapperStyle={{ zIndex: 50 }} />
                                     </PieChart>
                                 </ResponsiveContainer>
                                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">

@@ -68,18 +68,18 @@ export function EnterpriseLeadFields({
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor={`${p}-name`}>Name</Label>
-          <Input id={`${p}-name`} placeholder="Your full name" value={value.name} onChange={(e) => onChange({ name: e.target.value })} />
+          <Input id={`${p}-name`} placeholder="Rahul Sharma" value={value.name} onChange={(e) => onChange({ name: e.target.value })} />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor={`${p}-company`}>Company name</Label>
-          <Input id={`${p}-company`} placeholder="Acme Inc." value={value.company} onChange={(e) => onChange({ company: e.target.value })} />
+          <Input id={`${p}-company`} placeholder="Kropex Motors" value={value.company} onChange={(e) => onChange({ company: e.target.value })} />
         </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor={`${p}-title`}>Job title</Label>
-          <Input id={`${p}-title`} placeholder="VP Operations" value={value.jobTitle} onChange={(e) => onChange({ jobTitle: e.target.value })} />
+          <Input id={`${p}-title`} placeholder="Founder / Operations" value={value.jobTitle} onChange={(e) => onChange({ jobTitle: e.target.value })} />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor={`${p}-email`}>Work email</Label>

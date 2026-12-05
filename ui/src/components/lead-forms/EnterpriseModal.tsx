@@ -133,7 +133,7 @@ export function EnterpriseModal({ open, onOpenChange, source, prefill }: Enterpr
         onOpenChange={(o) => { if (!o) reset(); onOpenChange(o); }}
         icon={ShieldCheck}
         eyebrow="Enterprise"
-        title="Book a Strategy Call"
+        title="Book a Talkar Strategy Call"
         description="Pick a time that works for you."
         primary={{ label: "Done", onClick: () => { reset(); onOpenChange(false); } }}
       >
@@ -155,7 +155,7 @@ export function EnterpriseModal({ open, onOpenChange, source, prefill }: Enterpr
       onOpenChange={(o) => { if (!o) reset(); onOpenChange(o); }}
       icon={ShieldCheck}
       eyebrow="Enterprise"
-      title="Book a Strategy Call"
+      title="Book a Talkar Strategy Call"
       description="SSO, on-prem, data residency, committed volume. Tell us about your environment."
       primary={{ label: "Submit", onClick: handleSubmit, disabled: !canSubmit, loading: submitting }}
       secondary={{ label: "Cancel", onClick: () => onOpenChange(false), disabled: submitting }}

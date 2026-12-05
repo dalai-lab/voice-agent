@@ -30,8 +30,12 @@ export const VOLUME_OPTIONS = [
 // Hire-an-Expert expected monthly call volume (shared bucket set).
 export const HIRE_VOLUME_OPTIONS = VOLUME_OPTIONS;
 
-// Enterprise monthly call volume (shared bucket set).
-export const ENTERPRISE_VOLUME_OPTIONS = VOLUME_OPTIONS;
+export const ENTERPRISE_VOLUME_OPTIONS = [
+  { value: "< 1,000 mins", label: "< 1,000 mins" },
+  { value: "1,000 - 10,000 mins", label: "1,000 – 10,000 mins" },
+  { value: "10,000 - 50,000 mins", label: "10,000 – 50,000 mins" },
+  { value: "50,000+ mins", label: "50,000+ mins" },
+] as const;
 
 // Lead sources for which the Enterprise modal surfaces the conditional
 // "Need enterprise deployment (SSO, on-prem, data residency)?" question.
@@ -43,11 +47,12 @@ export const ENTERPRISE_DEPLOYMENT_SOURCES: readonly LeadSource[] = [
   "auth_page",
 ];
 
-// Enterprise deployment need (conditional — see ENTERPRISE_DEPLOYMENT_SOURCES).
 export const ENTERPRISE_DEPLOYMENT_OPTIONS = [
-  { value: "yes", label: "Yes" },
-  { value: "no", label: "No" },
-  { value: "maybe", label: "Maybe" },
+  { value: "Outbound Sales / Lead Qualification", label: "Outbound Sales / Lead Qualification" },
+  { value: "Inbound Receptionist / Support", label: "Inbound Receptionist / Support" },
+  { value: "Appointment / Booking", label: "Appointment / Booking" },
+  { value: "COD / Order Verification", label: "COD / Order Verification" },
+  { value: "Custom", label: "Custom" },
 ] as const;
 
 // ---------------------------------------------------------------------------

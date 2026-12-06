@@ -184,12 +184,20 @@ export function conversationItemsFromRealtimeFeedbackEvents(events: RealtimeFeed
         if (event.type === "rtf-bot-text") {
             const text = feedbackEventText(event);
             const lastItem = currentBotItemIndex !== null ? items[currentBotItemIndex] : null;
+            const prevMs =
+                lastItem?.kind === "message" && lastItem.timestamp
+                    ? Date.parse(lastItem.timestamp)
+                    : NaN;
+            const currMs = Date.parse(event.timestamp);
+            const hasLargeGap =
+                Number.isFinite(prevMs) && Number.isFinite(currMs) && Math.abs(currMs - prevMs) > 3000;
 
             if (
                 currentBotItemIndex !== null &&
                 currentBotTurn === event.turn &&
                 lastItem?.kind === "message" &&
-                lastItem.role === "assistant"
+                lastItem.role === "assistant" &&
+                !hasLargeGap
             ) {
                 items[currentBotItemIndex] = {
                     ...lastItem,

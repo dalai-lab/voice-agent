@@ -579,8 +579,8 @@ function computeSimulatedVoice(simTime: number, simEnv: number[], dt: number) {
   return { bands: simEnv, level: lvl };
 }
 
-export const HeroVoiceOrb: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<"web" | "phone">("phone");
+export const HeroVoiceOrb: React.FC<{ orbOnly?: boolean }> = ({ orbOnly = false }) => {
+  const [activeTab, setActiveTab] = useState<"web" | "phone">(orbOnly ? "web" : "phone");
   const [callState, setCallState] = useState<"ready" | "connecting" | "connected">("ready");
   const [callDuration, setCallDuration] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
@@ -960,6 +960,7 @@ export const HeroVoiceOrb: React.FC = () => {
   return (
     <div className="w-full max-w-[540px] h-auto min-h-[480px] lg:h-[540px] lg:aspect-square mx-auto flex flex-col justify-between relative bg-transparent border-0 shadow-none">
       {/* Top Header: Minimal Segmented Switcher & Call Timer */}
+      {!orbOnly && (
       <div className="w-full flex items-center justify-between pb-3 z-10 shrink-0">
         <div className="inline-flex items-center p-1 rounded-full bg-white/[0.04] border border-white/[0.08] backdrop-blur-xl">
           <button
@@ -996,6 +997,7 @@ export const HeroVoiceOrb: React.FC = () => {
           </div>
         )}
       </div>
+      )}
 
       {/* Tab 1: Live Interactive Voice Orb (Exact same fixed dimensions as Call My Phone) */}
       {activeTab === "web" ? (
@@ -1013,8 +1015,8 @@ export const HeroVoiceOrb: React.FC = () => {
           {/* Centered Voice Orb */}
           <div className="flex-1 flex items-center justify-center relative z-10 my-auto">
             <div
-              onClick={handleToggleCall}
-              className="relative cursor-pointer group transition-transform duration-300 hover:scale-[1.03] active:scale-[0.98]"
+              onClick={orbOnly ? undefined : handleToggleCall}
+              className={`relative ${orbOnly ? "" : "cursor-pointer group transition-transform duration-300 hover:scale-[1.03] active:scale-[0.98]"}`}
             >
               <canvas
                 ref={canvasRef}
@@ -1022,7 +1024,7 @@ export const HeroVoiceOrb: React.FC = () => {
               />
 
               {/* Center Play Icon Overlay (ElevenLabs inspired clean white badge) */}
-              {callState === "ready" && (
+              {!orbOnly && callState === "ready" && (
                 <div className="absolute inset-0 m-auto w-12 h-12 rounded-full bg-white text-zinc-900 shadow-2xl flex items-center justify-center group-hover:scale-110 group-hover:shadow-[0_0_25px_rgba(255,255,255,0.4)] transition-all pointer-events-none">
                   <svg className="w-5 h-5 ml-0.5 fill-current text-zinc-900" viewBox="0 0 24 24">
                     <polygon points="5 3 19 12 5 21 5 3" />
@@ -1033,6 +1035,7 @@ export const HeroVoiceOrb: React.FC = () => {
           </div>
 
           {/* Primary Action Button Controls (Consistent h-11 button sizes, zero layout shifts, subtle minimal connecting) */}
+          {!orbOnly && (
           <div className="h-12 w-full flex items-center justify-center z-10 shrink-0">
             {callState !== "connected" ? (
               <button
@@ -1083,6 +1086,7 @@ export const HeroVoiceOrb: React.FC = () => {
               </div>
             )}
           </div>
+          )}
         </div>
       ) : (
         /* Tab 2: Outbound Telephony Phone Demo Form */

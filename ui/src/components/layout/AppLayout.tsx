@@ -292,6 +292,7 @@ function TalkarLayoutGate({ children }: { children: ReactNode }) {
   const isPublicRoute =
     pathname === "/" ||
     pathname.startsWith("/use-cases") ||
+    pathname.startsWith("/plans") ||
     pathname.startsWith("/integrations") ||
     pathname.startsWith("/handler") ||
     pathname.startsWith("/auth") ||
@@ -441,6 +442,7 @@ const AppLayout: React.FC<AppLayoutProps> = ({
   const shouldShowSidebar =
     pathname !== "/" &&
     !pathname.startsWith("/use-cases") &&
+    !pathname.startsWith("/plans") &&
     !pathname.startsWith("/integrations") &&
     !pathname.startsWith("/handler") &&
     !pathname.startsWith("/auth") &&

@@ -304,6 +304,7 @@ export const Navbar: React.FC = () => {
           <a className="hover:text-white transition-colors" href="#capabilities">Solution</a>
           <a className="hover:text-white transition-colors" href="#homebase">Enterprise</a>
           <a className="hover:text-white transition-colors" href="#why-talkar">Results</a>
+          <Link className="hover:text-white transition-colors" href="/plans">Plans &amp; Models</Link>
           <a className="hover:text-white transition-colors" href="#faq">FAQ's</a>
         </div>
 
@@ -547,13 +548,21 @@ export const Navbar: React.FC = () => {
                   <span>Results</span>
                   <span className="text-xs text-gray-500 font-mono">04</span>
                 </a>
+                <Link
+                  href="/plans"
+                  onClick={closeMobileMenu}
+                  className="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-gray-200 hover:text-white hover:bg-white/5 transition-colors"
+                >
+                  <span>Plans &amp; Models</span>
+                  <span className="text-xs text-gray-500 font-mono">05</span>
+                </Link>
                 <a
                   href="#faq"
                   onClick={closeMobileMenu}
                   className="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium text-gray-200 hover:text-white hover:bg-white/5 transition-colors"
                 >
                   <span>FAQ's</span>
-                  <span className="text-xs text-gray-500 font-mono">05</span>
+                  <span className="text-xs text-gray-500 font-mono">06</span>
                 </a>
               </div>
 

@@ -1012,3 +1012,321 @@ class TestEndCallExtractionBehavior:
         assert any(test_helper.should_mute_user_calls), (
             "should_mute_user should return True after end call (even without extraction)"
         )
+
+
+
+class TestLogicalCallCompletionClassification:
+    """Tests for two-layer logical call completion classification on user_hangup."""
+
+    @staticmethod
+    def _make_minimal_engine(
+        *,
+        is_end: bool = False,
+        messages: list[dict[str, str]] | None = None,
+        extraction_llm: Any = None,
+        gathered_context: dict[str, Any] | None = None,
+    ):
+        from types import SimpleNamespace
+
+        from api.services.workflow.pipecat_engine import PipecatEngine
+
+        engine = object.__new__(PipecatEngine)
+        engine._call_disposed = False
+        engine._mute_pipeline = False
+        engine._workflow_run_id = 999
+        engine._gathered_context = dict(gathered_context or {})
+        engine._current_node = SimpleNamespace(id="node-1", name="Test Node", is_end=is_end)
+        engine.context = LLMContext()
+        if messages is not None:
+            engine.context.set_messages(messages)
+        engine.variable_extraction_llm = extraction_llm
+        engine.inference_llm = extraction_llm
+        engine.llm = extraction_llm
+        engine.task = SimpleNamespace(queue_frame=AsyncMock())
+        engine.perform_final_variable_extraction = AsyncMock()
+        return engine
+
+    @pytest.mark.asyncio
+    async def test_layer1_end_node_hangup_marks_completed_without_llm(self):
+        mock_llm = AsyncMock()
+        mock_llm.run_inference_with_usage = AsyncMock(
+            return_value=('{"completed": false, "reason": "should not run"}', None)
+        )
+        engine = self._make_minimal_engine(
+            is_end=True,
+            messages=[
+                {"role": "assistant", "content": "Your booking is confirmed. Goodbye!"},
+                {"role": "user", "content": "Thanks!"},
+            ],
+            extraction_llm=mock_llm,
+        )
+
+        with (
+            patch(
+                "api.services.workflow.pipecat_engine.db_client.get_workflow_run_by_id",
+                new_callable=AsyncMock,
+                return_value=None,
+            ),
+            patch(
+                "api.services.workflow.pipecat_engine.db_client.update_workflow_run",
+                new_callable=AsyncMock,
+            ),
+        ):
+            await engine.end_call_with_reason(
+                EndTaskReason.USER_HANGUP.value, abort_immediately=True
+            )
+
+        mock_llm.run_inference_with_usage.assert_not_awaited()
+        assert engine._gathered_context["call_disposition"] == "completed"
+        assert engine._gathered_context["mapped_call_disposition"] == "completed"
+        assert engine._gathered_context["disconnect_reason"] == "user_hangup"
+        assert (
+            engine._gathered_context["completion_classification_source"]
+            == "layer1_end_node"
+        )
+
+    @pytest.mark.asyncio
+    async def test_layer2_qa_wrapup_silent_hangup_marks_completed_and_caps_10_turns(self):
+        from types import SimpleNamespace
+        from pipecat.metrics.metrics import LLMTokenUsage
+
+        fake_usage = LLMTokenUsage(prompt_tokens=120, completion_tokens=15, total_tokens=135)
+        mock_llm = AsyncMock()
+        mock_llm.model_name = "gpt-4o-mini"
+        mock_llm.run_inference_with_usage = AsyncMock(
+            return_value=(
+                '{"completed": true, "reason": "Answered questions and offered wrap-up"}',
+                fake_usage,
+            )
+        )
+        # 14 turns total -> only last 10 should be sent to Layer 2 LLM
+        messages = [{"role": "system", "content": "You are a hotel assistant."}]
+        for i in range(6):
+            messages.append({"role": "user", "content": f"Early question {i}"})
+            messages.append({"role": "assistant", "content": f"Early answer {i}"})
+        messages.extend(
+            [
+                {"role": "user", "content": "What time is check-in?"},
+                {
+                    "role": "assistant",
+                    "content": "Check-in is at 10 AM. Anything else I can help you with?",
+                },
+            ]
+        )
+
+        engine = self._make_minimal_engine(
+            is_end=False, messages=messages, extraction_llm=mock_llm
+        )
+        mock_aggregator = SimpleNamespace(_handle_llm_usage_metrics=AsyncMock())
+        engine._pipeline_metrics_aggregator = mock_aggregator
+
+        with (
+            patch(
+                "api.services.workflow.pipecat_engine.db_client.get_workflow_run_by_id",
+                new_callable=AsyncMock,
+                return_value=None,
+            ),
+            patch(
+                "api.services.workflow.pipecat_engine.db_client.update_workflow_run",
+                new_callable=AsyncMock,
+            ),
+        ):
+            await engine.end_call_with_reason(
+                EndTaskReason.USER_HANGUP.value, abort_immediately=True
+            )
+
+        mock_llm.run_inference_with_usage.assert_awaited_once()
+        mock_aggregator._handle_llm_usage_metrics.assert_awaited_once()
+        usage_metric = mock_aggregator._handle_llm_usage_metrics.call_args.args[0]
+        assert usage_metric.processor == "logical_completion:classifier"
+        assert usage_metric.model == "gpt-4o-mini"
+        assert usage_metric.value is fake_usage
+        sent_ctx = mock_llm.run_inference_with_usage.call_args.args[0]
+        sent_text = sent_ctx.messages[0]["content"]
+        assert "Early question 0" not in sent_text
+        assert "Early question 2" in sent_text
+        assert "What time is check-in?" in sent_text
+        assert engine._gathered_context["call_disposition"] == "completed"
+        assert engine._gathered_context["mapped_call_disposition"] == "completed"
+        assert engine._gathered_context["disconnect_reason"] == "user_hangup"
+        assert (
+            engine._gathered_context["completion_classification_source"]
+            == "layer2_llm"
+        )
+
+    @pytest.mark.asyncio
+    async def test_layer2_mid_flow_drop_remains_user_hangup(self):
+        mock_llm = AsyncMock()
+        mock_llm.run_inference_with_usage = AsyncMock(
+            return_value=('{"completed": false, "reason": "Awaiting check-in date"}', None)
+        )
+        engine = self._make_minimal_engine(
+            is_end=False,
+            messages=[
+                {"role": "assistant", "content": "Hello! How can I help?"},
+                {"role": "user", "content": "I want to book a room."},
+                {"role": "assistant", "content": "Sure, what date would you like to check in?"},
+            ],
+            extraction_llm=mock_llm,
+        )
+
+        with (
+            patch(
+                "api.services.workflow.pipecat_engine.db_client.get_workflow_run_by_id",
+                new_callable=AsyncMock,
+                return_value=None,
+            ),
+            patch(
+                "api.services.workflow.pipecat_engine.db_client.update_workflow_run",
+                new_callable=AsyncMock,
+            ),
+        ):
+            await engine.end_call_with_reason(
+                EndTaskReason.USER_HANGUP.value, abort_immediately=True
+            )
+
+        assert engine._gathered_context["call_disposition"] == "user_hangup"
+        assert engine._gathered_context["mapped_call_disposition"] == "user_hangup"
+        assert engine._gathered_context["disconnect_reason"] == "user_hangup"
+
+    @pytest.mark.asyncio
+    async def test_layer2_insufficient_turns_skips_llm(self):
+        mock_llm = AsyncMock()
+        mock_llm.run_inference_with_usage = AsyncMock()
+        engine = self._make_minimal_engine(
+            is_end=False,
+            messages=[{"role": "assistant", "content": "Hello, welcome to Talkar!"}],
+            extraction_llm=mock_llm,
+        )
+
+        with (
+            patch(
+                "api.services.workflow.pipecat_engine.db_client.get_workflow_run_by_id",
+                new_callable=AsyncMock,
+                return_value=None,
+            ),
+            patch(
+                "api.services.workflow.pipecat_engine.db_client.update_workflow_run",
+                new_callable=AsyncMock,
+            ),
+        ):
+            await engine.end_call_with_reason(
+                EndTaskReason.USER_HANGUP.value, abort_immediately=True
+            )
+
+        mock_llm.run_inference_with_usage.assert_not_awaited()
+        assert engine._gathered_context["call_disposition"] == "user_hangup"
+        assert (
+            engine._gathered_context["completion_classification_source"]
+            == "insufficient_turns"
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "side_effect,return_val",
+        [
+            (asyncio.TimeoutError(), None),
+            (RuntimeError("network error"), None),
+            (None, ("not valid json", None)),
+            (None, ('{"completed": "yes"}', None)),
+        ],
+    )
+    async def test_layer2_timeout_error_or_invalid_json_falls_back_to_user_hangup(
+        self, side_effect, return_val
+    ):
+        mock_llm = AsyncMock()
+        mock_llm.run_inference_with_usage = AsyncMock(
+            side_effect=side_effect, return_value=return_val
+        )
+        engine = self._make_minimal_engine(
+            is_end=False,
+            messages=[
+                {"role": "user", "content": "Hi"},
+                {"role": "assistant", "content": "Hello! Anything else?"},
+            ],
+            extraction_llm=mock_llm,
+        )
+
+        with (
+            patch(
+                "api.services.workflow.pipecat_engine.db_client.get_workflow_run_by_id",
+                new_callable=AsyncMock,
+                return_value=None,
+            ),
+            patch(
+                "api.services.workflow.pipecat_engine.db_client.update_workflow_run",
+                new_callable=AsyncMock,
+            ),
+        ):
+            await engine.end_call_with_reason(
+                EndTaskReason.USER_HANGUP.value, abort_immediately=True
+            )
+
+        assert engine._gathered_context["call_disposition"] == "user_hangup"
+        assert (
+            engine._gathered_context["completion_classification_source"]
+            == "layer2_fallback"
+        )
+
+    @pytest.mark.asyncio
+    async def test_precedence_guards_preserve_existing_disposition_and_voicemail(self):
+        from types import SimpleNamespace
+
+        mock_llm = AsyncMock()
+        mock_llm.run_inference_with_usage = AsyncMock()
+
+        # Case A: Pre-existing call_disposition
+        engine_existing = self._make_minimal_engine(
+            is_end=True,
+            messages=[
+                {"role": "user", "content": "Yes"},
+                {"role": "assistant", "content": "Great"},
+            ],
+            extraction_llm=mock_llm,
+            gathered_context={"call_disposition": "user_qualified"},
+        )
+        with (
+            patch(
+                "api.services.workflow.pipecat_engine.db_client.get_workflow_run_by_id",
+                new_callable=AsyncMock,
+                return_value=None,
+            ),
+            patch(
+                "api.services.workflow.pipecat_engine.db_client.update_workflow_run",
+                new_callable=AsyncMock,
+            ),
+        ):
+            await engine_existing.end_call_with_reason(
+                EndTaskReason.USER_HANGUP.value, abort_immediately=True
+            )
+        assert engine_existing._gathered_context["call_disposition"] == "user_qualified"
+        mock_llm.run_inference_with_usage.assert_not_awaited()
+
+        # Case B: DB voicemail takes precedence
+        engine_vm = self._make_minimal_engine(
+            is_end=True,
+            messages=[
+                {"role": "user", "content": "Leave a message"},
+                {"role": "assistant", "content": "Goodbye"},
+            ],
+            extraction_llm=mock_llm,
+        )
+        vm_run = SimpleNamespace(
+            gathered_context={"call_disposition": "voicemail", "answered_by": "machine_start"}
+        )
+        with (
+            patch(
+                "api.services.workflow.pipecat_engine.db_client.get_workflow_run_by_id",
+                new_callable=AsyncMock,
+                return_value=vm_run,
+            ),
+            patch(
+                "api.services.workflow.pipecat_engine.db_client.update_workflow_run",
+                new_callable=AsyncMock,
+            ),
+        ):
+            await engine_vm.end_call_with_reason(
+                EndTaskReason.USER_HANGUP.value, abort_immediately=True
+            )
+        assert engine_vm._gathered_context["call_disposition"] == "voicemail"
+        mock_llm.run_inference_with_usage.assert_not_awaited()

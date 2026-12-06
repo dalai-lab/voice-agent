@@ -107,7 +107,8 @@ class VariableExtractionManager:
 
         return f"[Tool Response: {tool_name}]\n{formatted}"
 
-    def _get_role_and_content(self, msg: Any) -> tuple[str | None, str | None]:
+    @staticmethod
+    def _get_role_and_content(msg: Any) -> tuple[str | None, str | None]:
         """Return (role, content) for a single context message.
 
         Supports both OpenAI-style dict messages and Google Gemini ``Content``

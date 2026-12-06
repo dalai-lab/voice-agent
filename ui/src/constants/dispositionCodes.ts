@@ -3,6 +3,7 @@
  * Update this array when adding new disposition codes
  */
 export const DISPOSITION_CODES = [
+  'completed',
   'end_call_tool',
   'user_hangup',
   'call_duration_exceeded',

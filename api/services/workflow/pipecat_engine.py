@@ -6,6 +6,7 @@ from api.enums import ToolCategory
 from api.services.pipecat.audio_playback import play_audio
 from api.services.workflow.workflow_graph import Node, WorkflowGraph
 from pipecat.adapters.schemas.tools_schema import ToolsSchema
+from pipecat.metrics.metrics import LLMUsageMetricsData
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
@@ -39,6 +40,8 @@ if TYPE_CHECKING:
     LLMService = Union[OpenAILLMService, AnthropicLLMService, GoogleLLMService]
 
 import asyncio
+import json
+import os
 
 from api.services.managed_model_services import MPS_CORRELATION_ID_CONTEXT_KEY
 from api.services.pipecat.realtime_feedback_events import DTMFLogFrame
@@ -962,6 +965,196 @@ class PipecatEngine:
         # Setup LLM context with prompts and functions.
         await self._setup_llm_context(node)
 
+    _LOGICAL_COMPLETION_SYSTEM_PROMPT = (
+        "You are a strict post-call disposition classifier for voice AI phone calls across all industries "
+        "(bookings, support, sales, reminders, inquiries).\n\n"
+        "You are given ONLY the final turns of a call where the caller disconnected before the system's end_call tool ran.\n"
+        "The conversation may be in any language (English, Hindi, Hinglish, regional, or multilingual); judge based on meaning, not exact English phrasing.\n"
+        "Your job is to decide whether the conversation had ALREADY reached a natural conclusion / wrap-up, "
+        "OR whether the caller hung up prematurely mid-conversation.\n\n"
+        "Mark completed = true ONLY when the final turns clearly show:\n"
+        "1. The core request/information/confirmation was delivered or resolved AND the conversation moved into a closing or wrap-up state "
+        "(for example: agent or caller said goodbye/thank you, caller declined further help like \"no thanks / that's all\", "
+        "OR agent finished answering the caller's question(s) and offered a wrap-up like \"Anything else I can help you with?\" / \"Have a great day!\" "
+        "right before the caller hung up).\n"
+        "2. A clear mutual wrap-up occurred even if the caller disconnected silently right after the agent's closing offer.\n\n"
+        "Mark completed = false when:\n"
+        "1. The agent was in the middle of asking a required question, collecting information, confirming a step, or awaiting a substantive answer "
+        "(e.g., \"What date would you like?\", \"Can I have your email?\", \"Hold on while I check...\") and the caller disconnected without answering.\n"
+        "2. The caller hung up abruptly mid-sentence, during a greeting/opening pitch, out of frustration, or before their question/request was answered.\n"
+        "3. You are unsure or the ending is ambiguous. Default to false.\n\n"
+        "Return ONLY valid JSON with no markdown:\n"
+        '{"completed": true | false, "reason": "<max 12 words>"}'
+    )
+
+    def _extract_recent_conversation_turns(self, limit: int = 10) -> list[dict[str, str]]:
+        """Extract the last `limit` non-empty user/assistant text turns from self.context."""
+        raw_messages = list(getattr(self.context, "messages", []) or [])
+        turns: list[dict[str, str]] = []
+        for msg in raw_messages:
+            role, content = VariableExtractionManager._get_role_and_content(msg)
+            if role not in ("user", "assistant") or not content:
+                continue
+            text = content.strip()
+            if not text:
+                continue
+            if len(text) > 500:
+                text = text[:500] + "..."
+            turns.append({"role": role, "content": text})
+        return turns[-limit:]
+
+    async def _run_out_of_band_llm(
+        self, llm_service: Any, llm_ctx: LLMContext, system_instruction: str
+    ) -> tuple[str | None, Any]:
+        """Invoke run_inference_with_usage or run_inference on an LLM service."""
+        if hasattr(llm_service, "run_inference_with_usage"):
+            response, token_usage = await llm_service.run_inference_with_usage(
+                llm_ctx, system_instruction=system_instruction
+            )
+            return response, token_usage
+        res = await llm_service.run_inference(
+            llm_ctx, system_instruction=system_instruction
+        )
+        if isinstance(res, tuple):
+            return res[0], res[1] if len(res) > 1 else None
+        return res, None
+
+    async def _record_classifier_token_usage(
+        self, used_llm: Any, token_usage: Any
+    ) -> None:
+        """Forward Layer 2 LLM token usage to pipeline_metrics_aggregator for cost calculation."""
+        if token_usage is None:
+            return
+        aggregator = getattr(self, "_pipeline_metrics_aggregator", None) or getattr(
+            self, "pipeline_metrics_aggregator", None
+        )
+        if aggregator is None or not hasattr(aggregator, "_handle_llm_usage_metrics"):
+            return
+        model_candidates = (
+            getattr(getattr(used_llm, "_settings", None), "model", None),
+            getattr(getattr(used_llm, "settings", None), "model", None),
+            getattr(used_llm, "model_name", None),
+            getattr(used_llm, "model", None),
+            getattr(used_llm, "_model_name", None),
+            getattr(used_llm, "_model", None),
+        )
+        model_name = next(
+            (c for c in model_candidates if isinstance(c, str) and c),
+            "unknown",
+        )
+        try:
+            usage_data = LLMUsageMetricsData(
+                processor="logical_completion:classifier",
+                model=model_name,
+                value=token_usage,
+            )
+            res = aggregator._handle_llm_usage_metrics(usage_data)
+            if asyncio.iscoroutine(res):
+                await res
+        except Exception as metric_err:
+            logger.warning(f"Failed to record logical completion LLM usage metrics: {metric_err}")
+
+    async def _classify_logical_completion_with_llm(
+        self, turns: list[dict[str, str]]
+    ) -> tuple[bool, str]:
+        """Classify whether the call naturally concluded before caller hangup."""
+        formatted_lines = [
+            f"{'AGENT' if t['role'] == 'assistant' else 'CALLER'}: {t['content']}"
+            for t in turns
+        ]
+        user_prompt = "Final conversation turns:\n" + "\n".join(formatted_lines)
+
+        classification_ctx = LLMContext()
+        classification_ctx.set_messages([{"role": "user", "content": user_prompt}])
+
+        primary_llm = (
+            getattr(self, "variable_extraction_llm", None)
+            or getattr(self, "inference_llm", None)
+            or getattr(self, "llm", None)
+        )
+        if primary_llm is None:
+            return False, "no_llm_configured"
+
+        used_llm = primary_llm
+        raw_response: str | None = None
+        token_usage: Any = None
+        try:
+            raw_response, token_usage = await self._run_out_of_band_llm(
+                primary_llm, classification_ctx, self._LOGICAL_COMPLETION_SYSTEM_PROMPT
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            fallback_llm = getattr(self, "inference_llm", None) or getattr(
+                self, "llm", None
+            )
+            if fallback_llm is None or fallback_llm is primary_llm:
+                raise
+            logger.warning(
+                f"Logical completion check failed on {primary_llm.__class__.__name__}: {exc}. "
+                f"Falling back to {fallback_llm.__class__.__name__}."
+            )
+            used_llm = fallback_llm
+            raw_response, token_usage = await self._run_out_of_band_llm(
+                fallback_llm, classification_ctx, self._LOGICAL_COMPLETION_SYSTEM_PROMPT
+            )
+
+        await self._record_classifier_token_usage(used_llm, token_usage)
+
+        if not raw_response or not isinstance(raw_response, str):
+            raise ValueError("empty_llm_response")
+
+        parsed = json.loads(raw_response.strip())
+        if not isinstance(parsed, dict) or not isinstance(parsed.get("completed"), bool):
+            raise ValueError("invalid_schema")
+
+        reason_text = str(parsed.get("reason") or "").strip()[:120]
+        return parsed["completed"], reason_text
+
+    async def _resolve_user_hangup_disposition(self) -> str:
+        """Apply two-layer logical completion classification on user_hangup."""
+        # Layer 1: Deterministic check — caller hung up while on an end_call node.
+        if self._current_node is not None and getattr(self._current_node, "is_end", False):
+            self._gathered_context["completion_classification_source"] = "layer1_end_node"
+            return "completed"
+
+        # Feature flag gate for Layer 2 LLM classifier.
+        if os.getenv("ENABLE_LOGICAL_COMPLETION_CLASSIFIER", "true").lower() not in (
+            "1",
+            "true",
+            "yes",
+        ):
+            self._gathered_context["completion_classification_source"] = "layer2_disabled"
+            return EndTaskReason.USER_HANGUP.value
+
+        # Layer 2 Pre-check: Require at least 2 turns with both caller and agent speech.
+        turns = self._extract_recent_conversation_turns(limit=10)
+        has_assistant = any(t["role"] == "assistant" for t in turns)
+        has_user = any(t["role"] == "user" for t in turns)
+        if len(turns) < 2 or not (has_assistant and has_user):
+            self._gathered_context["completion_classification_source"] = "insufficient_turns"
+            return EndTaskReason.USER_HANGUP.value
+
+        # Layer 2: Universal out-of-band LLM classifier with strict 3s timeout.
+        try:
+            is_completed, cls_reason = await asyncio.wait_for(
+                self._classify_logical_completion_with_llm(turns),
+                timeout=3.0,
+            )
+        except asyncio.CancelledError:
+            raise
+        except (asyncio.TimeoutError, Exception) as exc:
+            logger.warning(
+                f"Logical completion classifier failed or timed out, defaulting to user_hangup: {exc}"
+            )
+            self._gathered_context["completion_classification_source"] = "layer2_fallback"
+            return EndTaskReason.USER_HANGUP.value
+
+        self._gathered_context["completion_classification_source"] = "layer2_llm"
+        if cls_reason:
+            self._gathered_context["completion_classification_reason"] = cls_reason
+        return "completed" if is_completed else EndTaskReason.USER_HANGUP.value
+
     async def end_call_with_reason(
         self,
         reason: str,
@@ -1027,10 +1220,15 @@ class PipecatEngine:
             or db_answered_by == "fax"
         )
 
+        if reason == EndTaskReason.USER_HANGUP.value:
+            self._gathered_context.setdefault("disconnect_reason", reason)
+
         call_disposition = self._gathered_context.get("call_disposition", "")
         if not call_disposition:
             if is_db_voicemail:
                 call_disposition = db_disposition or "voicemail"
+            elif reason == EndTaskReason.USER_HANGUP.value:
+                call_disposition = await self._resolve_user_hangup_disposition()
             else:
                 call_disposition = reason
 

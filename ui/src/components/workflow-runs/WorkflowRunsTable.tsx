@@ -76,6 +76,7 @@ export interface WorkflowRunsTableProps {
     // Tab state (server-backed or client fallback)
     activeTab?: 'all' | 'completed' | 'in_progress' | 'telephony' | 'web';
     onTabChange?: (tab: 'all' | 'completed' | 'in_progress' | 'telephony' | 'web') => void;
+    hideWebCallsTab?: boolean;
 
     // Optional customization
     title?: string;
@@ -206,6 +207,7 @@ export function WorkflowRunsTable({
     emptyMessage = "No workflow runs found",
     activeTab: activeTabProp,
     onTabChange,
+    hideWebCallsTab = false,
     showUsageColumn = false,
     isAdmin: isAdminProp,
     postCallSchema,
@@ -397,6 +399,85 @@ export function WorkflowRunsTable({
                 </div>
             )}
 
+            {/* Underline Tab Bar (always visible, even when empty or loading) */}
+            <div className="border-b border-border flex items-center gap-6 overflow-x-auto overflow-y-hidden">
+                {(() => {
+                    const isPaginatedClientFallback = !onTabChange && totalCount !== undefined && totalCount > visibleRuns.length;
+                    return (
+                        [
+                            {
+                                id: 'all' as const,
+                                label: 'All Calls',
+                                count: onTabChange
+                                    ? (activeTab === 'all' ? (totalCount ?? visibleRuns.length) : undefined)
+                                    : (totalCount ?? visibleRuns.length),
+                            },
+                            {
+                                id: 'completed' as const,
+                                label: 'Completed',
+                                count: onTabChange
+                                    ? (activeTab === 'completed' ? (totalCount ?? visibleRuns.filter(r => r.is_completed).length) : undefined)
+                                    : isPaginatedClientFallback ? undefined : visibleRuns.filter(r => r.is_completed).length,
+                            },
+                            {
+                                id: 'in_progress' as const,
+                                label: 'In Progress',
+                                count: onTabChange
+                                    ? (activeTab === 'in_progress' ? (totalCount ?? visibleRuns.filter(r => !r.is_completed).length) : undefined)
+                                    : isPaginatedClientFallback ? undefined : visibleRuns.filter(r => !r.is_completed).length,
+                            },
+                            ...(!hideWebCallsTab
+                                ? [
+                                    {
+                                        id: 'telephony' as const,
+                                        label: 'Telephony',
+                                        count: onTabChange
+                                            ? (activeTab === 'telephony' ? (totalCount ?? visibleRuns.filter(r => !isWebCall(r)).length) : undefined)
+                                            : isPaginatedClientFallback ? undefined : visibleRuns.filter(r => !isWebCall(r)).length,
+                                    },
+                                    {
+                                        id: 'web' as const,
+                                        label: 'Web Calls',
+                                        count: onTabChange
+                                            ? (activeTab === 'web' ? (totalCount ?? visibleRuns.filter(r => isWebCall(r)).length) : undefined)
+                                            : isPaginatedClientFallback ? undefined : visibleRuns.filter(r => isWebCall(r)).length,
+                                    },
+                                ]
+                                : []),
+                        ]
+                    );
+                })().map((tab) => {
+                    const isActive = activeTab === tab.id;
+                    const isTabBusy = isActive && (loading || isExecutingFilters);
+                    return (
+                        <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => handleTabClick(tab.id)}
+                            className={`inline-flex items-center gap-2 pb-2.5 -mb-px text-xs transition-colors cursor-pointer whitespace-nowrap border-b-2 ${isActive
+                                ? "border-foreground text-foreground font-semibold"
+                                : "border-transparent text-muted-foreground hover:text-foreground font-medium"
+                                }`}
+                        >
+                            <span>{tab.label}</span>
+                            {isTabBusy ? (
+                                <span
+                                    aria-label="Loading"
+                                    className="inline-block h-3.5 w-3.5 rounded-full border-2 border-orange-500/25 border-t-orange-500 animate-spin"
+                                />
+                            ) : tab.count !== undefined ? (
+                                <span className={`text-[11px] px-1.5 py-0.5 rounded-md tabular-nums ${isActive
+                                    ? "bg-muted text-foreground font-medium"
+                                    : "text-muted-foreground/80"
+                                    }`}>
+                                    {tab.count}
+                                </span>
+                            ) : null}
+                        </button>
+                    );
+                })}
+            </div>
+
             {/* Loading / Error States */}
             {loading && runs.length === 0 ? (
                 <div className="space-y-3">
@@ -415,60 +496,7 @@ export function WorkflowRunsTable({
                     <p className="text-xs text-muted-foreground leading-relaxed mt-1">{emptyMessage}</p>
                 </div>
             ) : (
-                <div className="space-y-4">
-                    {/* Underline Tab Bar (Stripe / Linear style) */}
-                    <div className="border-b border-border flex items-center gap-6 overflow-x-auto overflow-y-hidden">
-                        {(
-                            [
-                                {
-                                    id: 'all' as const,
-                                    label: 'All Calls',
-                                    count: activeTab === 'all' ? (totalCount ?? visibleRuns.length) : undefined,
-                                },
-                                {
-                                    id: 'completed' as const,
-                                    label: 'Completed',
-                                    count: activeTab === 'completed' ? (totalCount ?? visibleRuns.filter(r => r.is_completed).length) : undefined,
-                                },
-                                {
-                                    id: 'in_progress' as const,
-                                    label: 'In Progress',
-                                    count: activeTab === 'in_progress' ? (totalCount ?? visibleRuns.filter(r => !r.is_completed).length) : undefined,
-                                },
-                                {
-                                    id: 'telephony' as const,
-                                    label: 'Telephony',
-                                    count: activeTab === 'telephony' ? (totalCount ?? visibleRuns.filter(r => !isWebCall(r)).length) : undefined,
-                                },
-                                {
-                                    id: 'web' as const,
-                                    label: 'Web Calls',
-                                    count: activeTab === 'web' ? (totalCount ?? visibleRuns.filter(r => isWebCall(r)).length) : undefined,
-                                },
-                            ]
-                        ).map((tab) => {
-                            const isActive = activeTab === tab.id;
-                            return (
-                                <button
-                                    key={tab.id}
-                                    type="button"
-                                    onClick={() => handleTabClick(tab.id)}
-                                    className={`inline-flex items-center gap-2 pb-2.5 -mb-px text-xs transition-colors cursor-pointer whitespace-nowrap border-b-2 ${isActive
-                                        ? "border-foreground text-foreground font-semibold"
-                                        : "border-transparent text-muted-foreground hover:text-foreground font-medium"
-                                        }`}
-                                >
-                                    <span>{tab.label}</span>
-                                    <span className={`text-[11px] px-1.5 py-0.5 rounded-md tabular-nums ${isActive
-                                        ? "bg-muted text-foreground font-medium"
-                                        : "text-muted-foreground/80"
-                                        }`}>
-                                        {tab.count}
-                                    </span>
-                                </button>
-                            );
-                        })}
-                    </div>
+                <div className={`space-y-4 transition-opacity duration-150 ${loading || isExecutingFilters ? "opacity-60 pointer-events-none" : ""}`}>
 
                     {/* Framed Modern Table Container */}
                     <div

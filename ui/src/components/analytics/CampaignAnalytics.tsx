@@ -6,6 +6,7 @@ import { getCampaignRunsApiV1CampaignCampaignIdRunsGet } from "@/client/sdk.gen"
 import type { CampaignResponse } from "@/client/types.gen";
 import { useAuth } from "@/lib/auth";
 import { formatDispositionLabel, getDispositionColor } from "@/lib/dispositionLabels";
+import { PeakHoursChart } from "@/components/analytics/BusinessCharts";
 
 const PALETTE = [
     "#f97316", // orange-500 (Talkar accent)
@@ -279,6 +280,9 @@ export function CampaignAnalytics({ campaignId, campaign }: CampaignAnalyticsPro
                     </div>
                 )}
             </div>
+
+            {/* Peak Pickup Hours */}
+            <PeakHoursChart runs={runs as any} />
         </div>
     );
 }

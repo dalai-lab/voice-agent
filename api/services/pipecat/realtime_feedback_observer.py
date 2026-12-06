@@ -334,6 +334,7 @@ def register_turn_log_handlers(
     transcript_coordinator: "TranscriptLogCoordinator",
     user_aggregator,
     assistant_aggregator,
+    audio_offset_fn: Optional[Callable[[], Optional[int]]] = None,
 ):
     """Register event handlers on aggregators to persist final turn transcripts.
 
@@ -349,6 +350,7 @@ def register_turn_log_handlers(
                 text=message.content,
                 timestamp=message.timestamp,
                 end_timestamp=getattr(message, "end_timestamp", None),
+                audio_end_ms=audio_offset_fn() if audio_offset_fn else None,
             )
         except Exception as e:
             logger.error(f"Failed to coordinate user turn transcript: {e}")
@@ -361,6 +363,7 @@ def register_turn_log_handlers(
                     text=message.content,
                     timestamp=message.timestamp,
                     end_timestamp=getattr(message, "end_timestamp", None),
+                    audio_end_ms=audio_offset_fn() if audio_offset_fn else None,
                 )
             except Exception as e:
                 logger.error(f"Failed to coordinate assistant turn transcript: {e}")

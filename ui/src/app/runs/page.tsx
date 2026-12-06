@@ -254,6 +254,7 @@ function RunsView() {
     }, [currentPage, appliedFilters, fetchWorkflowRuns, sortBy, sortOrder]);
 
     const handleTabChange = useCallback((newTab: 'all' | 'completed' | 'in_progress' | 'telephony' | 'web') => {
+        setIsExecutingFilters(true);
         setActiveTab(newTab);
         setCurrentPage(1);
     }, []);

@@ -229,6 +229,7 @@ export function CampaignRuns({ campaignId, workflowId, searchParams, campaignSta
 
     return (
         <WorkflowRunsTable
+            hideWebCallsTab
             runs={runs}
             loading={loading}
             error={error}

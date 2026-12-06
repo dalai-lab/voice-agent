@@ -11,6 +11,7 @@ import { useAuth } from "@/lib/auth";
 import { PhoneCall } from "lucide-react";
 import { ToolLogoBadge } from "@/components/workflow/conversation/toolVisuals";
 import { PhoneCallDialog } from "@/app/workflow/[workflowId]/components/PhoneCallDialog";
+import { CallVolumeChart, PeakHoursChart } from "@/components/analytics/BusinessCharts";
 import { useOrganizationTimezone } from "@/hooks/useOrganizationTimezone";
 
 interface SafeNode {
@@ -472,6 +473,14 @@ export default function CustomerAgentDetailPage() {
                     );
                 })()}
             </div>
+
+            {/* Agent Analytics (derived from recent calls) */}
+            {runs.length > 0 && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    <CallVolumeChart runs={runs as any} />
+                    <PeakHoursChart runs={runs as any} />
+                </div>
+            )}
 
             {/* Call History for This Agent */}
             <WorkflowRunsTable

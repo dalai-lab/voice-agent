@@ -42,7 +42,12 @@ import {
 import { useAuth } from '@/lib/auth';
 import { formatContactOrigin, getDispositionBadge } from '@/lib/dispositionLabels';
 
-import { DispositionChart } from './components/DispositionChart';
+import {
+  AgentPerformanceCard,
+  CallVolumeChart,
+  DispositionChart,
+  PeakHoursChart,
+} from '@/components/analytics/BusinessCharts';
 import { DurationChart } from './components/DurationChart';
 import { MetricsCards } from './components/MetricsCards';
 
@@ -88,6 +93,8 @@ export default function ReportsPage() {
     const today = new Date();
     return { from: today, to: today };
   });
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [draftRange, setDraftRange] = useState<{ from?: Date; to?: Date } | undefined>(undefined);
   const [selectedWorkflow, setSelectedWorkflow] = useState<string>('all');
   const [workflows, setWorkflows] = useState<WorkflowOption[]>([]);
   const [report, setReport] = useState<DailyReport | null>(null);
@@ -402,28 +409,67 @@ export default function ReportsPage() {
               <ChevronLeft className="h-3.5 w-3.5" />
             </Button>
 
-            <Popover>
+            <Popover
+              open={calendarOpen}
+              onOpenChange={(open) => {
+                setCalendarOpen(open);
+                if (open) setDraftRange({ from: dateRange.from, to: dateRange.to });
+              }}
+            >
               <PopoverTrigger asChild>
                 <Button
                   variant="ghost"
-                  className="h-8 px-3 text-xs font-medium rounded-none border-x border-border gap-1.5"
+                  className="h-8 px-3 text-xs font-medium rounded-none border-x border-border gap-2"
                 >
-                  <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-                  {isSingleDay
-                    ? format(dateRange.from, 'dd MMM yyyy')
-                    : `${format(dateRange.from, 'dd MMM')} – ${format(dateRange.to, 'dd MMM yyyy')}`}
+                  <Calendar className="h-3.5 w-3.5 text-orange-500" />
+                  {isSingleDay ? (
+                    <span>{format(dateRange.from, 'dd MMM yyyy')}</span>
+                  ) : (
+                    <span className="flex items-center gap-1.5 tabular-nums">
+                      <span className="text-muted-foreground font-normal">From</span>
+                      <span>{format(dateRange.from, 'dd MMM')}</span>
+                      <span className="text-muted-foreground">→</span>
+                      <span className="text-muted-foreground font-normal">To</span>
+                      <span>{format(dateRange.to, 'dd MMM yyyy')}</span>
+                    </span>
+                  )}
                 </Button>
               </PopoverTrigger>
               <PopoverContent className="w-auto p-0" align="start">
+                <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5 text-xs bg-muted/20">
+                  <div className="flex items-center gap-2 tabular-nums">
+                    <span className="text-muted-foreground">From:</span>
+                    <span className="font-medium text-foreground">
+                      {draftRange?.from ? format(draftRange.from, 'dd MMM yyyy') : 'Select start'}
+                    </span>
+                    <span className="text-muted-foreground">→</span>
+                    <span className="text-muted-foreground">To:</span>
+                    <span className="font-medium text-foreground">
+                      {draftRange?.to ? format(draftRange.to, 'dd MMM yyyy') : 'Select end'}
+                    </span>
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={!draftRange?.from}
+                    onClick={() => {
+                      if (draftRange?.from) {
+                        setDateRange({
+                          from: draftRange.from,
+                          to: draftRange.to ?? draftRange.from,
+                        });
+                        setCalendarOpen(false);
+                      }
+                    }}
+                    className="h-7 px-3 text-xs bg-orange-500 hover:bg-orange-600 text-white cursor-pointer"
+                  >
+                    Apply
+                  </Button>
+                </div>
                 <CalendarPicker
                   mode="range"
-                  defaultMonth={dateRange.from}
-                  selected={{ from: dateRange.from, to: dateRange.to }}
-                  onSelect={(range) => {
-                    if (range?.from) {
-                      setDateRange({ from: range.from, to: range.to ?? range.from });
-                    }
-                  }}
+                  defaultMonth={draftRange?.from ?? dateRange.from}
+                  selected={draftRange as any}
+                  onSelect={(range) => setDraftRange(range)}
                   disabled={(d) => d > new Date()}
                   numberOfMonths={2}
                   initialFocus
@@ -482,16 +528,20 @@ export default function ReportsPage() {
         />
       )}
 
-      {/* Charts Grid */}
+      {/* Business Analytics Grid */}
       {loading ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div className="h-72 rounded-lg border border-border bg-card animate-pulse" />
+          <div className="h-72 rounded-lg border border-border bg-card animate-pulse" />
           <div className="h-72 rounded-lg border border-border bg-card animate-pulse" />
           <div className="h-72 rounded-lg border border-border bg-card animate-pulse" />
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <CallVolumeChart runs={runsDetail} isSingleDay={isSingleDay} />
           <DispositionChart data={report?.disposition_distribution ?? []} />
-          <DurationChart data={report?.call_duration_distribution ?? []} />
+          <PeakHoursChart runs={runsDetail} />
+          <AgentPerformanceCard runs={runsDetail} />
         </div>
       )}
 

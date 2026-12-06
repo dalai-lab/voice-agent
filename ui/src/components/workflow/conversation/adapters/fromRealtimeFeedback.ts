@@ -161,6 +161,8 @@ export function conversationItemsFromRealtimeFeedbackEvents(events: RealtimeFeed
                 role: "user",
                 text: feedbackEventText(event),
                 final: event.payload.final,
+                ...((event.payload as any).audio_start_ms != null ? { audioStartMs: (event.payload as any).audio_start_ms } : {}),
+                ...((event.payload as any).audio_end_ms != null ? { audioEndMs: (event.payload as any).audio_end_ms } : {}),
             });
             return;
         }
@@ -204,6 +206,8 @@ export function conversationItemsFromRealtimeFeedbackEvents(events: RealtimeFeed
                 text,
                 final: event.payload.final,
                 reasoningDurationMs: pendingReasoningDurationMs,
+                ...((event.payload as any).audio_start_ms != null ? { audioStartMs: (event.payload as any).audio_start_ms } : {}),
+                ...((event.payload as any).audio_end_ms != null ? { audioEndMs: (event.payload as any).audio_end_ms } : {}),
             });
             currentBotItemIndex = items.length - 1;
             currentBotTurn = event.turn;

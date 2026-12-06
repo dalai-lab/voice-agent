@@ -102,6 +102,22 @@ export function CustomerTranscriptPanel({
     }, [logs, transitionToolNames]);
 
     const messageRanges = useMemo(() => {
+        const hasExactOffsets = messages.some((m) => (m as any).audioStartMs != null);
+        if (hasExactOffsets) {
+            const exactMap = new Map<string, { start: number; end: number }>();
+            for (const m of messages) {
+                const startMs = (m as any).audioStartMs as number | undefined;
+                const endMs = (m as any).audioEndMs as number | undefined;
+                if (typeof startMs === "number") {
+                    const startSec = Math.max(0, startMs / 1000);
+                    const endSec = Math.max(startSec, (typeof endMs === "number" ? endMs : startMs) / 1000);
+                    if (!audioDuration || startSec <= audioDuration) {
+                        exactMap.set(m.id, { start: startSec, end: endSec });
+                    }
+                }
+            }
+            if (exactMap.size > 0) return exactMap;
+        }
         if (audioSegments && audioSegments.length > 0) {
             return alignMessagesToAudioSegments(messages, audioSegments, audioDuration || 0);
         }

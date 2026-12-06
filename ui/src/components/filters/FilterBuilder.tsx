@@ -10,6 +10,7 @@ import { RadioFilter } from "@/components/filters/RadioFilter";
 import { TagInputFilter } from "@/components/filters/TagInputFilter";
 import { TextFilter } from "@/components/filters/TextFilter";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -429,53 +430,63 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
         )}
       </div>
 
-      {/* Active Filter Cards / Pills */}
+      {/* Active Filter Pills (floating Popover editors — zero layout shift) */}
       {activeFilters.length > 0 && (
-        <div className="flex flex-wrap gap-2 pt-2 border-t border-border/40">
-          {activeFilters.map((filter, index) => (
-            <div
-              key={index}
-              className={`border rounded-lg text-xs transition-all ${
-                filter.isValid
-                  ? "border-border/80 bg-background/80"
-                  : "border-rose-500/40 bg-rose-500/[0.04]"
-              }`}
-            >
-              <div
-                className="flex items-center gap-2 px-2.5 py-1.5 cursor-pointer hover:bg-accent/40 rounded-lg"
-                onClick={() => toggleFilterExpanded(index)}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {activeFilters.map((filter, index) => {
+            const isOpen = expandedFilters.has(index);
+            return (
+              <Popover
+                key={`${filter.attribute.id}-${index}`}
+                open={isOpen}
+                onOpenChange={(open) => {
+                  setExpandedFilters((prev) => {
+                    const next = new Set(prev);
+                    if (open) next.add(index);
+                    else next.delete(index);
+                    return next;
+                  });
+                }}
               >
-                <div className="text-muted-foreground">
-                  {getFilterIcon(filter.attribute.type, filter.attribute.id)}
-                </div>
-                <span className="font-semibold text-foreground">{filter.attribute.label}:</span>
-                {!expandedFilters.has(index) && (
-                  <span className="text-muted-foreground font-medium">
-                    {getFilterSummary(filter)}
-                  </span>
-                )}
-                {!filter.isValid && (
-                  <AlertCircle className="h-3.5 w-3.5 text-rose-500" />
-                )}
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-5 w-5 rounded-md hover:bg-accent text-muted-foreground hover:text-foreground -mr-1"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    removeFilter(index);
-                  }}
-                >
-                  <X className="h-3 w-3" />
-                </Button>
-              </div>
-              {expandedFilters.has(index) && (
-                <div className="border-t border-border/60 bg-popover/90 p-3 rounded-b-lg">
+                <PopoverTrigger asChild>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg border text-xs transition-colors cursor-pointer ${
+                      filter.isValid
+                        ? "border-border/80 bg-card hover:bg-accent/50"
+                        : "border-rose-500/40 bg-rose-500/[0.04]"
+                    }`}
+                  >
+                    <span className="text-muted-foreground">
+                      {getFilterIcon(filter.attribute.type, filter.attribute.id)}
+                    </span>
+                    <span className="font-medium text-foreground">{filter.attribute.label}:</span>
+                    <span className="text-muted-foreground max-w-[160px] truncate">
+                      {getFilterSummary(filter)}
+                    </span>
+                    {!filter.isValid && (
+                      <AlertCircle className="h-3.5 w-3.5 text-rose-500 shrink-0" />
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${filter.attribute.label} filter`}
+                      className="ml-0.5 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeFilter(index);
+                      }}
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                </PopoverTrigger>
+                <PopoverContent className="w-[340px] p-3" align="start">
                   {renderFilterInput(filter, index)}
-                </div>
-              )}
-            </div>
-          ))}
+                </PopoverContent>
+              </Popover>
+            );
+          })}
         </div>
       )}
     </div>

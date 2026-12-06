@@ -7,7 +7,6 @@ export const baseFilterAttributes: Record<string, Omit<FilterAttribute, "id">> =
     type: "dateRange",
     label: "Date Range",
     config: {
-      maxRangeDays: 30,
       datePresets: ["today", "yesterday", "last7days", "last30days", "thisMonth"],
     },
   },
@@ -189,7 +188,6 @@ export const usageFilterAttributes = createFilterAttributes(
     dateRange: {
       label: "Date Range",
       config: {
-        maxRangeDays: 90,
         datePresets: ["today", "yesterday", "last7days", "last30days"],
       },
     },

@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import time
 
 from api.db import db_client
 from api.enums import WorkflowRunMode
@@ -1425,7 +1426,25 @@ async def _run_pipeline_impl(
 
     # Create pipeline task with audio configuration
     task = create_pipeline_task(pipeline, workflow_run_id, audio_config)
-    transcript_log_coordinator = TranscriptLogCoordinator(in_memory_logs_buffer)
+    _recording_anchor_mono: list[float | None] = [None]
+    _orig_start_recording = audio_buffer.start_recording
+
+    async def _anchored_start_recording(*args, **kwargs):
+        if _recording_anchor_mono[0] is None:
+            _recording_anchor_mono[0] = time.monotonic()
+        return await _orig_start_recording(*args, **kwargs)
+
+    audio_buffer.start_recording = _anchored_start_recording
+
+    def _get_audio_offset_ms() -> int | None:
+        if not getattr(audio_buffer, "_recording", False) or _recording_anchor_mono[0] is None:
+            return None
+        return max(0, int((time.monotonic() - _recording_anchor_mono[0]) * 1000))
+
+    transcript_log_coordinator = TranscriptLogCoordinator(
+        in_memory_logs_buffer,
+        audio_offset_fn=_get_audio_offset_ms,
+    )
     if task.turn_tracking_observer is None:
         raise RuntimeError("Transcript logging requires turn tracking to be enabled")
     transcript_log_coordinator.attach_turn_tracking_observer(

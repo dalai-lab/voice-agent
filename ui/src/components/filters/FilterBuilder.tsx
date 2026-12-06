@@ -411,24 +411,24 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
         </div>
 
         {/* Action Buttons on Right */}
-        {(activeFilters.length > 0 || hasAppliedFilters) && (
+        {(activeFilters.length > 0 || hasAppliedFilters || isExecuting) && (
           <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={clearAllFilters}
-              className="h-8 text-xs rounded-lg font-medium text-muted-foreground hover:text-foreground"
-            >
-              Clear
-            </Button>
-            <Button
-              onClick={onApplyFilters}
-              disabled={(activeFilters.length > 0 && !allFiltersValid) || isExecuting}
-              title={"Apply filters"}
-              className="h-8 text-xs rounded-lg font-semibold bg-cta hover:bg-cta/90 text-cta-foreground px-3"
-            >
-              {isExecuting ? "Applying..." : "Apply Filters"}
-            </Button>
+            {isExecuting && (
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <RefreshCw className="h-3 w-3 animate-spin" />
+                Updating...
+              </span>
+            )}
+            {(activeFilters.length > 0 || hasAppliedFilters) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={clearAllFilters}
+                className="h-8 text-xs rounded-lg font-medium text-muted-foreground hover:text-foreground"
+              >
+                Clear
+              </Button>
+            )}
           </div>
         )}
       </div>

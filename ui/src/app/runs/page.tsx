@@ -280,16 +280,17 @@ function RunsView() {
     const handleApplyFilters = useCallback(() => {
         setIsExecutingFilters(true);
         setCurrentPage(1); // Reset to first page when applying filters
-        setAppliedFilters(activeFilters);
+        setAppliedFilters([...activeFilters]);
         updatePageInUrl(1, activeFilters, sortBy, sortOrder);
     }, [activeFilters, updatePageInUrl, sortBy, sortOrder]);
 
     const handleFiltersChange = useCallback((filters: ActiveFilter[]) => {
         setActiveFilters(filters);
+        const validFilters = filters.filter((f) => f.isValid);
         setIsExecutingFilters(true);
         setCurrentPage(1);
-        setAppliedFilters(filters);
-        updatePageInUrl(1, filters, sortBy, sortOrder);
+        setAppliedFilters([...validFilters]);
+        updatePageInUrl(1, validFilters, sortBy, sortOrder);
     }, [updatePageInUrl, sortBy, sortOrder]);
 
     const handleClearFilters = useCallback(() => {

@@ -60,6 +60,7 @@ function RunsView() {
     loadingRef.current = loading;
     const isExecutingFiltersRef = useRef(isExecutingFilters);
     isExecutingFiltersRef.current = isExecutingFilters;
+    const fetchSeqRef = useRef(0);
 
     // Sort state (initialized from URL)
     const [sortBy, setSortBy] = useState<string | null>(() => {
@@ -146,6 +147,7 @@ function RunsView() {
         tabParam?: 'all' | 'completed' | 'in_progress' | 'telephony' | 'web'
     ) => {
         if (!isAuthenticated) return;
+        const seq = ++fetchSeqRef.current;
         try {
             if (!isBackground && !restoredSnapshotRef.current) {
                 setLoading(true);
@@ -188,6 +190,8 @@ function RunsView() {
                 },
             });
 
+            if (seq !== fetchSeqRef.current) return;
+
             if (response.error) {
                 if (!isBackground) {
                     throw new Error("Failed to fetch workflow runs");
@@ -204,13 +208,17 @@ function RunsView() {
             }
             setError(null);
         } catch (err) {
+            if (seq !== fetchSeqRef.current) return;
             console.error("Error fetching workflow runs:", err);
             if (!isBackground) {
                 setError("Failed to load workflow runs");
             }
         } finally {
-            if (!isBackground) {
+            if (seq === fetchSeqRef.current && !isBackground) {
                 setLoading(false);
+            }
+            if (seq === fetchSeqRef.current) {
+                setIsExecutingFilters(false);
             }
         }
     }, [isAuthenticated, activeTab, appliedFilters, getEffectiveFilters, workflowsList]);
@@ -248,8 +256,7 @@ function RunsView() {
     const handleTabChange = useCallback((newTab: 'all' | 'completed' | 'in_progress' | 'telephony' | 'web') => {
         setActiveTab(newTab);
         setCurrentPage(1);
-        fetchWorkflowRuns(1, appliedFilters, sortBy, sortOrder, false, newTab);
-    }, [appliedFilters, sortBy, sortOrder, fetchWorkflowRuns]);
+    }, []);
 
     // Background auto-refresh polling (every 15 seconds while tab is active)
     useEffect(() => {
@@ -269,34 +276,28 @@ function RunsView() {
         return () => clearInterval(interval);
     }, [autoRefresh, isAuthenticated, currentPage, appliedFilters, sortBy, sortOrder, activeTab, fetchWorkflowRuns]);
 
-    const handleApplyFilters = useCallback(async () => {
+    const handleApplyFilters = useCallback(() => {
         setIsExecutingFilters(true);
         setCurrentPage(1); // Reset to first page when applying filters
         setAppliedFilters(activeFilters);
         updatePageInUrl(1, activeFilters, sortBy, sortOrder);
-        await fetchWorkflowRuns(1, activeFilters, sortBy, sortOrder);
-        setIsExecutingFilters(false);
-    }, [activeFilters, fetchWorkflowRuns, updatePageInUrl, sortBy, sortOrder]);
+    }, [activeFilters, updatePageInUrl, sortBy, sortOrder]);
 
-    const handleFiltersChange = useCallback(async (filters: ActiveFilter[]) => {
+    const handleFiltersChange = useCallback((filters: ActiveFilter[]) => {
         setActiveFilters(filters);
         setIsExecutingFilters(true);
         setCurrentPage(1);
         setAppliedFilters(filters);
         updatePageInUrl(1, filters, sortBy, sortOrder);
-        await fetchWorkflowRuns(1, filters, sortBy, sortOrder);
-        setIsExecutingFilters(false);
-    }, [fetchWorkflowRuns, updatePageInUrl, sortBy, sortOrder]);
+    }, [updatePageInUrl, sortBy, sortOrder]);
 
-    const handleClearFilters = useCallback(async () => {
+    const handleClearFilters = useCallback(() => {
         setIsExecutingFilters(true);
         setCurrentPage(1);
         setActiveFilters([]);
         setAppliedFilters([]);
         updatePageInUrl(1, [], sortBy, sortOrder); // Clear filters from URL
-        await fetchWorkflowRuns(1, [], sortBy, sortOrder); // Fetch all workflows without filters
-        setIsExecutingFilters(false);
-    }, [fetchWorkflowRuns, updatePageInUrl, sortBy, sortOrder]);
+    }, [updatePageInUrl, sortBy, sortOrder]);
 
     const handlePageChange = useCallback((page: number) => {
         setCurrentPage(page);

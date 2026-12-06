@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import React, { useEffect, useRef, useState } from "react";
+import { getWorkflowRunApiV1WorkflowWorkflowIdRunsRunIdGet } from "@/client/sdk.gen";
 import { WorkflowRunResponseSchema } from "@/client/types.gen";
 import { Button } from "@/components/ui/button";
 import { copyTextToClipboard } from "@/lib/clipboard";
@@ -31,13 +32,44 @@ export function PciRowDrawer({ run, schema }: PciRowDrawerProps) {
     const [currentTime, setCurrentTime] = useState(0);
     const [duration, setDuration] = useState(0);
     const [signedRecordingUrl, setSignedRecordingUrl] = useState<string | null>(null);
+    const [resolvedRecordingUrl, setResolvedRecordingUrl] = useState<string | null | undefined>(run.recording_url);
+    const [resolvedExtractedData, setResolvedExtractedData] = useState<Record<string, unknown> | null | undefined>(
+        run.extracted_data as Record<string, unknown> | null | undefined
+    );
+    const [isFetchingDetails, setIsFetchingDetails] = useState(false);
     const [isAudioLoading, setIsAudioLoading] = useState(Boolean(run.recording_url));
 
     useEffect(() => {
+        if (run.extracted_data || !run.id || !run.workflow_id) return;
         let cancelled = false;
-        if (run.recording_url) {
+        setIsFetchingDetails(true);
+        getWorkflowRunApiV1WorkflowWorkflowIdRunsRunIdGet({
+            path: { workflow_id: run.workflow_id, run_id: run.id },
+        })
+            .then((res) => {
+                if (cancelled || !res.data) return;
+                const d = res.data as any;
+                if (d.recording_url) setResolvedRecordingUrl(d.recording_url);
+                if (d.extracted_data && Object.keys(d.extracted_data).length > 0) {
+                    setResolvedExtractedData(d.extracted_data);
+                } else if (d.gathered_context && Object.keys(d.gathered_context).length > 0) {
+                    setResolvedExtractedData(d.gathered_context);
+                }
+            })
+            .catch(() => {})
+            .finally(() => {
+                if (!cancelled) setIsFetchingDetails(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [run.id, run.workflow_id, run.extracted_data]);
+
+    useEffect(() => {
+        let cancelled = false;
+        if (resolvedRecordingUrl) {
             setIsAudioLoading(true);
-            getSignedUrl(run.recording_url)
+            getSignedUrl(resolvedRecordingUrl)
                 .then((url) => {
                     if (!cancelled && url) setSignedRecordingUrl(url);
                 })
@@ -51,7 +83,7 @@ export function PciRowDrawer({ run, schema }: PciRowDrawerProps) {
                 audioRef.current.pause();
             }
         };
-    }, [run.recording_url]);
+    }, [resolvedRecordingUrl]);
 
     const toggleAudio = (e: React.MouseEvent) => {
         e.stopPropagation();
@@ -73,7 +105,16 @@ export function PciRowDrawer({ run, schema }: PciRowDrawerProps) {
         return `${m}:${s.toString().padStart(2, "0")}`;
     };
 
-    const extracted = run.extracted_data as Record<string, unknown> | null | undefined;
+    if (isFetchingDetails) {
+        return (
+            <div className="p-4 bg-muted/20 border-b border-border/50 text-xs text-muted-foreground flex items-center gap-2">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-500" />
+                <span>Loading Post-Call Intelligence...</span>
+            </div>
+        );
+    }
+
+    const extracted = resolvedExtractedData;
     if (!extracted || Object.keys(extracted).length === 0) {
         return (
             <div className="p-4 bg-muted/20 border-b border-border/50 text-xs text-muted-foreground flex items-center justify-between">
@@ -145,7 +186,7 @@ export function PciRowDrawer({ run, schema }: PciRowDrawerProps) {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5">
-                    {run.recording_url && (
+                    {resolvedRecordingUrl && (
                         <div
                             className="inline-flex items-center gap-2.5 px-2.5 py-1 rounded-lg bg-background border border-border/70 shadow-2xs"
                             onClick={(e) => e.stopPropagation()}

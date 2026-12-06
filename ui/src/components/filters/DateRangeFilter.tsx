@@ -1,12 +1,10 @@
-import { CalendarIcon, RotateCcw } from "lucide-react";
-import { useState } from "react";
+import { RotateCcw } from "lucide-react";
+import React from "react";
 
 import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { getDatePresetValue } from "@/lib/filters";
-import { cn } from "@/lib/utils";
 import { DateRangeValue } from "@/types/filters";
 
 interface DateRangeFilterProps {
@@ -24,61 +22,63 @@ const PRESET_LABELS: Record<string, string> = {
   thisMonth: "This Month",
 };
 
+function toDateInputValue(d: Date | null | undefined): string {
+  if (!d) return "";
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function parseDateInput(val: string, endOfDay: boolean): Date | null {
+  if (!val) return null;
+  const [y, m, d] = val.split("-").map(Number);
+  if (!y || !m || !d) return null;
+  return endOfDay
+    ? new Date(y, m - 1, d, 23, 59, 59, 999)
+    : new Date(y, m - 1, d, 0, 0, 0, 0);
+}
+
 export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
   value,
   onChange,
   error,
   presets = ["today", "yesterday", "last7days", "last30days", "thisMonth"],
 }) => {
-  const [calendarOpen, setCalendarOpen] = useState(false);
-  const [draftRange, setDraftRange] = useState<{ from?: Date; to?: Date } | undefined>(undefined);
-
-  const formatDateDisplay = (date: Date | null | undefined) => {
-    if (!date) return "Select";
-    return date.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  };
+  const todayStr = toDateInputValue(new Date());
 
   const handlePresetClick = (preset: string) => {
-    const presetValue = getDatePresetValue(preset);
-    onChange(presetValue);
+    onChange(getDatePresetValue(preset));
   };
 
-  const handleApplyDraft = () => {
-    if (!draftRange?.from) return;
-    const fromDate = new Date(
-      draftRange.from.getFullYear(),
-      draftRange.from.getMonth(),
-      draftRange.from.getDate(),
-      0,
-      0,
-      0,
-      0
-    );
-    const endSrc = draftRange.to ?? draftRange.from;
-    const toDate = new Date(
-      endSrc.getFullYear(),
-      endSrc.getMonth(),
-      endSrc.getDate(),
-      23,
-      59,
-      59,
-      999
-    );
-    onChange({ from: fromDate, to: toDate });
-    setCalendarOpen(false);
+  const handleFromChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const nextFrom = parseDateInput(e.target.value, false);
+    if (!nextFrom) {
+      onChange({ from: null, to: value.to ?? null });
+      return;
+    }
+    const nextTo =
+      value.to && value.to >= nextFrom
+        ? value.to
+        : parseDateInput(e.target.value, true);
+    onChange({ from: nextFrom, to: nextTo });
   };
 
-  const handleClearDates = () => {
-    onChange({ from: null, to: null });
+  const handleToChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const nextTo = parseDateInput(e.target.value, true);
+    if (!nextTo) {
+      onChange({ from: value.from ?? null, to: null });
+      return;
+    }
+    const nextFrom =
+      value.from && value.from <= nextTo
+        ? value.from
+        : parseDateInput(e.target.value, false);
+    onChange({ from: nextFrom, to: nextTo });
   };
 
   return (
     <div className="space-y-3">
-      {/* 1-Click Quick Presets */}
       {presets.length > 0 && (
         <div className="space-y-1.5">
           <Label className="text-xs text-muted-foreground font-medium">Quick Presets</Label>
@@ -102,14 +102,13 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
         </div>
       )}
 
-      {/* Unified From -> To Range Picker */}
-      <div className="space-y-1.5 pt-1">
+      <div className="space-y-2 pt-1">
         <div className="flex items-center justify-between">
-          <Label className="text-xs font-medium text-foreground">Date Range</Label>
+          <Label className="text-xs font-medium text-foreground">Custom Range</Label>
           {(value.from || value.to) && (
             <button
               type="button"
-              onClick={handleClearDates}
+              onClick={() => onChange({ from: null, to: null })}
               className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
             >
               <RotateCcw className="h-3 w-3" />
@@ -117,75 +116,35 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
             </button>
           )}
         </div>
-        <Popover
-          open={calendarOpen}
-          onOpenChange={(open) => {
-            setCalendarOpen(open);
-            if (open) {
-              setDraftRange({
-                from: value.from ?? undefined,
-                to: value.to ?? undefined,
-              });
-            }
-          }}
-        >
-          <PopoverTrigger asChild>
-            <Button
-              type="button"
-              variant="outline"
-              className={cn(
-                "w-full h-9 justify-start text-left text-xs font-medium rounded-lg gap-2 cursor-pointer",
-                !value.from && "text-muted-foreground font-normal"
-              )}
-            >
-              <CalendarIcon className="h-3.5 w-3.5 text-orange-500 shrink-0" />
-              {value.from ? (
-                <span className="flex items-center gap-1.5 tabular-nums truncate">
-                  <span className="text-muted-foreground font-normal">From</span>
-                  <span>{formatDateDisplay(value.from)}</span>
-                  <span className="text-muted-foreground">→</span>
-                  <span className="text-muted-foreground font-normal">To</span>
-                  <span>{formatDateDisplay(value.to ?? value.from)}</span>
-                </span>
-              ) : (
-                <span>Select From → To dates</span>
-              )}
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent className="w-auto p-0" align="start">
-            <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5 text-xs bg-muted/20">
-              <div className="flex items-center gap-2 tabular-nums">
-                <span className="text-muted-foreground">From:</span>
-                <span className="font-medium text-foreground">
-                  {draftRange?.from ? formatDateDisplay(draftRange.from) : "Select start"}
-                </span>
-                <span className="text-muted-foreground">→</span>
-                <span className="text-muted-foreground">To:</span>
-                <span className="font-medium text-foreground">
-                  {draftRange?.to ? formatDateDisplay(draftRange.to) : "Select end"}
-                </span>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                disabled={!draftRange?.from}
-                onClick={handleApplyDraft}
-                className="h-7 px-3 text-xs bg-orange-500 hover:bg-orange-600 text-white cursor-pointer"
-              >
-                Apply
-              </Button>
-            </div>
-            <Calendar
-              mode="range"
-              defaultMonth={draftRange?.from ?? value.from ?? undefined}
-              selected={draftRange as any}
-              onSelect={(range) => setDraftRange(range)}
-              disabled={(d) => d > new Date()}
-              numberOfMonths={2}
-              initialFocus
+
+        <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-1">
+            <Label htmlFor="filter-date-from" className="text-[11px] text-muted-foreground">
+              From
+            </Label>
+            <Input
+              id="filter-date-from"
+              type="date"
+              max={todayStr}
+              value={toDateInputValue(value.from)}
+              onChange={handleFromChange}
+              className="h-8 text-xs px-2.5"
             />
-          </PopoverContent>
-        </Popover>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="filter-date-to" className="text-[11px] text-muted-foreground">
+              To
+            </Label>
+            <Input
+              id="filter-date-to"
+              type="date"
+              max={todayStr}
+              value={toDateInputValue(value.to)}
+              onChange={handleToChange}
+              className="h-8 text-xs px-2.5"
+            />
+          </div>
+        </div>
       </div>
 
       {error && <p className="text-[11px] text-destructive">{error}</p>}

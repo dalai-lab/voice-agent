@@ -392,11 +392,10 @@ export default function ReportsPage() {
               key={tab.id}
               type="button"
               onClick={() => setReportTab(tab.id)}
-              className={`pb-2.5 text-xs font-medium whitespace-nowrap transition-colors border-b-2 -mb-px cursor-pointer ${
-                active
-                  ? 'border-orange-500 text-foreground'
-                  : 'border-transparent text-muted-foreground hover:text-foreground'
-              }`}
+              className={`pb-2.5 text-xs font-medium whitespace-nowrap transition-colors border-b-2 -mb-px cursor-pointer ${active
+                ? 'border-orange-500 text-foreground'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+                }`}
             >
               {tab.label}
             </button>
@@ -541,107 +540,131 @@ export default function ReportsPage() {
           )}
         </div>
       ) : (
-            <>
-      {/* Filter Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Quick Date Range Presets */}
-          <div className="inline-flex items-center rounded-lg border border-border bg-card p-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                const t = new Date();
-                setDateRange({ from: t, to: t });
-              }}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                isToday ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              Today
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const y = subDays(new Date(), 1);
-                setDateRange({ from: y, to: y });
-              }}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                isYesterday ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              Yesterday
-            </button>
-            <button
-              type="button"
-              onClick={() => setDateRange({ from: subDays(new Date(), 6), to: new Date() })}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                isLast7 ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              7D
-            </button>
-            <button
-              type="button"
-              onClick={() => setDateRange({ from: subDays(new Date(), 29), to: new Date() })}
-              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                isLast30 ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              30D
-            </button>
-          </div>
+        <>
+          {/* Filter Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Quick Date Range Presets */}
+              <div className="inline-flex items-center rounded-lg border border-border bg-card p-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const t = new Date();
+                    setDateRange({ from: t, to: t });
+                  }}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${isToday ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const y = subDays(new Date(), 1);
+                    setDateRange({ from: y, to: y });
+                  }}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${isYesterday ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                >
+                  Yesterday
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDateRange({ from: subDays(new Date(), 6), to: new Date() })}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${isLast7 ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                >
+                  7D
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDateRange({ from: subDays(new Date(), 29), to: new Date() })}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${isLast30 ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                >
+                  30D
+                </button>
+              </div>
 
-          {/* Date Range Picker */}
-          <div className="inline-flex items-center rounded-lg border border-border bg-card">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 rounded-r-none"
-              onClick={() =>
-                setDateRange((r) => ({ from: subDays(r.from, 1), to: subDays(r.to, 1) }))
-              }
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-            </Button>
-
-            <Popover
-              open={calendarOpen}
-              onOpenChange={(open) => {
-                setCalendarOpen(open);
-                if (open) setDraftRange({ from: dateRange.from, to: dateRange.to });
-              }}
-            >
-              <PopoverTrigger asChild>
+              {/* Date Range Picker */}
+              <div className="inline-flex items-center rounded-lg border border-border bg-card">
                 <Button
                   variant="ghost"
-                  className="h-8 px-3 text-xs font-medium rounded-none border-x border-border gap-2"
+                  size="icon"
+                  className="h-8 w-8 rounded-r-none"
+                  onClick={() =>
+                    setDateRange((r) => ({ from: subDays(r.from, 1), to: subDays(r.to, 1) }))
+                  }
                 >
-                  <Calendar className="h-3.5 w-3.5 text-orange-500" />
-                  {isSingleDay ? (
-                    <span>{format(dateRange.from, 'dd MMM yyyy')}</span>
-                  ) : (
-                    <span className="flex items-center gap-1.5 tabular-nums">
-                      <span className="text-muted-foreground font-normal">From</span>
-                      <span>{format(dateRange.from, 'dd MMM')}</span>
-                      <span className="text-muted-foreground">→</span>
-                      <span className="text-muted-foreground font-normal">To</span>
-                      <span>{format(dateRange.to, 'dd MMM yyyy')}</span>
-                    </span>
-                  )}
+                  <ChevronLeft className="h-3.5 w-3.5" />
                 </Button>
-              </PopoverTrigger>
+
+                <Popover
+                  open={calendarOpen}
+                  onOpenChange={(open) => {
+                    setCalendarOpen(open);
+                    if (open) setDraftRange({ from: dateRange.from, to: dateRange.to });
+                  }}
+                >
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      className="h-8 px-3 text-xs font-medium rounded-none border-x border-border gap-2"
+                    >
+                      <Calendar className="h-3.5 w-3.5 text-orange-500" />
+                      {isSingleDay ? (
+                        <span>{format(dateRange.from, 'dd MMM yyyy')}</span>
+                      ) : (
+                        <span className="flex items-center gap-1.5 tabular-nums">
+                          <span className="text-muted-foreground font-normal">From</span>
+                          <span>{format(dateRange.from, 'dd MMM')}</span>
+                          <span className="text-muted-foreground">→</span>
+                          <span className="text-muted-foreground font-normal">To</span>
+                          <span>{format(dateRange.to, 'dd MMM yyyy')}</span>
+                        </span>
+                      )}
+                    </Button>
+                  </PopoverTrigger>
               <PopoverContent className="w-auto p-0" align="start">
-                <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5 text-xs bg-muted/20">
-                  <div className="flex items-center gap-2 tabular-nums">
-                    <span className="text-muted-foreground">From:</span>
-                    <span className="font-medium text-foreground">
-                      {draftRange?.from ? format(draftRange.from, 'dd MMM yyyy') : 'Select start'}
-                    </span>
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-3.5 py-2.5 text-xs bg-muted/20">
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-muted-foreground">From</span>
+                      <input
+                        type="date"
+                        max={todayStr}
+                        value={draftRange?.from ? format(draftRange.from, 'yyyy-MM-dd') : ''}
+                        onChange={(e) => {
+                          if (!e.target.value) return;
+                          const [y, m, d] = e.target.value.split('-').map(Number);
+                          const nextFrom = new Date(y, m - 1, d);
+                          setDraftRange((prev) => ({
+                            from: nextFrom,
+                            to: prev?.to && prev.to >= nextFrom ? prev.to : nextFrom,
+                          }));
+                        }}
+                        className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                      />
+                    </div>
                     <span className="text-muted-foreground">→</span>
-                    <span className="text-muted-foreground">To:</span>
-                    <span className="font-medium text-foreground">
-                      {draftRange?.to ? format(draftRange.to, 'dd MMM yyyy') : 'Select end'}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-muted-foreground">To</span>
+                      <input
+                        type="date"
+                        max={todayStr}
+                        value={draftRange?.to ? format(draftRange.to, 'yyyy-MM-dd') : ''}
+                        onChange={(e) => {
+                          if (!e.target.value) return;
+                          const [y, m, d] = e.target.value.split('-').map(Number);
+                          const nextTo = new Date(y, m - 1, d);
+                          setDraftRange((prev) => ({
+                            from: prev?.from && prev.from <= nextTo ? prev.from : nextTo,
+                            to: nextTo,
+                          }));
+                        }}
+                        className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                      />
+                    </div>
                   </div>
                   <Button
                     size="sm"
@@ -662,7 +685,7 @@ export default function ReportsPage() {
                 </div>
                 <CalendarPicker
                   mode="range"
-                  defaultMonth={draftRange?.from ?? dateRange.from}
+                  defaultMonth={new Date(dateRange.to.getFullYear(), dateRange.to.getMonth() - 1, 1)}
                   selected={draftRange as any}
                   onSelect={(range) => setDraftRange(range)}
                   disabled={(d) => d > new Date()}
@@ -686,136 +709,136 @@ export default function ReportsPage() {
           </div>
         </div>
 
-        {/* Agent Filter */}
-        <Select value={selectedWorkflow} onValueChange={setSelectedWorkflow}>
-          <SelectTrigger className="h-8 w-44 text-xs bg-card border-border">
-            <SelectValue placeholder="All Agents" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Agents</SelectItem>
-            {workflows.map((wf) => (
-              <SelectItem key={wf.id} value={String(wf.id)}>
-                {wf.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      {error && (
-        <div className="rounded-lg border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:text-rose-400">
-          {error}
-        </div>
-      )}
-
-      {/* KPI Strip */}
-      {loading ? (
-        <div className="h-24 rounded-lg border border-border bg-card animate-pulse" />
-      ) : (
-        <MetricsCards
-          totalRuns={report?.metrics.total_runs ?? 0}
-          xferCount={report?.metrics.xfer_count ?? 0}
-          avgDurationSeconds={
-            runsDetail.length > 0
-              ? runsDetail.reduce((acc, r) => acc + (r.duration_seconds ?? 0), 0) / runsDetail.length
-              : 0
-          }
-          totalSpendPaise={usageCost?.total_spend_paise ?? null}
-        />
-      )}
-
-      {/* Business Analytics Grid */}
-      {loading ? (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <div className="h-72 rounded-lg border border-border bg-card animate-pulse" />
-          <div className="h-72 rounded-lg border border-border bg-card animate-pulse" />
-          <div className="h-72 rounded-lg border border-border bg-card animate-pulse" />
-          <div className="h-72 rounded-lg border border-border bg-card animate-pulse" />
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <CallVolumeChart runs={runsDetail} isSingleDay={isSingleDay} perRunPaise={usageCost?.per_run_paise ?? null} />
-          <DispositionChart data={report?.disposition_distribution ?? []} />
-          <PeakHoursChart runs={runsDetail} showBestPickup={false} />
-          <AgentPerformanceCard runs={runsDetail} />
-        </div>
-      )}
-
-      {/* Daily Call Log */}
-      <div className="rounded-lg border border-border bg-card overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
-          <div className="flex items-center gap-2">
-            <PhoneCall className="h-3.5 w-3.5 text-muted-foreground" />
-            <h2 className="text-sm font-medium text-foreground">
-              {isSingleDay
-                ? `Calls on ${format(dateRange.from, 'dd MMM yyyy')}`
-                : `Calls (${format(dateRange.from, 'dd MMM')} – ${format(dateRange.to, 'dd MMM yyyy')})`}
-            </h2>
+            {/* Agent Filter */}
+            <Select value={selectedWorkflow} onValueChange={setSelectedWorkflow}>
+              <SelectTrigger className="h-8 w-44 text-xs bg-card border-border">
+                <SelectValue placeholder="All Agents" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Agents</SelectItem>
+                {workflows.map((wf) => (
+                  <SelectItem key={wf.id} value={String(wf.id)}>
+                    {wf.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {runsDetail.length} {runsDetail.length === 1 ? 'call' : 'calls'}
-          </span>
-        </div>
 
-        {loading ? (
-          <div className="p-5 space-y-3">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="h-10 rounded bg-muted/60 animate-pulse" />
-            ))}
-          </div>
-        ) : runsDetail.length === 0 ? (
-          <div className="py-12 px-6 text-center space-y-1">
-            <p className="text-sm font-medium text-foreground">No calls recorded</p>
-            <p className="text-xs text-muted-foreground">
-              No voice calls were logged for the selected date and agent filter.
-            </p>
-          </div>
-        ) : (
-          <div className="p-5">
-            <WorkflowRunsTable
-              hideHeader
-            runs={runsDetail
-              .slice((runsPage - 1) * RUNS_PAGE_SIZE, runsPage * RUNS_PAGE_SIZE)
-              .map((run) => ({
-                id: run.run_id,
-                name: run.workflow_name ?? 'Voice Call',
-                workflow_id: run.workflow_id,
-                workflow_name: run.workflow_name,
-                created_at: run.created_at,
-                is_completed: true,
-                cost_info: {
-                  call_duration_seconds: run.duration_seconds ?? 0,
-                },
-                gathered_context: {
-                  customer_phone_number: run.phone_number ?? undefined,
-                  disposition: run.disposition ?? undefined,
-                },
-                recording_url: (run as any).recording_url ?? null,
-                transcript_url: (run as any).transcript_url ?? null,
-              })) as any}
-            loading={loading}
-            error={null}
-            currentPage={runsPage}
-            totalPages={Math.max(1, Math.ceil(runsDetail.length / RUNS_PAGE_SIZE))}
-            totalCount={runsDetail.length}
-            onPageChange={setRunsPage}
-            availableAttributes={[]}
-            activeFilters={[]}
-            onFiltersChange={() => {}}
-            onApplyFilters={() => {}}
-            onClearFilters={() => {}}
-            isExecutingFilters={false}
-            hasAppliedFilters={false}
-            showFilters={false}
-            isAdmin={false}
-            title="Call Logs"
-            subtitle={`${runsDetail.length} ${runsDetail.length === 1 ? 'call' : 'calls'} recorded`}
-          />
-          </div>
-        )}
-      </div>
-            </>
+          {error && (
+            <div className="rounded-lg border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-xs text-rose-700 dark:text-rose-400">
+              {error}
+            </div>
           )}
+
+          {/* KPI Strip */}
+          {loading ? (
+            <div className="h-24 rounded-lg border border-border bg-card animate-pulse" />
+          ) : (
+            <MetricsCards
+              totalRuns={report?.metrics.total_runs ?? 0}
+              xferCount={report?.metrics.xfer_count ?? 0}
+              avgDurationSeconds={
+                runsDetail.length > 0
+                  ? runsDetail.reduce((acc, r) => acc + (r.duration_seconds ?? 0), 0) / runsDetail.length
+                  : 0
+              }
+              totalSpendPaise={usageCost?.total_spend_paise ?? null}
+            />
+          )}
+
+          {/* Business Analytics Grid */}
+          {loading ? (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <div className="h-72 rounded-lg border border-border bg-card animate-pulse" />
+              <div className="h-72 rounded-lg border border-border bg-card animate-pulse" />
+              <div className="h-72 rounded-lg border border-border bg-card animate-pulse" />
+              <div className="h-72 rounded-lg border border-border bg-card animate-pulse" />
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <CallVolumeChart runs={runsDetail} isSingleDay={isSingleDay} perRunPaise={usageCost?.per_run_paise ?? null} />
+              <DispositionChart data={report?.disposition_distribution ?? []} />
+              <PeakHoursChart runs={runsDetail} showBestPickup={false} />
+              <AgentPerformanceCard runs={runsDetail} />
+            </div>
+          )}
+
+          {/* Daily Call Log */}
+          <div className="rounded-lg border border-border bg-card overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-border">
+              <div className="flex items-center gap-2">
+                <PhoneCall className="h-3.5 w-3.5 text-muted-foreground" />
+                <h2 className="text-sm font-medium text-foreground">
+                  {isSingleDay
+                    ? `Calls on ${format(dateRange.from, 'dd MMM yyyy')}`
+                    : `Calls (${format(dateRange.from, 'dd MMM')} – ${format(dateRange.to, 'dd MMM yyyy')})`}
+                </h2>
+              </div>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {runsDetail.length} {runsDetail.length === 1 ? 'call' : 'calls'}
+              </span>
+            </div>
+
+            {loading ? (
+              <div className="p-5 space-y-3">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="h-10 rounded bg-muted/60 animate-pulse" />
+                ))}
+              </div>
+            ) : runsDetail.length === 0 ? (
+              <div className="py-12 px-6 text-center space-y-1">
+                <p className="text-sm font-medium text-foreground">No calls recorded</p>
+                <p className="text-xs text-muted-foreground">
+                  No voice calls were logged for the selected date and agent filter.
+                </p>
+              </div>
+            ) : (
+              <div className="p-5">
+                <WorkflowRunsTable
+                  hideHeader
+                  runs={runsDetail
+                    .slice((runsPage - 1) * RUNS_PAGE_SIZE, runsPage * RUNS_PAGE_SIZE)
+                    .map((run) => ({
+                      id: run.run_id,
+                      name: run.workflow_name ?? 'Voice Call',
+                      workflow_id: run.workflow_id,
+                      workflow_name: run.workflow_name,
+                      created_at: run.created_at,
+                      is_completed: true,
+                      cost_info: {
+                        call_duration_seconds: run.duration_seconds ?? 0,
+                      },
+                      gathered_context: {
+                        customer_phone_number: run.phone_number ?? undefined,
+                        disposition: run.disposition ?? undefined,
+                      },
+                      recording_url: (run as any).recording_url ?? null,
+                      transcript_url: (run as any).transcript_url ?? null,
+                    })) as any}
+                  loading={loading}
+                  error={null}
+                  currentPage={runsPage}
+                  totalPages={Math.max(1, Math.ceil(runsDetail.length / RUNS_PAGE_SIZE))}
+                  totalCount={runsDetail.length}
+                  onPageChange={setRunsPage}
+                  availableAttributes={[]}
+                  activeFilters={[]}
+                  onFiltersChange={() => { }}
+                  onApplyFilters={() => { }}
+                  onClearFilters={() => { }}
+                  isExecutingFilters={false}
+                  hasAppliedFilters={false}
+                  showFilters={false}
+                  isAdmin={false}
+                  title="Call Logs"
+                  subtitle={`${runsDetail.length} ${runsDetail.length === 1 ? 'call' : 'calls'} recorded`}
+                />
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

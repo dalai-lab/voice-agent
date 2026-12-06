@@ -185,7 +185,7 @@ function RunsView() {
                     page: page,
                     limit: 50,
                     ...(filterParam && { filters: filterParam }),
-                    ...(sortByParam && { sort_by: sortByParam }),
+                    ...(sortByParam && { sort_by: sortByParam === 'cost' ? 'duration' : sortByParam }),
                     ...(sortOrderParam && { sort_order: sortOrderParam }),
                 },
             });
@@ -310,10 +310,16 @@ function RunsView() {
         // Reset to first page when sort changes
         setCurrentPage(1);
 
-        const newSortBy = field;
+        let newSortBy: string | null = field;
         let newSortOrder: 'asc' | 'desc' = 'desc';
         if (sortBy === field) {
-            newSortOrder = sortOrder === 'asc' ? 'desc' : 'asc';
+            if (sortOrder === 'desc') {
+                newSortOrder = 'asc';
+            } else {
+                // Third click clears sort back to default chronological order
+                newSortBy = null;
+                newSortOrder = 'desc';
+            }
         }
 
         setSortBy(newSortBy);

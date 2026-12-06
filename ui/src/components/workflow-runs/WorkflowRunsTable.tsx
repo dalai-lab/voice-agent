@@ -326,16 +326,17 @@ export function WorkflowRunsTable({
             });
         }
 
-        if (costSortOrder) {
+        const activeCostOrder = sortBy === 'cost' ? sortOrder : costSortOrder;
+        if (activeCostOrder) {
             base = [...base].sort((a, b) => {
                 const ca = perRunPaise[String(a.id)] ?? 0;
                 const cb = perRunPaise[String(b.id)] ?? 0;
-                return costSortOrder === 'asc' ? ca - cb : cb - ca;
+                return activeCostOrder === 'asc' ? ca - cb : cb - ca;
             });
         }
 
         return base;
-    }, [visibleRuns, activeTab, onTabChange, activeFilters, perRunPaise, costSortOrder]);
+    }, [visibleRuns, activeTab, onTabChange, activeFilters, perRunPaise, costSortOrder, sortBy, sortOrder]);
 
     const groupedRuns = React.useMemo(() => {
         const groups: { dateSection: string; items: WorkflowRunResponseSchema[] }[] = [];
@@ -597,17 +598,21 @@ export function WorkflowRunsTable({
                                         </TableHead>
                                         <TableHead
                                             className="font-medium text-xs text-muted-foreground py-3 px-3.5 cursor-pointer hover:text-foreground select-none whitespace-nowrap"
-                                            onClick={() =>
-                                                setCostSortOrder((prev) =>
-                                                    prev === null ? 'desc' : prev === 'desc' ? 'asc' : null
-                                                )
-                                            }
+                                            onClick={() => {
+                                                if (onSort) {
+                                                    onSort('cost');
+                                                } else {
+                                                    setCostSortOrder((prev) =>
+                                                        prev === null ? 'desc' : prev === 'desc' ? 'asc' : null
+                                                    );
+                                                }
+                                            }}
                                         >
                                             <div className="flex items-center gap-1">
                                                 Cost
-                                                {costSortOrder === 'asc' ? (
+                                                {(onSort ? sortBy === 'cost' && sortOrder === 'asc' : costSortOrder === 'asc') ? (
                                                     <ArrowUp className="h-3.5 w-3.5" />
-                                                ) : costSortOrder === 'desc' ? (
+                                                ) : (onSort ? sortBy === 'cost' && sortOrder === 'desc' : costSortOrder === 'desc') ? (
                                                     <ArrowDown className="h-3.5 w-3.5" />
                                                 ) : (
                                                     <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />

@@ -699,6 +699,78 @@ export default function WalletPage() {
   const totalPages = Math.max(1, Math.ceil(txTotal / itemsPerPage));
   const currentTransactions = transactions;
 
+  const formatTransactionDisplay = (tx: any): {
+    label: string;
+    badge: string;
+    badgeClass: string;
+  } => {
+    const rawType = String(tx.type ?? "").toLowerCase();
+    const rawDesc = String(tx.description ?? "").trim();
+
+    const formatSecs = (s: number) => {
+      const m = Math.floor(s / 60);
+      const rem = s % 60;
+      return m > 0 ? `${m}m ${rem}s` : `${rem}s`;
+    };
+
+    // Strip internal admin email suffix like "(by it@4thorbit.in)"
+    const cleanedDesc = rawDesc
+      .replace(/\s*\(by\s+[^)]+@[^)]+\)/gi, "")
+      .replace(/^\[Auto\]\s*/i, "")
+      .replace(/^Admin deduction:\s*/i, "")
+      .replace(/^Admin credit:\s*/i, "")
+      .trim();
+
+    // Call deduction: "Call deduction for run 14930 (316s)" -> "Voice Call · 5m 16s"
+    const callMatch = rawDesc.match(/call deduction.*?\((\d+)s\)/i);
+    if (callMatch || rawType === "call_deduction" || rawType === "deduction") {
+      const durLabel = callMatch ? ` · ${formatSecs(Number(callMatch[1]))}` : "";
+      return {
+        label: `Voice Call${durLabel}`,
+        badge: "Call Usage",
+        badgeClass: "bg-muted text-muted-foreground border-border",
+      };
+    }
+
+    if (rawType === "manual_deduct" || /^admin deduction:/i.test(rawDesc)) {
+      return {
+        label: cleanedDesc ? `Account Adjustment · ${cleanedDesc}` : "Account Adjustment",
+        badge: "Adjustment",
+        badgeClass: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+      };
+    }
+
+    if (rawType === "refund" || /refund/i.test(rawDesc)) {
+      return {
+        label: cleanedDesc || "Call / Invoice Refund",
+        badge: "Refund",
+        badgeClass: "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20",
+      };
+    }
+
+    if (rawType === "grant" || rawType === "manual_credit" || rawType === "credit") {
+      return {
+        label: cleanedDesc || "Promotional Credit",
+        badge: "Credit",
+        badgeClass: "bg-orange-500/10 text-orange-600 dark:text-orange-400 border-orange-500/20",
+      };
+    }
+
+    if (/^\[Auto\]/i.test(rawDesc) || rawType.includes("auto")) {
+      return {
+        label: cleanedDesc || "Auto-Reload Deposit",
+        badge: "Auto-Reload",
+        badgeClass: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
+      };
+    }
+
+    return {
+      label: cleanedDesc || "Wallet Top-Up",
+      badge: "Deposit",
+      badgeClass: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
+    };
+  };
+
   const quickPresets = isActivationNeeded
     ? [minTopup, minTopup + 5000, minTopup + 10000, minTopup + 20000]
     : [2000, 5000, 10000, 25000];
@@ -1227,7 +1299,9 @@ export default function WalletPage() {
             </div>
           ) : (
             <div className="divide-y divide-border/60">
-              {recentTransactions.slice(0, 5).map((tx) => (
+              {recentTransactions.slice(0, 5).map((tx) => {
+                const info = formatTransactionDisplay(tx);
+                return (
                 <div key={tx.id} className="px-5 py-3 flex items-center justify-between gap-4 text-xs hover:bg-muted/20">
                   <div className="min-w-0 flex items-center gap-3">
                     <span className="text-muted-foreground shrink-0 tabular-nums w-24">
@@ -1237,7 +1311,10 @@ export default function WalletPage() {
                         year: "numeric",
                       })}
                     </span>
-                    <span className="font-medium text-foreground truncate">{tx.description}</span>
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium border shrink-0 ${info.badgeClass}`}>
+                      {info.badge}
+                    </span>
+                    <span className="font-medium text-foreground truncate">{info.label}</span>
                   </div>
                   <span
                     className={`font-semibold tabular-nums shrink-0 ${
@@ -1253,7 +1330,8 @@ export default function WalletPage() {
                     })}
                   </span>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -1573,23 +1651,33 @@ export default function WalletPage() {
           <Table>
             <TableHeader>
               <TableRow className="border-border/40 hover:bg-transparent">
-                <TableHead className="text-xs font-medium text-muted-foreground py-3">Date</TableHead>
+                <TableHead className="text-xs font-medium text-muted-foreground py-3">Date &amp; Time</TableHead>
+                <TableHead className="text-xs font-medium text-muted-foreground py-3">Type</TableHead>
                 <TableHead className="text-xs font-medium text-muted-foreground py-3">Description</TableHead>
                 <TableHead className="text-xs font-medium text-muted-foreground py-3 text-right">Amount</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {currentTransactions.map((tx) => (
+              {currentTransactions.map((tx) => {
+                const info = formatTransactionDisplay(tx);
+                return (
                 <TableRow key={tx.id} className="border-border/30 hover:bg-muted/20">
-                  <TableCell className="text-xs text-muted-foreground py-3">
-                    {new Date(tx.created_at).toLocaleDateString("en-IN", {
+                  <TableCell className="text-xs text-muted-foreground py-3 whitespace-nowrap tabular-nums">
+                    {new Date(tx.created_at).toLocaleString("en-IN", {
                       day: "numeric",
                       month: "short",
-                      year: "numeric"
+                      year: "numeric",
+                      hour: "numeric",
+                      minute: "2-digit",
                     })}
                   </TableCell>
+                  <TableCell className="py-3 whitespace-nowrap">
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium border ${info.badgeClass}`}>
+                      {info.badge}
+                    </span>
+                  </TableCell>
                   <TableCell className="text-xs font-medium text-foreground py-3">
-                    {tx.description}
+                    {info.label}
                   </TableCell>
                   <TableCell
                     className={`text-xs font-semibold text-right py-3 tabular-nums ${
@@ -1605,16 +1693,17 @@ export default function WalletPage() {
                     })}
                   </TableCell>
                 </TableRow>
-              ))}
+                );
+              })}
               {isLoadingTx ? (
                 <TableRow>
-                  <TableCell colSpan={3} className="text-center text-xs text-muted-foreground py-8">
+                  <TableCell colSpan={4} className="text-center text-xs text-muted-foreground py-8">
                     Loading transactions...
                   </TableCell>
                 </TableRow>
               ) : currentTransactions.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={3} className="text-center text-xs text-muted-foreground py-8">
+                  <TableCell colSpan={4} className="text-center text-xs text-muted-foreground py-8">
                     {txCounts.all === 0
                       ? "No transactions recorded yet."
                       : "No transactions match this filter."}

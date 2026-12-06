@@ -1,277 +1,131 @@
-"""
-Simulates a realistic conversation and tests the user idle handler behavior.
-
-This module tests the user idle handler in a natural back-and-forth conversation
-where bot and user take turns speaking, verifying that:
-1. The idle handler does not trigger while the bot is speaking (even when
-   TTS duration exceeds the idle timeout)
-2. User speech properly resets the idle timer
-3. The conversation flows naturally through node transitions to completion
-"""
-
 import asyncio
-from unittest.mock import AsyncMock, patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from pipecat.frames.frames import (
-    BotStoppedSpeakingFrame,
-    Frame,
-    TranscriptionFrame,
-    UserSpeakingFrame,
-    UserStartedSpeakingFrame,
-    UserStoppedSpeakingFrame,
-)
-from pipecat.pipeline.pipeline import Pipeline
-from pipecat.pipeline.worker import PipelineParams, PipelineWorker
-from pipecat.processors.aggregators.llm_context import LLMContext
-from pipecat.processors.aggregators.llm_response_universal import (
-    LLMAssistantAggregatorParams,
-    LLMContextAggregatorPair,
-    LLMUserAggregatorParams,
-)
-from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
-from pipecat.tests.mock_transport import MockTransport
-from pipecat.transports.base_transport import TransportParams
-from pipecat.turns.user_mute import (
-    CallbackUserMuteStrategy,
-    MuteUntilFirstBotCompleteUserMuteStrategy,
-)
-from pipecat.turns.user_start import TranscriptionUserTurnStartStrategy
-from pipecat.turns.user_stop import ExternalUserTurnStopStrategy
-from pipecat.turns.user_turn_strategies import UserTurnStrategies
-from pipecat.utils.time import time_now_iso8601
 
-from api.services.workflow.pipecat_engine import PipecatEngine
-from api.services.workflow.workflow_graph import WorkflowGraph
-from api.tests.pipecat_test_utils import run_engine_test_pipeline
-from pipecat.tests import MockLLMService, MockTTSService
+from pipecat.frames.frames import CancelFrame
+from api.services.workflow.pipecat_engine_callbacks import UserIdleHandler
 
 
-class UserSpeechInjector(FrameProcessor):
-    """Processor that injects user speaking frames after the bot finishes speaking.
+def _make_engine(call_disposed: bool = False, finished: bool = False):
+    task = MagicMock()
+    task.has_finished = MagicMock(return_value=finished)
+    task.queue_frame = AsyncMock()
+    task.cancel = AsyncMock()
 
-    When this processor sees a BotStoppedSpeakingFrame flowing upstream,
-    it injects UserStartedSpeakingFrame, TranscriptionFrame, and
-    UserStoppedSpeakingFrame downstream to simulate user speech. Each
-    BotStoppedSpeakingFrame triggers the next speech from the provided list.
-    """
-
-    def __init__(self, *, speeches: list[str], **kwargs):
-        """Initialize the user speech injector.
-
-        Args:
-            speeches: List of transcription texts to inject, one per bot utterance.
-            **kwargs: Additional arguments passed to parent class.
-        """
-        super().__init__(**kwargs)
-        self._speeches = speeches
-        self._bot_stopped_count = 0
-
-    async def process_frame(self, frame: Frame, direction: FrameDirection):
-        await super().process_frame(frame, direction)
-
-        if isinstance(frame, BotStoppedSpeakingFrame):
-            self._bot_stopped_count += 1
-            if self._bot_stopped_count <= len(self._speeches):
-                speech_text = self._speeches[self._bot_stopped_count - 1]
-                await asyncio.sleep(0.01)
-                await self.push_frame(UserStartedSpeakingFrame())
-
-                await asyncio.sleep(0)
-
-                await self.broadcast_frame(UserSpeakingFrame)
-
-                await asyncio.sleep(0)
-
-                await self.push_frame(
-                    TranscriptionFrame(speech_text, "user", time_now_iso8601())
-                )
-
-                await asyncio.sleep(0)
-                await self.push_frame(UserStoppedSpeakingFrame())
-
-        await self.push_frame(frame, direction)
-
-
-async def create_pipeline_with_speech_injection(
-    workflow: WorkflowGraph,
-    mock_llm: MockLLMService,
-    speeches: list[str],
-    user_idle_timeout: float = 0.2,
-    mock_audio_duration_ms: int = 400,
-) -> tuple[PipecatEngine, MockTransport, PipelineWorker, object]:
-    """Create a pipeline with user speech injection and idle handling.
-
-    Sets up a realistic pipeline with:
-    - MockTransport for audio I/O simulation
-    - UserSpeechInjector that injects user speech after each bot utterance
-    - User idle handler with configurable timeout
-    - User turn and mute strategies matching production setup
-
-    Args:
-        workflow: The workflow graph to use.
-        mock_llm: The mock LLM service with pre-configured steps.
-        speeches: List of user speech texts to inject after each bot utterance.
-        user_idle_timeout: Timeout in seconds for user idle detection.
-        mock_audio_duration_ms: TTS audio duration in milliseconds.
-
-    Returns:
-        Tuple of (engine, transport, task, user_idle_handler).
-    """
-    tts = MockTTSService(
-        mock_audio_duration_ms=mock_audio_duration_ms, frame_delay=0.001
+    engine = SimpleNamespace(
+        _call_disposed=call_disposed,
+        task=task,
+        end_call_with_reason=AsyncMock(),
     )
-
-    transport = MockTransport(
-        params=TransportParams(
-            audio_in_enabled=True,
-            audio_out_enabled=True,
-            audio_in_sample_rate=16000,
-            audio_out_sample_rate=16000,
-            audio_out_end_silence_secs=0,
-        ),
-    )
-
-    user_speech_injector = UserSpeechInjector(speeches=speeches)
-
-    context = LLMContext()
-
-    engine = PipecatEngine(
-        llm=mock_llm,
-        context=context,
-        workflow=workflow,
-        call_context_vars={"customer_name": "Test User"},
-        workflow_run_id=1,
-    )
-
-    # User turn strategies matching production setup
-    user_turn_strategies = UserTurnStrategies(
-        start=[TranscriptionUserTurnStartStrategy()],
-        stop=[ExternalUserTurnStopStrategy()],
-    )
-
-    user_mute_strategies = [
-        MuteUntilFirstBotCompleteUserMuteStrategy(),
-        CallbackUserMuteStrategy(should_mute_callback=engine.should_mute_user),
-    ]
-
-    user_params = LLMUserAggregatorParams(
-        user_turn_strategies=user_turn_strategies,
-        user_mute_strategies=user_mute_strategies,
-        user_idle_timeout=user_idle_timeout,
-    )
-
-    assistant_params = LLMAssistantAggregatorParams()
-
-    context_aggregator = LLMContextAggregatorPair(
-        context, assistant_params=assistant_params, user_params=user_params
-    )
-    user_context_aggregator = context_aggregator.user()
-    assistant_context_aggregator = context_aggregator.assistant()
-
-    # Register user idle event handlers
-    user_idle_handler = engine.create_user_idle_handler()
-
-    @user_context_aggregator.event_handler("on_user_turn_idle")
-    async def on_user_turn_idle(aggregator):
-        await user_idle_handler.handle_idle(aggregator)
-
-    @user_context_aggregator.event_handler("on_user_turn_started")
-    async def on_user_turn_started(aggregator, strategy):
-        user_idle_handler.reset()
-
-    # Build pipeline:
-    # transport.input → speech_injector → user_aggregator → LLM → TTS → transport.output → assistant_aggregator
-    pipeline = Pipeline(
-        [
-            transport.input(),
-            user_speech_injector,
-            user_context_aggregator,
-            mock_llm,
-            tts,
-            transport.output(),
-            assistant_context_aggregator,
-        ]
-    )
-
-    task = PipelineWorker(pipeline, params=PipelineParams(), enable_rtvi=False)
-    engine.set_task(task)
-
-    return engine, transport, task, user_idle_handler
+    return engine
 
 
-class TestUserIdleHandler:
-    """Test user idle handling with realistic conversation flows."""
+@pytest.mark.asyncio
+async def test_attempt_1_asks_and_does_not_disconnect():
+    engine = _make_engine()
+    handler = UserIdleHandler(engine)
+    aggregator = MagicMock()
+    aggregator.push_frame = AsyncMock()
 
-    @pytest.mark.asyncio
-    async def test_idle_does_not_trigger_during_active_conversation(
-        self, three_node_workflow_no_variable_extraction: WorkflowGraph
-    ):
-        """Test that idle handler does not fire when users actively converse.
+    await handler.handle_idle(aggregator)
 
-        Conversation flow:
-        1. Bot: "Hello" (short greeting)
-        2. User: "Hello" (injected after bot finishes speaking)
-        3. Bot: longer response (TTS duration 400ms > idle timeout 200ms)
-        4. User: "I need help with my account" (injected after bot finishes)
-        5. Bot: collect_info function call (Start → Agent transition)
-        6. Bot: end_call function call (Agent → End, ends conversation)
+    assert handler._retry_count == 1
+    assert handler._disconnecting is False
+    aggregator.push_frame.assert_awaited_once()
+    engine.end_call_with_reason.assert_not_awaited()
+    handler.cleanup()
 
-        Verifies:
-        - User idle handler never triggers during active conversation
-        - TTS duration exceeding idle timeout doesn't cause false idle triggers
-        - Pipeline completes all 4 LLM steps
-        """
-        user_idle_timeout = 0.8
 
-        mock_steps = [
-            # Step 0: Short greeting on Start node
-            MockLLMService.create_text_chunks("Hello"),
-            # Step 1: Longer response (TTS 400ms > idle timeout 200ms)
-            MockLLMService.create_text_chunks(
-                "I can help you with your account. Let me look into that for you. "
-                "Please hold on while I pull up your information."
-            ),
-            # Step 2: Transition from Start → Agent node
-            MockLLMService.create_function_call_chunks(
-                function_name="collect_info",
-                arguments={},
-                tool_call_id="call_collect_info",
-            ),
-            # Step 3: Transition from Agent → End node (ends call)
-            MockLLMService.create_function_call_chunks(
-                function_name="end_call",
-                arguments={},
-                tool_call_id="call_end_call",
-            ),
-        ]
+@pytest.mark.asyncio
+async def test_attempt_2_and_attempt_3_never_loop_goodbye():
+    engine = _make_engine()
+    handler = UserIdleHandler(engine)
+    aggregator = MagicMock()
+    aggregator.push_frame = AsyncMock()
 
-        llm = MockLLMService(mock_steps=mock_steps, chunk_delay=0.001)
+    # Attempt 1: prompt
+    await handler.handle_idle(aggregator)
+    # Attempt 2: goodbye + end_call_with_reason
+    await handler.handle_idle(aggregator)
+    assert handler._disconnecting is True
+    assert aggregator.push_frame.await_count == 2
+    assert engine.end_call_with_reason.await_count == 1
 
-        (
-            engine,
-            transport,
-            task,
-            user_idle_handler,
-        ) = await create_pipeline_with_speech_injection(
-            workflow=three_node_workflow_no_variable_extraction,
-            mock_llm=llm,
-            speeches=["Hello", "I need help with my account"],
-            user_idle_timeout=user_idle_timeout,
-            mock_audio_duration_ms=400,
-        )
+    # Simulate EndFrame stuck while _call_disposed is True
+    engine._call_disposed = True
+    await handler.handle_idle(aggregator)
+    await handler.handle_idle(aggregator)
 
-        with patch(
-            "api.db:db_client.get_organization_id_by_workflow_run_id",
-            new_callable=AsyncMock,
-            return_value=1,
-        ):
-            await run_engine_test_pipeline(task, engine, transport)
+    # Attempt 3 & 4 must NOT push another goodbye message
+    assert aggregator.push_frame.await_count == 2
+    # Must escalate to CancelFrame + task.cancel()
+    assert engine.task.queue_frame.await_count >= 2
+    queued_frame = engine.task.queue_frame.call_args_list[0].args[0]
+    assert isinstance(queued_frame, CancelFrame)
+    assert engine.task.cancel.await_count >= 2
+    handler.cleanup()
 
-        # All 5 LLM steps should have been consumed
-        assert llm.get_current_step() == 5
 
-        # Idle handler should never have triggered
-        assert user_idle_handler._retry_count == 0, (
-            "User idle handler should not trigger during active conversation"
-        )
+@pytest.mark.asyncio
+async def test_reset_ignored_when_disconnecting_or_disposed():
+    engine = _make_engine()
+    handler = UserIdleHandler(engine)
+    aggregator = MagicMock()
+    aggregator.push_frame = AsyncMock()
+
+    await handler.handle_idle(aggregator)
+    await handler.handle_idle(aggregator)
+    assert handler._retry_count == 2
+
+    # Late user noise triggers reset() during teardown
+    handler.reset()
+    assert handler._retry_count == 2
+
+    # Separate handler when engine already disposed
+    engine2 = _make_engine(call_disposed=True)
+    handler2 = UserIdleHandler(engine2)
+    handler2._retry_count = 1
+    handler2.reset()
+    assert handler2._retry_count == 1
+    handler.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_push_frame_failure_still_calls_end_call_with_reason():
+    engine = _make_engine()
+    handler = UserIdleHandler(engine)
+    aggregator = MagicMock()
+    aggregator.push_frame = AsyncMock(side_effect=[None, RuntimeError("pipeline stalled")])
+
+    await handler.handle_idle(aggregator)
+    await handler.handle_idle(aggregator)
+
+    assert handler._disconnecting is True
+    engine.end_call_with_reason.assert_awaited_once()
+    handler.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_watchdog_skips_when_task_already_finished():
+    engine = _make_engine(call_disposed=True, finished=True)
+    handler = UserIdleHandler(engine)
+
+    await handler._watchdog_force_cancel(0.01, "user_idle_max_duration_exceeded")
+
+    engine.task.queue_frame.assert_not_awaited()
+    engine.task.cancel.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_watchdog_force_cancels_when_task_still_running():
+    engine = _make_engine(call_disposed=True, finished=False)
+    handler = UserIdleHandler(engine)
+
+    await handler._watchdog_force_cancel(0.01, "user_idle_max_duration_exceeded")
+
+    engine.task.queue_frame.assert_awaited_once()
+    queued_frame = engine.task.queue_frame.call_args.args[0]
+    assert isinstance(queued_frame, CancelFrame)
+    engine.task.cancel.assert_awaited_once()

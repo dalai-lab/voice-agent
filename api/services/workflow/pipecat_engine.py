@@ -111,6 +111,7 @@ class PipecatEngine:
         self._current_node: Node | None = None
         self._gathered_context: dict = {}
         self._user_response_timeout_task: asyncio.Task | None = None
+        self._user_idle_handler = None
         self._pending_extraction_tasks: set[asyncio.Task] = set()
         self._dtmf_subscription_task: asyncio.Task | None = None
         self._enable_dtmf: bool = enable_dtmf
@@ -984,7 +985,15 @@ class PipecatEngine:
             EndTaskReason.CARRIER_LOOPBACK.value,
         ):
             # Flush in-flight + current-node extractions synchronously before ending
-            await self.perform_final_variable_extraction()
+            try:
+                await asyncio.wait_for(
+                    self.perform_final_variable_extraction(),
+                    timeout=5.0,
+                )
+            except (asyncio.TimeoutError, Exception) as exc:
+                logger.warning(
+                    f"Final variable extraction timed out or failed before hangup: {exc}"
+                )
 
         frame_to_push = (
             CancelFrame(reason=reason) if abort_immediately else EndFrame(reason=reason)
@@ -1111,7 +1120,8 @@ class PipecatEngine:
         Returns a UserIdleHandler that manages user-idle timeouts with state.
         The handler tracks retry count and handles escalating prompts.
         """
-        return engine_callbacks.create_user_idle_handler(self)
+        self._user_idle_handler = engine_callbacks.create_user_idle_handler(self)
+        return self._user_idle_handler
 
     def create_max_duration_callback(self):
         """
@@ -1317,6 +1327,9 @@ class PipecatEngine:
             
         if self._dtmf_timer_task:
             self._dtmf_timer_task.cancel()
+
+        if self._user_idle_handler:
+            self._user_idle_handler.cleanup()
 
         # Cancel any in-flight background summarization.
         if self._context_summarization_manager:

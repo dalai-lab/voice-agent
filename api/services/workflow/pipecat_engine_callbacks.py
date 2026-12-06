@@ -10,11 +10,13 @@ unit-testing.
 
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import TYPE_CHECKING
 
 from loguru import logger
 from pipecat.frames.frames import (
+    CancelFrame,
     LLMMessagesAppendFrame,
 )
 from pipecat.utils.enums import EndTaskReason
@@ -31,35 +33,109 @@ if TYPE_CHECKING:
 class UserIdleHandler:
     """Helper class to manage user idle retry logic with state."""
 
+    WATCHDOG_DELAY_SECONDS = 12.0
+
     def __init__(self, engine: PipecatEngine):
         self._engine = engine
         self._retry_count = 0
+        self._disconnecting = False
+        self._force_end_task: asyncio.Task | None = None
+        self._lock = asyncio.Lock()
+
+    def cleanup(self):
+        """Cancel any pending force-disconnect watchdog task."""
+        if self._force_end_task and not self._force_end_task.done():
+            self._force_end_task.cancel()
+        self._force_end_task = None
 
     def reset(self):
         """Reset the retry count when user becomes active."""
+        if self._disconnecting or getattr(self._engine, "_call_disposed", False):
+            return
         self._retry_count = 0
 
-    async def handle_idle(self, aggregator):
-        """Handle user idle event with escalating prompts."""
-        self._retry_count += 1
-        logger.debug(f"Handling user_idle, attempt: {self._retry_count}")
-
-        if self._retry_count == 1:
-            message = {
-                "role": "user",
-                "content": "The user has been quiet. Politely and briefly ask if they're still there in the language that the user has been speaking so far.",
-            }
-            await aggregator.push_frame(LLMMessagesAppendFrame([message], run_llm=True))
+    async def _force_cancel_task(self, reason: str):
+        """Force-terminate a stuck pipeline task when graceful EndFrame fails."""
+        if not getattr(self._engine, "_call_disposed", False):
+            try:
+                await self._engine.end_call_with_reason(reason, abort_immediately=True)
+            except Exception as exc:
+                logger.warning(f"Failed end_call_with_reason during force cancel: {exc}")
             return
+
+        task = getattr(self._engine, "task", None)
+        if not task:
+            return
+        has_finished = getattr(task, "has_finished", None)
+        if callable(has_finished) and has_finished():
+            return
+
+        try:
+            await task.queue_frame(CancelFrame(reason=reason))
+            cancel_fn = getattr(task, "cancel", None)
+            if callable(cancel_fn) and not (callable(has_finished) and has_finished()):
+                await cancel_fn()
+        except Exception as exc:
+            logger.warning(f"Failed to force-cancel pipeline task: {exc}")
+
+    async def _watchdog_force_cancel(self, delay_seconds: float, reason: str):
+        """Safety net that force-cancels the task if EndFrame fails to close it."""
+        try:
+            await asyncio.sleep(delay_seconds)
+            task = getattr(self._engine, "task", None)
+            if not task:
+                return
+            has_finished = getattr(task, "has_finished", None)
+            if callable(has_finished) and has_finished():
+                return
+            logger.warning(
+                f"User idle EndFrame did not finish within {delay_seconds}s; force-cancelling task"
+            )
+            await self._force_cancel_task(reason)
+        except asyncio.CancelledError:
+            return
+        except Exception as exc:
+            logger.warning(f"User idle watchdog error: {exc}")
+
+    async def handle_idle(self, aggregator):
+        """Handle user idle event with escalating prompts and bounded teardown."""
+        reason = EndTaskReason.USER_IDLE_MAX_DURATION_EXCEEDED.value
+
+        async with self._lock:
+            if self._disconnecting or getattr(self._engine, "_call_disposed", False):
+                logger.debug(
+                    "user_idle fired while call is already disconnecting; escalating to force cancel"
+                )
+                await self._force_cancel_task(reason)
+                return
+
+            self._retry_count += 1
+            logger.debug(f"Handling user_idle, attempt: {self._retry_count}")
+
+            if self._retry_count == 1:
+                message = {
+                    "role": "user",
+                    "content": "The user has been quiet. Politely and briefly ask if they're still there in the language that the user has been speaking so far.",
+                }
+                await aggregator.push_frame(LLMMessagesAppendFrame([message], run_llm=True))
+                return
+
+            self._disconnecting = True
+            if not self._force_end_task or self._force_end_task.done():
+                self._force_end_task = asyncio.create_task(
+                    self._watchdog_force_cancel(self.WATCHDOG_DELAY_SECONDS, reason)
+                )
 
         message = {
             "role": "user",
             "content": "The user has been quiet. We will be disconnecting the call now. Wish them a good day in the language that the user has been speaking so far.",
         }
-        await aggregator.push_frame(LLMMessagesAppendFrame([message], run_llm=True))
-        await self._engine.end_call_with_reason(
-            EndTaskReason.USER_IDLE_MAX_DURATION_EXCEEDED.value
-        )
+        try:
+            await aggregator.push_frame(LLMMessagesAppendFrame([message], run_llm=True))
+        except Exception as exc:
+            logger.warning(f"Failed to push idle goodbye frame: {exc}")
+
+        await self._engine.end_call_with_reason(reason)
 
 
 def create_user_idle_handler(engine: PipecatEngine) -> UserIdleHandler:

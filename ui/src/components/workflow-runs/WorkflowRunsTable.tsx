@@ -338,8 +338,21 @@ export function WorkflowRunsTable({
         return base;
     }, [visibleRuns, activeTab, onTabChange, activeFilters, perRunPaise, costSortOrder, sortBy, sortOrder]);
 
+    const isFlatSorted = sortBy === 'duration' || sortBy === 'cost' || costSortOrder !== null;
+
+    const formatDateAndTime = (dateString: string) => {
+        const d = new Date(dateString);
+        const datePart = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        const timePart = d.toLocaleTimeString('en-US', {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true,
+        });
+        return `${datePart} · ${timePart}`;
+    };
+
     const groupedRuns = React.useMemo(() => {
-        if (sortBy === 'duration' || sortBy === 'cost' || costSortOrder !== null) {
+        if (isFlatSorted) {
             return filteredRuns.length > 0 ? [{ dateSection: '', items: filteredRuns }] : [];
         }
         const groups: { dateSection: string; items: WorkflowRunResponseSchema[] }[] = [];
@@ -374,7 +387,7 @@ export function WorkflowRunsTable({
             }
         });
         return groups;
-    }, [filteredRuns, sortBy, costSortOrder]);
+    }, [filteredRuns, isFlatSorted]);
 
     const handleRowClick = (runId: number, runWorkflowId: number) => {
         if (typeof window !== 'undefined') {
@@ -778,7 +791,9 @@ export function WorkflowRunsTable({
                                                                     className="py-2.5 px-3.5 whitespace-nowrap tabular-nums text-xs text-muted-foreground"
                                                                     title={formatDateTime(run.created_at, organizationTimezone)}
                                                                 >
-                                                                    {formatTimeOnly(run.created_at)}
+                                                                    {isFlatSorted
+                                                                        ? formatDateAndTime(run.created_at)
+                                                                        : formatTimeOnly(run.created_at)}
                                                                 </TableCell>
 
                                                                 {/* Usage Cell: Hidden per user preference (DO NOT REMOVE) */}

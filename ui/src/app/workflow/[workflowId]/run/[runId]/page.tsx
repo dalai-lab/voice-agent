@@ -1618,6 +1618,49 @@ export default function WorkflowRunPage() {
                                 />
                             )}
 
+                            {/* Call Cost Card */}
+                            {runCostPaise != null && (
+                                <div className="rounded-lg border border-border bg-card overflow-hidden">
+                                    <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+                                        <h2 className="text-sm font-medium text-foreground">Call Cost</h2>
+                                        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                                            {runCostPaise > 0 ? "Billed from wallet" : "No charge"}
+                                        </span>
+                                    </div>
+                                    <div className="grid grid-cols-3 gap-px bg-border">
+                                        <div className="bg-card px-4 py-3 space-y-1">
+                                            <div className="text-[11px] font-medium text-muted-foreground">Total Billed</div>
+                                            <div className="text-sm font-semibold text-foreground tabular-nums">
+                                                {runCostPaise > 0 ? formatInrFromPaise(runCostPaise) : "₹0.00"}
+                                            </div>
+                                        </div>
+                                        <div className="bg-card px-4 py-3 space-y-1">
+                                            <div className="text-[11px] font-medium text-muted-foreground">Duration</div>
+                                            <div className="text-sm font-semibold text-foreground tabular-nums">
+                                                {(() => {
+                                                    const secs = Math.round(workflowRun?.cost_info?.call_duration_seconds ?? 0);
+                                                    if (secs <= 0) return "0s";
+                                                    const m = Math.floor(secs / 60);
+                                                    const s = secs % 60;
+                                                    return m > 0 ? `${m}m ${s}s` : `${s}s`;
+                                                })()}
+                                            </div>
+                                        </div>
+                                        <div className="bg-card px-4 py-3 space-y-1">
+                                            <div className="text-[11px] font-medium text-muted-foreground">Effective Rate</div>
+                                            <div className="text-sm font-semibold text-foreground tabular-nums">
+                                                {(() => {
+                                                    const secs = workflowRun?.cost_info?.call_duration_seconds ?? 0;
+                                                    if (runCostPaise <= 0 || secs <= 0) return "—";
+                                                    const perMinPaise = Math.round((runCostPaise / secs) * 60);
+                                                    return `${formatInrFromPaise(perMinPaise)}/min`;
+                                                })()}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
                             {/* Captured Information Property Grid */}
                             {detailEntries.length > 0 && (
                                 <div className="rounded-lg border border-border bg-card overflow-hidden">

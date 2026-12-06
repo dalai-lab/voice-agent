@@ -112,13 +112,13 @@ function RunsView() {
         const result = [...filters];
         if (tab === 'completed') {
             result.push({
-                attribute: { id: 'status', label: 'Completion Status', type: 'radio', config: {} },
+                attribute: { id: 'status', label: 'Call Status', type: 'radio', config: {} },
                 value: { status: 'completed' },
                 isValid: true,
             });
         } else if (tab === 'in_progress') {
             result.push({
-                attribute: { id: 'status', label: 'Completion Status', type: 'radio', config: {} },
+                attribute: { id: 'status', label: 'Call Status', type: 'radio', config: {} },
                 value: { status: 'in_progress' },
                 isValid: true,
             });

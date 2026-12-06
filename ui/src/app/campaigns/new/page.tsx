@@ -1,13 +1,14 @@
 "use client";
 
 import { ArrowLeft, CheckCircle2, ChevronDown, ChevronUp, Circle, SlidersHorizontal } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import type { ITimezoneOption } from 'react-timezone-select';
 import { toast } from 'sonner';
 
 import {
     createCampaignApiV1CampaignCreatePost,
+    getCampaignApiV1CampaignCampaignIdGet,
     getCampaignDefaultsApiV1OrganizationsCampaignDefaultsGet,
     getWorkflowsSummaryApiV1WorkflowSummaryGet,
     listTelephonyConfigurationsApiV1OrganizationsTelephonyConfigsGet,
@@ -31,6 +32,8 @@ import CsvUploadSelector from '../CsvUploadSelector';
 export default function NewCampaignPage() {
     const { user, getAccessToken, redirectToLogin, loading } = useAuth();
     const router = useRouter();
+    const searchParams = useSearchParams();
+    const cloneFromId = searchParams.get('cloneFrom');
 
     // Form state
     const [campaignName, setCampaignName] = useState('');
@@ -40,6 +43,7 @@ export default function NewCampaignPage() {
     const [selectedFileName, setSelectedFileName] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [createError, setCreateError] = useState<string | null>(null);
+    const [clonedFromName, setClonedFromName] = useState<string | null>(null);
 
     // Workflows state
     const [workflows, setWorkflows] = useState<WorkflowSummaryResponse[]>([]);
@@ -86,6 +90,62 @@ export default function NewCampaignPage() {
         }
     }, [loading, user, redirectToLogin]);
 
+    useEffect(() => {
+        if (!user || !cloneFromId) return;
+        const parsedId = Number(cloneFromId);
+        if (!Number.isFinite(parsedId) || parsedId <= 0) return;
+
+        let cancelled = false;
+        (async () => {
+            try {
+                const accessToken = await getAccessToken();
+                const res = await getCampaignApiV1CampaignCampaignIdGet({
+                    path: { campaign_id: parsedId },
+                    headers: { Authorization: `Bearer ${accessToken}` },
+                });
+                if (cancelled || !res.data) return;
+                const c = res.data;
+                setClonedFromName(c.name);
+                setCampaignName(`${c.name} (Copy)`);
+                if (c.workflow_id) setSelectedWorkflowId(String(c.workflow_id));
+                if (c.telephony_configuration_id) setSelectedTelephonyConfigId(String(c.telephony_configuration_id));
+                if (c.source_type === 'csv' && c.source_id) {
+                    setSourceId(c.source_id);
+                    const fileLabel = c.source_id.split('/').pop() || `${c.name} contacts.csv`;
+                    setSelectedFileName(fileLabel);
+                }
+                if (c.max_concurrency != null) setMaxConcurrency(String(c.max_concurrency));
+                if (c.retry_config) {
+                    setRetryEnabled(Boolean(c.retry_config.enabled));
+                    if (c.retry_config.max_retries != null) setMaxRetries(String(c.retry_config.max_retries));
+                    if (c.retry_config.retry_delay_seconds != null) setRetryDelaySeconds(String(c.retry_config.retry_delay_seconds));
+                    if (c.retry_config.retry_on_busy != null) setRetryOnBusy(Boolean(c.retry_config.retry_on_busy));
+                    if (c.retry_config.retry_on_no_answer != null) setRetryOnNoAnswer(Boolean(c.retry_config.retry_on_no_answer));
+                    if (c.retry_config.retry_on_voicemail != null) setRetryOnVoicemail(Boolean(c.retry_config.retry_on_voicemail));
+                }
+                if (c.schedule_config) {
+                    setScheduleEnabled(Boolean(c.schedule_config.enabled));
+                    if (c.schedule_config.timezone) setScheduleTimezone(c.schedule_config.timezone);
+                    if (c.schedule_config.slots?.length) setTimeSlots(c.schedule_config.slots);
+                }
+                if (c.circuit_breaker) {
+                    setCircuitBreakerEnabled(Boolean(c.circuit_breaker.enabled));
+                    if (c.circuit_breaker.failure_threshold != null) {
+                        setCircuitBreakerFailureThreshold(String(Math.round(c.circuit_breaker.failure_threshold * 100)));
+                    }
+                    if (c.circuit_breaker.window_seconds != null) setCircuitBreakerWindowSeconds(String(c.circuit_breaker.window_seconds));
+                    if (c.circuit_breaker.min_calls_in_window != null) setCircuitBreakerMinCalls(String(c.circuit_breaker.min_calls_in_window));
+                }
+                if (c.schedule_config?.enabled || c.max_concurrency != null) {
+                    setShowAdvancedSettings(true);
+                }
+            } catch {
+                toast.error('Failed to load source campaign settings');
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [user, cloneFromId, getAccessToken]);
+
     const fetchWorkflows = useCallback(async () => {
         if (!user) return;
         try {
@@ -117,7 +177,7 @@ export default function NewCampaignPage() {
                 setTelephonyConfigs(configs);
                 const defaultConfig = configs.find((c) => c.is_default_outbound) ?? configs[0];
                 if (defaultConfig) {
-                    setSelectedTelephonyConfigId(String(defaultConfig.id));
+                    setSelectedTelephonyConfigId((prev) => prev || String(defaultConfig.id));
                 }
             }
         } catch (error) {
@@ -138,6 +198,8 @@ export default function NewCampaignPage() {
             if (response.data) {
                 setOrgConcurrentLimit(response.data.concurrent_call_limit);
                 setFromNumbersCount(response.data.from_numbers_count);
+
+                if (cloneFromId) return;
 
                 const last = (
                     response.data as {
@@ -370,6 +432,13 @@ export default function NewCampaignPage() {
                 {/* Left Column: Main Configuration */}
                 <div className="lg:col-span-2 space-y-5">
                     {/* Step 1: Campaign Basics */}
+                    {clonedFromName && (
+                        <div className="rounded-lg border border-orange-500/30 bg-orange-500/10 px-4 py-2.5 text-xs text-foreground flex items-center justify-between gap-2">
+                            <span>
+                                Cloned settings and contact list from <strong>{clonedFromName}</strong>. Keep the attached CSV or upload a new one.
+                            </span>
+                        </div>
+                    )}
                     <section className="rounded-lg border border-border bg-card p-5 space-y-5">
                         <div className="border-b border-border pb-3">
                             <h2 className="text-sm font-medium text-foreground">1. Campaign Details</h2>

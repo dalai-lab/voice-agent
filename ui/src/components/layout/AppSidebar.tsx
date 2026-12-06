@@ -318,15 +318,15 @@ export function AppSidebar() {
         asChild
         tooltip={tooltip}
         className={cn(
-          "rounded-lg transition-colors duration-150 text-xs select-none relative",
+          "rounded-lg transition-all duration-150 ease-out text-xs select-none relative active:scale-[0.99]",
           isCollapsed
             ? "mx-auto h-9 w-9"
             : isSubItem
             ? "ml-5 mr-2 w-[calc(100%-28px)] h-8"
             : "mx-2 w-[calc(100%-16px)] h-9",
           isItemActive
-            ? "bg-orange-500/10 text-orange-600 dark:text-orange-400 font-medium hover:bg-orange-500/15"
-            : "text-sidebar-foreground/75 hover:bg-muted/60 hover:text-sidebar-foreground font-normal"
+            ? "bg-sidebar-accent text-sidebar-foreground font-medium"
+            : "text-sidebar-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground font-normal"
         )}
       >
         <Link
@@ -463,7 +463,7 @@ export function AppSidebar() {
     <Sidebar
       collapsible="icon"
       variant="sidebar"
-      className="border-r border-sidebar-border bg-sidebar"
+      className="border-r border-sidebar-border/80 bg-sidebar/95 backdrop-blur-xs transition-all duration-200 ease-out"
     >
       <SidebarHeader
         className={cn("notranslate border-b border-sidebar-border", isCollapsed ? "p-2" : "px-4 py-3.5")}
@@ -539,7 +539,19 @@ export function AppSidebar() {
         )}
       </SidebarHeader>
 
-      <SidebarContent className="notranslate py-3 space-y-5 no-scrollbar" translate="no">
+      <SidebarContent className="notranslate py-3 space-y-4 no-scrollbar" translate="no">
+        {!isCollapsed && (
+          <div className="px-3">
+            <Link
+              href="/campaigns/new"
+              onClick={handleMobileNavClick}
+              className="flex items-center justify-center gap-2 w-full h-8 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-medium shadow-xs transition-all active:scale-[0.98]"
+            >
+              <PhosphorIcons.Plus className="h-3.5 w-3.5" weight="bold" />
+              New Campaign
+            </Link>
+          </div>
+        )}
         {filteredNavSections.map((section) => (
           <SidebarGroup key={section.label ?? "main"} className="p-0 space-y-1">
             {section.label && (

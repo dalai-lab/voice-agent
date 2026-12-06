@@ -7,15 +7,20 @@ import {
     Bot,
     CalendarIcon,
     Clock,
+    Copy,
     Download,
     FileSpreadsheet,
+    Loader2,
     Pause,
     Pencil,
+    Phone,
     PhoneCall,
     Play,
     RefreshCw,
+    Search,
     ShieldCheck,
     SlidersHorizontal,
+    X,
 } from 'lucide-react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -25,6 +30,7 @@ import {
     downloadCampaignReportApiV1CampaignCampaignIdReportGet,
     getCampaignApiV1CampaignCampaignIdGet,
     getCampaignSourceDownloadUrlApiV1CampaignCampaignIdSourceDownloadUrlGet,
+    initiateCallApiV1TelephonyInitiateCallPost,
     pauseCampaignApiV1CampaignCampaignIdPausePost,
     redialCampaignApiV1CampaignCampaignIdRedialPost,
     resumeCampaignApiV1CampaignCampaignIdResumePost,
@@ -50,6 +56,7 @@ import { Separator } from '@/components/ui/separator';
 import { CampaignRuns } from '@/components/workflow-runs';
 import { useOrganizationTimezone } from '@/hooks/useOrganizationTimezone';
 import { useAuth } from '@/lib/auth';
+import { parseCsvPreview, type CsvPreviewData } from '@/lib/csvPreview';
 import { formatDate, formatDateTime } from '@/lib/dateTime';
 
 const STATUS_STYLE: Record<string, { label: string; dot: string; pill: string }> = {
@@ -125,6 +132,19 @@ export default function CampaignDetailPage() {
     const [redialOnFailed, setRedialOnFailed] = useState(true);
     const [isRedialing, setIsRedialing] = useState(false);
 
+    // Test call / dry-run dialog
+    const [isTestCallOpen, setIsTestCallOpen] = useState(false);
+    const [testPhoneNumber, setTestPhoneNumber] = useState('');
+    const [isSendingTestCall, setIsSendingTestCall] = useState(false);
+
+    // Contacts CSV preview modal
+    const [isContactsPreviewOpen, setIsContactsPreviewOpen] = useState(false);
+    const [isLoadingContactsPreview, setIsLoadingContactsPreview] = useState(false);
+    const [contactsPreview, setContactsPreview] = useState<CsvPreviewData | null>(null);
+    const [contactsSearch, setContactsSearch] = useState('');
+    const [contactsPage, setContactsPage] = useState(1);
+    const CONTACTS_PAGE_SIZE = 50;
+
     const fetchCampaign = useCallback(
         async (silent = false) => {
             if (!user) return;
@@ -159,6 +179,67 @@ export default function CampaignDetailPage() {
         }, 3000);
         return () => clearInterval(interval);
     }, [campaign?.state, fetchCampaign]);
+
+    const handleSendTestCall = async () => {
+        const trimmed = testPhoneNumber.trim();
+        if (!trimmed || !campaign) {
+            toast.error('Enter a phone number with country code (e.g. +919876543210)');
+            return;
+        }
+        setIsSendingTestCall(true);
+        try {
+            const accessToken = await getAccessToken();
+            const res = await initiateCallApiV1TelephonyInitiateCallPost({
+                body: {
+                    workflow_id: campaign.workflow_id,
+                    phone_number: trimmed,
+                },
+                headers: { Authorization: `Bearer ${accessToken}` },
+            });
+            if (res.error) {
+                toast.error(extractError(res.error, 'Failed to initiate test call'));
+            } else {
+                toast.success(`Test call initiated to ${trimmed}`);
+                setIsTestCallOpen(false);
+            }
+        } catch {
+            toast.error('Failed to initiate test call');
+        } finally {
+            setIsSendingTestCall(false);
+        }
+    };
+
+    const handleOpenContactsPreview = async () => {
+        if (!user || !campaign || campaign.source_type !== 'csv') return;
+        setIsContactsPreviewOpen(true);
+        setContactsSearch('');
+        setContactsPage(1);
+        if (contactsPreview) return;
+
+        setIsLoadingContactsPreview(true);
+        try {
+            const accessToken = await getAccessToken();
+            const response = await getCampaignSourceDownloadUrlApiV1CampaignCampaignIdSourceDownloadUrlGet({
+                path: { campaign_id: campaignId },
+                headers: { Authorization: `Bearer ${accessToken}` },
+            });
+            if (!response.data?.download_url) {
+                toast.error('Failed to load contact list');
+                return;
+            }
+            const fileRes = await fetch(response.data.download_url);
+            if (!fileRes.ok) {
+                toast.error('Failed to fetch CSV file');
+                return;
+            }
+            const text = await fileRes.text();
+            setContactsPreview(parseCsvPreview(text));
+        } catch {
+            toast.error('Failed to load contact list');
+        } finally {
+            setIsLoadingContactsPreview(false);
+        }
+    };
 
     const handleDownloadCsv = async () => {
         if (!user || !campaign || campaign.source_type !== 'csv') return;
@@ -464,10 +545,26 @@ export default function CampaignDetailPage() {
 
                 {/* Export / File Controls */}
                 <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                        variant="outline"
+                        onClick={() => setIsTestCallOpen(true)}
+                        className="h-9 px-3.5 rounded-lg text-xs font-medium cursor-pointer"
+                    >
+                        <Phone className="h-3.5 w-3.5 mr-1.5" />
+                        Test Call
+                    </Button>
+                    <Button
+                        variant="outline"
+                        onClick={() => router.push(`/campaigns/new?cloneFrom=${campaign.id}`)}
+                        className="h-9 px-3.5 rounded-lg text-xs font-medium cursor-pointer"
+                    >
+                        <Copy className="h-3.5 w-3.5 mr-1.5" />
+                        Clone
+                    </Button>
                     {campaign.source_type === 'csv' && (
                         <Button
                             variant="outline"
-                            onClick={handleDownloadCsv}
+                            onClick={handleOpenContactsPreview}
                             className="h-9 px-3.5 rounded-lg text-xs font-medium cursor-pointer"
                         >
                             <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" />
@@ -694,6 +791,51 @@ export default function CampaignDetailPage() {
                         </div>
                     </div>
 
+                    {/* Live Status & Schedule Strip */}
+                    <div className="rounded-lg border border-border bg-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div className="flex flex-wrap items-center gap-5 tabular-nums">
+                            <div className="flex items-center gap-2">
+                                <span className={`h-2 w-2 rounded-full ${activeCount > 0 ? 'bg-orange-500 animate-pulse' : 'bg-zinc-400'}`} />
+                                <span className="text-muted-foreground">In-Flight:</span>
+                                <span className="font-semibold text-foreground">{activeCount}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                                <span className="text-muted-foreground">Remaining:</span>
+                                <span className="font-semibold text-foreground">
+                                    {Math.max(0, totalContacts - resolvedContacts).toLocaleString()}
+                                </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                                <span className="text-muted-foreground">Retries Queued:</span>
+                                <span className="font-semibold text-foreground">{retriesInCooldown}</span>
+                            </div>
+                            {(() => {
+                                const remaining = Math.max(0, totalContacts - resolvedContacts);
+                                const avgSec = (campaign as CampaignResponse & { avg_connected_duration_seconds?: number }).avg_connected_duration_seconds ?? 0;
+                                const concurrency = Math.max(1, campaign.max_concurrency ?? 1);
+                                if (remaining <= 0 || avgSec <= 0) return null;
+                                const etaMinutes = Math.max(1, Math.ceil((remaining * avgSec) / concurrency / 60));
+                                const etaLabel = etaMinutes >= 60
+                                    ? `~${Math.floor(etaMinutes / 60)}h ${etaMinutes % 60}m`
+                                    : `~${etaMinutes}m`;
+                                return (
+                                    <div className="flex items-center gap-1.5">
+                                        <span className="text-muted-foreground">Est. Remaining:</span>
+                                        <span className="font-semibold text-foreground">{etaLabel}</span>
+                                    </div>
+                                );
+                            })()}
+                        </div>
+                        <div className="flex items-center gap-1.5 text-muted-foreground">
+                            <span>Calling Hours:</span>
+                            <span className="font-medium text-foreground">
+                                {campaign.schedule_config?.enabled && campaign.schedule_config.slots?.length
+                                    ? `${campaign.schedule_config.slots.length} window${campaign.schedule_config.slots.length > 1 ? 's' : ''} (${organizationTimezone})`
+                                    : `24/7 (${organizationTimezone})`}
+                            </span>
+                        </div>
+                    </div>
+
                     {/* Calls / Analytics Switcher */}
                     <div className="space-y-4">
                         <div className="border-b border-border flex items-center gap-6">
@@ -745,8 +887,17 @@ export default function CampaignDetailPage() {
                                     disabled={isExecutingAction}
                                     className="w-full h-10 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold shadow-sm cursor-pointer"
                                 >
-                                    <Play className="h-3.5 w-3.5 mr-1.5 fill-current" />
-                                    Start Campaign
+                                    {isExecutingAction ? (
+                                        <>
+                                            <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                                            Starting...
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Play className="h-3.5 w-3.5 mr-1.5 fill-current" />
+                                            Start Campaign
+                                        </>
+                                    )}
                                 </Button>
                             )}
 
@@ -756,8 +907,17 @@ export default function CampaignDetailPage() {
                                     disabled={isExecutingAction}
                                     className="w-full h-10 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold shadow-sm cursor-pointer"
                                 >
-                                    <Pause className="h-3.5 w-3.5 mr-1.5 fill-current" />
-                                    Pause Campaign
+                                    {isExecutingAction ? (
+                                        <>
+                                            <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                                            Pausing...
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Pause className="h-3.5 w-3.5 mr-1.5 fill-current" />
+                                            Pause Campaign
+                                        </>
+                                    )}
                                 </Button>
                             )}
 
@@ -767,8 +927,17 @@ export default function CampaignDetailPage() {
                                     disabled={isExecutingAction}
                                     className="w-full h-10 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold shadow-sm cursor-pointer"
                                 >
-                                    <Play className="h-3.5 w-3.5 mr-1.5 fill-current" />
-                                    Resume Campaign
+                                    {isExecutingAction ? (
+                                        <>
+                                            <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                                            Resuming...
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Play className="h-3.5 w-3.5 mr-1.5 fill-current" />
+                                            Resume Campaign
+                                        </>
+                                    )}
                                 </Button>
                             )}
 
@@ -1023,6 +1192,193 @@ export default function CampaignDetailPage() {
                             {isRedialing ? 'Creating...' : 'Create Follow-up'}
                         </Button>
                     </DialogFooter>
+                </DialogContent>
+            </Dialog>
+            {/* Test Call / Dry-Run Dialog */}
+            <Dialog open={isTestCallOpen} onOpenChange={setIsTestCallOpen}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Test Call (Dry-Run)</DialogTitle>
+                        <DialogDescription>
+                            Place a single test call using this campaign&apos;s voice agent before launching or resuming.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-3 py-2">
+                        <div className="space-y-1.5">
+                            <Label htmlFor="test-phone-input" className="text-xs">
+                                Phone Number (with country code)
+                            </Label>
+                            <Input
+                                id="test-phone-input"
+                                type="tel"
+                                placeholder="+919876543210"
+                                value={testPhoneNumber}
+                                onChange={(e) => setTestPhoneNumber(e.target.value)}
+                                className="h-9 text-sm"
+                            />
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button
+                            variant="outline"
+                            onClick={() => setIsTestCallOpen(false)}
+                            disabled={isSendingTestCall}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            onClick={handleSendTestCall}
+                            disabled={isSendingTestCall || !testPhoneNumber.trim()}
+                        >
+                            {isSendingTestCall ? 'Calling...' : 'Place Test Call'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Contacts CSV Viewer Modal */}
+            <Dialog open={isContactsPreviewOpen} onOpenChange={setIsContactsPreviewOpen}>
+                <DialogContent className="sm:max-w-4xl max-h-[85vh] flex flex-col">
+                    <DialogHeader>
+                        <div className="flex flex-wrap items-center justify-between gap-3 pr-6">
+                            <div>
+                                <DialogTitle className="flex items-center gap-2">
+                                    <FileSpreadsheet className="h-4 w-4 text-orange-500" />
+                                    Contact List
+                                </DialogTitle>
+                                <DialogDescription className="mt-1">
+                                    {contactsPreview
+                                        ? `${contactsPreview.totalRows.toLocaleString()} contacts · ${contactsPreview.validCount.toLocaleString()} valid${contactsPreview.invalidCount > 0 ? ` · ${contactsPreview.invalidCount.toLocaleString()} invalid` : ''}`
+                                        : 'Inspect uploaded CSV leads and variables'}
+                                </DialogDescription>
+                            </div>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={handleDownloadCsv}
+                                className="h-8 text-xs gap-1.5"
+                            >
+                                <Download className="h-3.5 w-3.5" />
+                                Download CSV
+                            </Button>
+                        </div>
+                    </DialogHeader>
+
+                    {isLoadingContactsPreview ? (
+                        <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+                            <Loader2 className="h-5 w-5 animate-spin text-orange-500" />
+                            Loading contacts...
+                        </div>
+                    ) : !contactsPreview || contactsPreview.headers.length === 0 ? (
+                        <div className="py-12 text-center text-xs text-muted-foreground">
+                            No contacts found in this CSV.
+                        </div>
+                    ) : (() => {
+                        const q = contactsSearch.trim().toLowerCase();
+                        const filteredRows = q
+                            ? contactsPreview.rows.filter((r) => r.some((cell) => cell.toLowerCase().includes(q)))
+                            : contactsPreview.rows;
+                        const totalPages = Math.max(1, Math.ceil(filteredRows.length / CONTACTS_PAGE_SIZE));
+                        const safePage = Math.min(contactsPage, totalPages);
+                        const pageRows = filteredRows.slice(
+                            (safePage - 1) * CONTACTS_PAGE_SIZE,
+                            safePage * CONTACTS_PAGE_SIZE
+                        );
+
+                        return (
+                            <div className="flex flex-col gap-3 min-h-0 flex-1">
+                                <div className="relative">
+                                    <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+                                    <Input
+                                        value={contactsSearch}
+                                        onChange={(e) => {
+                                            setContactsSearch(e.target.value);
+                                            setContactsPage(1);
+                                        }}
+                                        placeholder="Search contacts across any column..."
+                                        className="h-8 pl-8 pr-8 text-xs"
+                                    />
+                                    {contactsSearch && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setContactsSearch('');
+                                                setContactsPage(1);
+                                            }}
+                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                                        >
+                                            <X className="h-3.5 w-3.5" />
+                                        </button>
+                                    )}
+                                </div>
+
+                                <div className="rounded-lg border border-border overflow-auto max-h-[50vh]">
+                                    <table className="w-full text-left border-collapse text-xs">
+                                        <thead className="sticky top-0 bg-muted/90 backdrop-blur-xs border-b border-border z-10">
+                                            <tr>
+                                                <th className="py-2 px-3 text-[10px] font-medium text-muted-foreground w-12">#</th>
+                                                {contactsPreview.headers.map((h, idx) => (
+                                                    <th key={`${h}-${idx}`} className="py-2 px-3 text-[11px] font-medium text-muted-foreground whitespace-nowrap">
+                                                        {h}
+                                                    </th>
+                                                ))}
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-border/60">
+                                            {pageRows.length === 0 ? (
+                                                <tr>
+                                                    <td colSpan={contactsPreview.headers.length + 1} className="py-8 text-center text-xs text-muted-foreground">
+                                                        No matching contacts
+                                                    </td>
+                                                </tr>
+                                            ) : (
+                                                pageRows.map((row, idx) => (
+                                                    <tr key={idx} className="hover:bg-muted/25">
+                                                        <td className="py-1.5 px-3 text-[11px] text-muted-foreground tabular-nums">
+                                                            {(safePage - 1) * CONTACTS_PAGE_SIZE + idx + 1}
+                                                        </td>
+                                                        {contactsPreview.headers.map((_, colIdx) => (
+                                                            <td key={colIdx} className="py-1.5 px-3 whitespace-nowrap max-w-[220px] truncate text-foreground">
+                                                                {row[colIdx] || <span className="text-muted-foreground/50">—</span>}
+                                                            </td>
+                                                        ))}
+                                                    </tr>
+                                                ))
+                                            )}
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                {filteredRows.length > CONTACTS_PAGE_SIZE && (
+                                    <div className="flex items-center justify-between text-xs text-muted-foreground pt-1">
+                                        <span className="tabular-nums">
+                                            Showing {(safePage - 1) * CONTACTS_PAGE_SIZE + 1}–{Math.min(safePage * CONTACTS_PAGE_SIZE, filteredRows.length)} of {filteredRows.length.toLocaleString()}
+                                        </span>
+                                        <div className="flex items-center gap-1.5">
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                className="h-7 text-xs"
+                                                disabled={safePage <= 1}
+                                                onClick={() => setContactsPage((p) => Math.max(1, p - 1))}
+                                            >
+                                                Previous
+                                            </Button>
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                className="h-7 text-xs"
+                                                disabled={safePage >= totalPages}
+                                                onClick={() => setContactsPage((p) => Math.min(totalPages, p + 1))}
+                                            >
+                                                Next
+                                            </Button>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })()}
                 </DialogContent>
             </Dialog>
         </div>

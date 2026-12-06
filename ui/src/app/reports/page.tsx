@@ -575,7 +575,9 @@ export default function ReportsPage() {
             </p>
           </div>
         ) : (
-          <WorkflowRunsTable
+          <div className="p-5">
+            <WorkflowRunsTable
+              hideHeader
             runs={runsDetail
               .slice((runsPage - 1) * RUNS_PAGE_SIZE, runsPage * RUNS_PAGE_SIZE)
               .map((run) => ({
@@ -613,6 +615,7 @@ export default function ReportsPage() {
             title="Call Logs"
             subtitle={`${runsDetail.length} ${runsDetail.length === 1 ? 'call' : 'calls'} recorded`}
           />
+          </div>
         )}
       </div>
     </div>

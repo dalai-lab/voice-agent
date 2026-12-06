@@ -62,10 +62,20 @@ export default function WalletPage() {
 
   const [wallet, setWallet] = useState<any>(null);
   const [transactions, setTransactions] = useState<any[]>([]);
+  const [recentTransactions, setRecentTransactions] = useState<any[]>([]);
+  const [txTotal, setTxTotal] = useState<number>(0);
+  const [txCounts, setTxCounts] = useState<Record<string, number>>({
+    all: 0,
+    top_up: 0,
+    call_deduction: 0,
+    refund: 0,
+    grant: 0,
+  });
+  const [isLoadingTx, setIsLoadingTx] = useState(false);
   const [invoices, setInvoices] = useState<any[]>([]);
   const [filter, setFilter] = useState<string>("all");
   const [page, setPage] = useState<number>(1);
-  const [walletTab, setWalletTab] = useState<"billing" | "plans" | "activity" | "suborgs">("billing");
+  const [walletTab, setWalletTab] = useState<"billing" | "transactions" | "invoices" | "plans" | "suborgs">("billing");
   const [subscription, setSubscription] = useState<any>(null);
   const [usage, setUsage] = useState<any>(null);
   
@@ -109,16 +119,25 @@ export default function WalletPage() {
     Promise.all([
       fetch(`${TALKAR}/billing/wallet/by-org/${resolvedOrgId}`).then(r => r.json()),
       fetch(`${TALKAR}/billing/subscription/by-org/${resolvedOrgId}`).then(r => r.json()),
-      fetch(`${TALKAR}/billing/transactions/by-org/${resolvedOrgId}?limit=100`).then(r => r.json()),
+      fetch(`${TALKAR}/billing/transactions/by-org/${resolvedOrgId}?page=1&limit=5`).then(r => r.json()),
       fetch(`${TALKAR}/billing/usage/by-org/${resolvedOrgId}`).then(r => r.json()),
       fetch(`${TALKAR}/customers/status?dograh_org_id=${resolvedOrgId}`).then(r => r.ok ? r.json() : null),
-      fetch(`${TALKAR}/invoices/by-org/${resolvedOrgId}`).then(r => r.ok ? r.json() : { invoices: [] })
-    ]).then(([walletData, subData, txnData, usageData, statusData, invoiceData]) => {
+      fetch(`${TALKAR}/invoices/by-org/${resolvedOrgId}`).then(r => r.ok ? r.json() : { invoices: [] }),
+      Promise.all(
+        (["all", "top_up", "call_deduction", "refund", "grant"] as const).map(async (t) => {
+          const r = await fetch(`${TALKAR}/billing/transactions/by-org/${resolvedOrgId}?page=1&limit=1${t !== "all" ? `&type=${t}` : ""}`);
+          if (!r.ok) return [t, 0] as const;
+          const d = await r.json();
+          return [t, Number(d?.total ?? 0)] as const;
+        })
+      ),
+    ]).then(([walletData, subData, recentTxnData, usageData, statusData, invoiceData, countEntries]) => {
       setWallet(walletData);
       setSubscription(subData);
-      setTransactions(txnData.transactions || []);
+      setRecentTransactions(recentTxnData?.transactions || []);
       setUsage(usageData);
       setInvoices(invoiceData.invoices || []);
+      setTxCounts(Object.fromEntries(countEntries));
       if (statusData?.status) setCustomerStatus(statusData.status);
       if (statusData?.gstin) setBuyerGstin(statusData.gstin);
       
@@ -653,22 +672,32 @@ export default function WalletPage() {
     }
   };
 
-  const filterTypeMap: Record<string, string[]> = {
-    top_up: ["top_up", "credit", "manual_credit"],
-    call_deduction: ["call_deduction", "deduction", "manual_deduct"],
-    grant: ["grant", "manual_credit", "credit"],
-    refund: ["refund"],
-  };
+  useEffect(() => {
+    if (!resolvedOrgId) return;
+    let cancelled = false;
+    const loadFilteredTransactions = async () => {
+      setIsLoadingTx(true);
+      try {
+        const typeParam = filter !== "all" ? `&type=${encodeURIComponent(filter)}` : "";
+        const res = await fetch(`${TALKAR}/billing/transactions/by-org/${resolvedOrgId}?page=${page}&limit=15${typeParam}`);
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (cancelled) return;
+        setTransactions(data?.transactions || []);
+        setTxTotal(Number(data?.total ?? 0));
+      } catch (err) {
+        console.error("Failed to fetch filtered transactions", err);
+      } finally {
+        if (!cancelled) setIsLoadingTx(false);
+      }
+    };
+    loadFilteredTransactions();
+    return () => { cancelled = true; };
+  }, [resolvedOrgId, filter, page]);
 
-  const filteredTransactions = transactions.filter(tx => {
-    if (filter === "all") return true;
-    const allowed = filterTypeMap[filter];
-    if (allowed) return allowed.includes(tx.type);
-    return tx.type === filter;
-  });
   const itemsPerPage = 15;
-  const totalPages = Math.max(1, Math.ceil(filteredTransactions.length / itemsPerPage));
-  const currentTransactions = filteredTransactions.slice((page - 1) * itemsPerPage, page * itemsPerPage);
+  const totalPages = Math.max(1, Math.ceil(txTotal / itemsPerPage));
+  const currentTransactions = transactions;
 
   const quickPresets = isActivationNeeded
     ? [minTopup, minTopup + 5000, minTopup + 10000, minTopup + 20000]
@@ -843,8 +872,12 @@ export default function WalletPage() {
             <span className="text-sm font-normal text-muted-foreground mr-0.5">₹</span>
             {balanceRupees}
           </p>
-          <p className="text-[11px] text-muted-foreground">
-            {balanceRupeesNumber >= 500 ? "Active for live calls" : "Min. ₹500 required"}
+          <p className="text-[11px] text-muted-foreground tabular-nums">
+            {balanceRupeesNumber >= 500
+              ? currentMinuteRate > 0
+                ? `~${Math.floor(balanceRupeesNumber / currentMinuteRate).toLocaleString()} mins runway`
+                : "Active for live calls"
+              : "Min. ₹500 required"}
           </p>
         </div>
 
@@ -853,9 +886,20 @@ export default function WalletPage() {
             <span>Active plan</span>
             <PhoneCall className="h-3.5 w-3.5 text-muted-foreground/60" />
           </div>
-          <p className="text-2xl font-semibold tracking-tight text-foreground capitalize">
-            {subscription?.tier === "custom" ? (subscription?.custom_plan_label || "Custom") : currentPlan}
-          </p>
+          <div className="flex items-baseline justify-between gap-2">
+            <p className="text-2xl font-semibold tracking-tight text-foreground capitalize">
+              {subscription?.tier === "custom" ? (subscription?.custom_plan_label || "Custom") : currentPlan}
+            </p>
+            {!isCustomPlan && (
+              <button
+                type="button"
+                onClick={() => setWalletTab("plans")}
+                className="text-[11px] font-medium text-orange-600 dark:text-orange-400 hover:underline cursor-pointer"
+              >
+                Change
+              </button>
+            )}
+          </div>
           <p className="text-[11px] text-muted-foreground tabular-nums">
             ₹{currentMinuteRate.toFixed(2)}/min · {subscription?.tier === "pro" ? "10 lines" : "2 lines"}
           </p>
@@ -893,8 +937,9 @@ export default function WalletPage() {
         {(
           [
             { id: "billing" as const, label: "Billing & Top-Up", visible: true },
+            { id: "transactions" as const, label: "Transactions", visible: true },
+            { id: "invoices" as const, label: `Invoices (${invoices.length})`, visible: true },
             { id: "plans" as const, label: "Plans & Capacity", visible: !isCustomPlan },
-            { id: "activity" as const, label: "Transactions & Invoices", visible: true },
             { id: "suborgs" as const, label: `Workspaces (${subOrgs.length})`, visible: !isSubOrg && subOrgs.length > 0 },
           ].filter((t) => t.visible)
         ).map((tab) => {
@@ -1156,6 +1201,58 @@ export default function WalletPage() {
                 : "Save Auto-Reload Settings"}
             </Button>
           </div>
+        </div>
+
+        {/* Recent Activity Glance Card */}
+        <div className="lg:col-span-12 rounded-lg border border-border bg-card overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-border flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-semibold text-foreground">Recent Activity</h3>
+              <p className="text-[11px] text-muted-foreground">Latest balance movements</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setWalletTab("transactions")}
+              className="text-xs font-medium text-orange-600 dark:text-orange-400 hover:underline cursor-pointer"
+            >
+              View all →
+            </button>
+          </div>
+          {recentTransactions.length === 0 ? (
+            <div className="px-5 py-8 text-center text-xs text-muted-foreground">
+              No transactions recorded yet.
+            </div>
+          ) : (
+            <div className="divide-y divide-border/60">
+              {recentTransactions.slice(0, 5).map((tx) => (
+                <div key={tx.id} className="px-5 py-3 flex items-center justify-between gap-4 text-xs hover:bg-muted/20">
+                  <div className="min-w-0 flex items-center gap-3">
+                    <span className="text-muted-foreground shrink-0 tabular-nums w-24">
+                      {new Date(tx.created_at).toLocaleDateString("en-IN", {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                      })}
+                    </span>
+                    <span className="font-medium text-foreground truncate">{tx.description}</span>
+                  </div>
+                  <span
+                    className={`font-semibold tabular-nums shrink-0 ${
+                      tx.amount_paise > 0
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-foreground"
+                    }`}
+                  >
+                    {tx.amount_paise > 0 ? "+" : "-"}₹
+                    {(Math.abs(tx.amount_paise) / 100).toLocaleString("en-IN", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
       )}
@@ -1426,176 +1523,218 @@ export default function WalletPage() {
         </div>
       )}
 
-      {/* Tab 3: Activity & Invoices Tabs */}
-      {walletTab === "activity" && (
-      <div className="rounded-lg border border-border bg-card p-5 sm:p-6 space-y-5">
-        <Tabs defaultValue="transactions">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/50">
-            <TabsList className="bg-muted/40 p-1 rounded-lg">
-              <TabsTrigger value="transactions" className="rounded-md text-xs font-medium">
-                Activity
-              </TabsTrigger>
-              <TabsTrigger value="invoices" className="rounded-md text-xs font-medium">
-                Tax Invoices
-              </TabsTrigger>
-            </TabsList>
-
-            <div className="flex items-center gap-2">
-              <select
-                className="h-8 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground focus:outline-none"
-                value={filter}
-                onChange={(e) => {
-                  setFilter(e.target.value);
-                  setPage(1);
-                }}
-              >
-                <option value="all">All Transactions</option>
-                <option value="top_up">Deposits</option>
-                <option value="call_deduction">Call Usage</option>
-                <option value="refund">Refunds</option>
-                <option value="grant">Promotional Grants</option>
-              </select>
-            </div>
+      {/* Tab: Transactions */}
+      {walletTab === "transactions" && (
+      <div className="rounded-lg border border-border bg-card p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/60">
+          <div>
+            <h2 className="text-base font-semibold text-foreground">Transaction History</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Deposits, call deductions, refunds, and credits
+            </p>
           </div>
 
-          {/* Transactions Tab */}
-          <TabsContent value="transactions" className="space-y-4 pt-2">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow className="border-border/40 hover:bg-transparent">
-                    <TableHead className="text-xs font-medium text-muted-foreground py-3">Date</TableHead>
-                    <TableHead className="text-xs font-medium text-muted-foreground py-3">Description</TableHead>
-                    <TableHead className="text-xs font-medium text-muted-foreground py-3 text-right">Amount</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {currentTransactions.map((tx) => (
-                    <TableRow key={tx.id} className="border-border/30 hover:bg-muted/20">
-                      <TableCell className="text-xs text-muted-foreground py-3">
-                        {new Date(tx.created_at).toLocaleDateString("en-IN", {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric"
-                        })}
-                      </TableCell>
-                      <TableCell className="text-xs font-medium text-foreground py-3">
-                        {tx.description}
-                      </TableCell>
-                      <TableCell
-                        className={`text-xs font-semibold text-right py-3 ${
-                          tx.amount_paise > 0
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : "text-foreground"
-                        }`}
-                      >
-                        {tx.amount_paise > 0 ? "+" : "-"}₹
-                        {(Math.abs(tx.amount_paise) / 100).toLocaleString("en-IN", {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2
-                        })}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                  {currentTransactions.length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={3} className="text-center text-xs text-muted-foreground py-8">
-                        No transactions recorded yet.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-
-            {totalPages > 1 && (
-              <div className="flex items-center justify-between pt-2 border-t border-border/40 text-xs">
-                <span className="text-muted-foreground">
-                  Page {page} of {totalPages}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: "all", label: "All" },
+                { id: "top_up", label: "Deposits" },
+                { id: "call_deduction", label: "Call Usage" },
+                { id: "refund", label: "Refunds" },
+                { id: "grant", label: "Grants" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setFilter(opt.id);
+                  setPage(1);
+                }}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                  filter === opt.id
+                    ? "bg-foreground text-background"
+                    : "bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted"
+                }`}
+              >
+                <span>{opt.label}</span>
+                <span className={`text-[10px] tabular-nums ${filter === opt.id ? "opacity-75" : "text-muted-foreground"}`}>
+                  {txCounts[opt.id]}
                 </span>
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    disabled={page === 1}
-                    className="h-7 text-xs"
-                  >
-                    Previous
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                    disabled={page === totalPages}
-                    className="h-7 text-xs"
-                  >
-                    Next
-                  </Button>
-                </div>
-              </div>
-            )}
-          </TabsContent>
+              </button>
+            ))}
+          </div>
+        </div>
 
-          {/* Invoices Tab */}
-          <TabsContent value="invoices" className="space-y-4 pt-2">
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow className="border-border/40 hover:bg-transparent">
-                    <TableHead className="text-xs font-medium text-muted-foreground py-3">Date</TableHead>
-                    <TableHead className="text-xs font-medium text-muted-foreground py-3">Invoice Number</TableHead>
-                    <TableHead className="text-xs font-medium text-muted-foreground py-3">Amount</TableHead>
-                    <TableHead className="text-xs font-medium text-muted-foreground py-3">Status</TableHead>
-                    <TableHead className="text-xs font-medium text-muted-foreground py-3 text-right">Receipt</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {invoices.map((inv) => (
-                    <TableRow key={inv.id} className="border-border/30 hover:bg-muted/20">
-                      <TableCell className="text-xs text-muted-foreground py-3">
-                        {new Date(inv.created_at).toLocaleDateString("en-IN", {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric"
-                        })}
-                      </TableCell>
-                      <TableCell className="text-xs font-mono text-foreground py-3">
-                        {inv.invoice_number}
-                      </TableCell>
-                      <TableCell className="text-xs font-semibold text-foreground py-3">
-                        ₹{(inv.amount_paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                      </TableCell>
-                      <TableCell className="text-xs py-3">
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                          {inv.status}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-right py-3">
-                        <a
-                          href={`/invoice/${inv.id}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
-                        >
-                          <Download className="h-3 w-3" />
-                          <span>PDF</span>
-                        </a>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                  {invoices.length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={5} className="text-center text-xs text-muted-foreground py-8">
-                        No invoices generated yet.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow className="border-border/40 hover:bg-transparent">
+                <TableHead className="text-xs font-medium text-muted-foreground py-3">Date</TableHead>
+                <TableHead className="text-xs font-medium text-muted-foreground py-3">Description</TableHead>
+                <TableHead className="text-xs font-medium text-muted-foreground py-3 text-right">Amount</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {currentTransactions.map((tx) => (
+                <TableRow key={tx.id} className="border-border/30 hover:bg-muted/20">
+                  <TableCell className="text-xs text-muted-foreground py-3">
+                    {new Date(tx.created_at).toLocaleDateString("en-IN", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric"
+                    })}
+                  </TableCell>
+                  <TableCell className="text-xs font-medium text-foreground py-3">
+                    {tx.description}
+                  </TableCell>
+                  <TableCell
+                    className={`text-xs font-semibold text-right py-3 tabular-nums ${
+                      tx.amount_paise > 0
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-foreground"
+                    }`}
+                  >
+                    {tx.amount_paise > 0 ? "+" : "-"}₹
+                    {(Math.abs(tx.amount_paise) / 100).toLocaleString("en-IN", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2
+                    })}
+                  </TableCell>
+                </TableRow>
+              ))}
+              {isLoadingTx ? (
+                <TableRow>
+                  <TableCell colSpan={3} className="text-center text-xs text-muted-foreground py-8">
+                    Loading transactions...
+                  </TableCell>
+                </TableRow>
+              ) : currentTransactions.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={3} className="text-center text-xs text-muted-foreground py-8">
+                    {txCounts.all === 0
+                      ? "No transactions recorded yet."
+                      : "No transactions match this filter."}
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </div>
+
+        {totalPages > 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/40 text-xs">
+            <span className="text-muted-foreground tabular-nums">
+              Page {page} of {totalPages} ({txTotal.toLocaleString()} total)
+            </span>
+            <div className="flex items-center gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPage(1)}
+                disabled={page === 1 || isLoadingTx}
+                className="h-7 text-xs px-2"
+              >
+                First
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={page === 1 || isLoadingTx}
+                className="h-7 text-xs"
+              >
+                Previous
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={page === totalPages || isLoadingTx}
+                className="h-7 text-xs"
+              >
+                Next
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPage(totalPages)}
+                disabled={page === totalPages || isLoadingTx}
+                className="h-7 text-xs px-2"
+              >
+                Last
+              </Button>
             </div>
-          </TabsContent>
-        </Tabs>
+          </div>
+        )}
+      </div>
+      )}
+
+      {/* Tab: Tax Invoices */}
+      {walletTab === "invoices" && (
+      <div className="rounded-lg border border-border bg-card p-5 sm:p-6 space-y-4">
+        <div className="pb-3 border-b border-border/60">
+          <h2 className="text-base font-semibold text-foreground">Tax Invoices</h2>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Download GST-compliant PDF receipts for your deposits
+          </p>
+        </div>
+
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow className="border-border/40 hover:bg-transparent">
+                <TableHead className="text-xs font-medium text-muted-foreground py-3">Date</TableHead>
+                <TableHead className="text-xs font-medium text-muted-foreground py-3">Invoice Number</TableHead>
+                <TableHead className="text-xs font-medium text-muted-foreground py-3">Amount</TableHead>
+                <TableHead className="text-xs font-medium text-muted-foreground py-3">Status</TableHead>
+                <TableHead className="text-xs font-medium text-muted-foreground py-3 text-right">Receipt</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {invoices.map((inv) => (
+                <TableRow key={inv.id} className="border-border/30 hover:bg-muted/20">
+                  <TableCell className="text-xs text-muted-foreground py-3">
+                    {new Date(inv.created_at).toLocaleDateString("en-IN", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric"
+                    })}
+                  </TableCell>
+                  <TableCell className="text-xs font-mono text-foreground py-3">
+                    {inv.invoice_number}
+                  </TableCell>
+                  <TableCell className="text-xs font-semibold text-foreground py-3 tabular-nums">
+                    ₹{(inv.amount_paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                  </TableCell>
+                  <TableCell className="text-xs py-3">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                      {inv.status}
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-right py-3">
+                    <a
+                      href={`/invoice/${inv.id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+                    >
+                      <Download className="h-3 w-3" />
+                      <span>PDF</span>
+                    </a>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {invoices.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={5} className="text-center text-xs text-muted-foreground py-8">
+                    No invoices generated yet.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </div>
       </div>
       )}
 

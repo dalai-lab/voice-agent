@@ -1,4 +1,4 @@
-import { AlertCircle, Bot, Calendar, CheckSquare, Clock, Hash, ListFilter, Phone, Radio, RefreshCw, Tag, X } from "lucide-react";
+import { Activity, AlertCircle, Bot, Calendar, CheckCircle2, Clock, Hash, ListFilter, Phone, PhoneIncoming, PhoneOutgoing, RefreshCw, Tag, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { DateRangeFilter } from "@/components/filters/DateRangeFilter";
@@ -160,21 +160,23 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
 
   const getFilterIcon = (type: FilterAttribute["type"], id?: string) => {
     const key = (id || "").toLowerCase();
-    if (key.includes("phone") || key.includes("caller")) return <Phone className="h-4 w-4" />;
+    if (key.includes("caller")) return <PhoneOutgoing className="h-4 w-4" />;
+    if (key.includes("called")) return <PhoneIncoming className="h-4 w-4" />;
+    if (key.includes("phone") || key.includes("number")) return <Phone className="h-4 w-4" />;
     if (key.includes("duration")) return <Clock className="h-4 w-4" />;
     if (key.includes("workflow") || key.includes("agent")) return <Bot className="h-4 w-4" />;
     switch (type) {
       case "dateRange":
         return <Calendar className="h-4 w-4" />;
       case "multiSelect":
-        return <CheckSquare className="h-4 w-4" />;
+        return <CheckCircle2 className="h-4 w-4" />;
       case "number":
       case "numberRange":
         return <Hash className="h-4 w-4" />;
       case "numberSelect":
         return <ListFilter className="h-4 w-4" />;
       case "radio":
-        return <Radio className="h-4 w-4" />;
+        return <Activity className="h-4 w-4" />;
       case "tags":
         return <Tag className="h-4 w-4" />;
       case "text":

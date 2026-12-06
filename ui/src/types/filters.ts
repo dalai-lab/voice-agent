@@ -113,9 +113,36 @@ export const availableAttributes: FilterAttribute[] = workflowFilterAttributes;
 // Filter templates
 export const filterTemplates: FilterTemplate[] = [
   {
+    id: "active-calls",
+    name: "Live Calls",
+    description: "Calls currently in progress",
+    filters: [
+      {
+        attributeId: "status",
+        value: {
+          status: "in_progress",
+        } as RadioValue,
+      },
+    ],
+  },
+  {
+    id: "recent-activity",
+    name: "Last 24 Hours",
+    description: "All calls from the past 24 hours",
+    filters: [
+      {
+        attributeId: "dateRange",
+        value: {
+          from: new Date(Date.now() - 24 * 60 * 60 * 1000),
+          to: new Date(),
+        } as DateRangeValue,
+      },
+    ],
+  },
+  {
     id: "failed-calls-today",
-    name: "Failed Calls Today",
-    description: "Calls from today with failed disposition codes",
+    name: "Needs Attention Today",
+    description: "Failed, busy, or unanswered calls from today",
     filters: [
       {
         attributeId: "dateRange",
@@ -133,9 +160,22 @@ export const filterTemplates: FilterTemplate[] = [
     ],
   },
   {
+    id: "completed-calls",
+    name: "Completed Conversations",
+    description: "Calls successfully handled and completed",
+    filters: [
+      {
+        attributeId: "status",
+        value: {
+          status: "completed",
+        } as RadioValue,
+      },
+    ],
+  },
+  {
     id: "long-duration-calls",
-    name: "Long Duration Calls",
-    description: "Completed calls longer than 5 minutes",
+    name: "Long Conversations (5m+)",
+    description: "Completed calls lasting more than 5 minutes",
     filters: [
       {
         attributeId: "duration",
@@ -153,62 +193,15 @@ export const filterTemplates: FilterTemplate[] = [
     ],
   },
   {
-    id: "high-cost-calls",
-    name: "High Cost Calls",
-    description: "Completed calls using more than 100 tokens",
-    filters: [
-      {
-        attributeId: "tokenUsage",
-        value: {
-          min: 100,
-          max: 10000,
-        } as NumberRangeValue,
-      },
-      {
-        attributeId: "status",
-        value: {
-          status: "completed",
-        } as RadioValue,
-      },
-    ],
-  },
-  {
-    id: "recent-activity",
-    name: "Recent Activity",
-    description: "All calls from the last 24 hours",
-    filters: [
-      {
-        attributeId: "dateRange",
-        value: {
-          from: new Date(Date.now() - 24 * 60 * 60 * 1000),
-          to: new Date(),
-        } as DateRangeValue,
-      },
-    ],
-  },
-  {
     id: "transferred-calls",
-    name: "Transferred Calls",
-    description: "Calls with XFER disposition",
+    name: "Transferred to Human",
+    description: "Calls handed off to a live human representative",
     filters: [
       {
         attributeId: "dispositionCode",
         value: {
           codes: ["XFER"],
         } as MultiSelectValue,
-      },
-    ],
-  },
-  {
-    id: "active-calls",
-    name: "Active Calls",
-    description: "Calls currently in progress",
-    filters: [
-      {
-        attributeId: "status",
-        value: {
-          status: "in_progress",
-        } as RadioValue,
       },
     ],
   },

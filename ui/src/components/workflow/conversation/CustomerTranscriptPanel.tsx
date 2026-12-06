@@ -501,7 +501,7 @@ export function CustomerTranscriptPanel({
                                     });
                                 return (
                                     <div key={tc.id} className="flex justify-start py-0.5 max-w-full">
-                                        <div className="inline-flex max-w-full items-center gap-2.5 rounded-xl border border-border/60 bg-card/80 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                                        <div className="inline-flex max-w-full items-center gap-2.5 rounded-xl border border-zinc-300/90 bg-card px-2.5 py-1.5 text-[11px] text-muted-foreground shadow-xs dark:border-zinc-700/80 dark:bg-zinc-900/80">
                                             <ToolLogoBadge
                                                 name={tc.functionName}
                                                 icon={matchedTool?.icon}

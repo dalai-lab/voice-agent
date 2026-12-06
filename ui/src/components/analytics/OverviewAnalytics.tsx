@@ -328,9 +328,9 @@ export function OverviewAnalytics() {
             </div>
 
             {/* Bottom Activity & Campaigns Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                 {/* Recent Call Activity */}
-                <div className="lg:col-span-2 rounded-lg border border-border bg-card overflow-hidden">
+                <div className="lg:col-span-2 rounded-lg border border-border bg-card overflow-hidden flex flex-col h-full">
                     <div className="px-5 py-3.5 border-b border-border flex items-center justify-between">
                         <span className="text-sm font-medium text-foreground">Recent Call Activity</span>
                         <Link
@@ -423,7 +423,7 @@ export function OverviewAnalytics() {
                 </div>
 
                 {/* Outbound Campaigns */}
-                <div className="rounded-lg border border-border bg-card overflow-hidden">
+                <div className="rounded-lg border border-border bg-card overflow-hidden flex flex-col h-full">
                     <div className="px-5 py-3.5 border-b border-border flex items-center justify-between">
                         <span className="text-sm font-medium text-foreground">Campaigns</span>
                         <Link

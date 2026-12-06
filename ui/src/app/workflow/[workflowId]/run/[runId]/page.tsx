@@ -1490,7 +1490,7 @@ export default function WorkflowRunPage() {
                                                 {isTextChatRun ? "Web Chat" : workflowRun?.call_type === "inbound" ? "Inbound" : "Outbound"}
                                             </span>
                                         </div>
-                                        <p className="text-sm font-medium font-mono text-foreground tabular-nums select-all">
+                                        <p className="text-sm font-semibold tracking-tight text-foreground tabular-nums select-all">
                                             {isTextChatRun ? "Web User" : (callerNumber || "—")}
                                         </p>
                                     </div>
@@ -1502,7 +1502,7 @@ export default function WorkflowRunPage() {
                                                 {callDisp ? formatDetailLabel(callDisp) : "Completed"}
                                             </span>
                                         </div>
-                                        <p className="text-sm font-medium font-mono text-foreground tabular-nums select-all">
+                                        <p className="text-sm font-semibold tracking-tight text-foreground tabular-nums select-all">
                                             {isTextChatRun ? "Web Agent" : (calledNumber || "—")}
                                         </p>
                                     </div>

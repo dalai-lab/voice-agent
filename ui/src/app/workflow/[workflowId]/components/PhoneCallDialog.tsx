@@ -524,17 +524,13 @@ export const PhoneCallDialog = ({
     const renderPhoneCallForm = () => (
         <div className="flex flex-col md:flex-row flex-1 min-h-0">
             {/* LEFT SIDEBAR: CONTACTS */}
-            <div className="w-full md:w-[260px] border-r border-border/60 bg-muted/15 flex flex-col shrink-0">
-                <div className="p-3.5 border-b border-border/60 space-y-2.5">
-                    <h3 className="font-semibold text-xs uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                        <UserPlus className="h-3.5 w-3.5" />
-                        Contacts
-                    </h3>
+            <div className="w-full md:w-[220px] border-r border-border/60 bg-muted/20 flex flex-col shrink-0">
+                <div className="p-3 border-b border-border/60">
                     <div className="relative">
                         <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
                         <Input 
                             placeholder="Search contacts..." 
-                            className="pl-8 h-8 text-xs bg-background"
+                            className="pl-8 h-7 text-xs bg-background"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                         />
@@ -599,32 +595,32 @@ export const PhoneCallDialog = ({
                     renderCallStatus()
                 ) : (
                     <>
-                        <div className="p-5 flex-1 overflow-y-auto space-y-5">
+                        <div className="px-5 py-3.5 border-b border-border/60 flex items-center justify-between">
                             <div>
-                                <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
-                                    <PhoneCall className="h-4 w-4 text-orange-500" />
-                                    Test via Phone
+                                <h2 className="text-sm font-semibold tracking-tight text-foreground">
+                                    Make a Call
                                 </h2>
-                                <p className="text-xs text-muted-foreground mt-0.5">
-                                    Place an outbound test call to verify voice quality and latency.
+                                <p className="text-[11px] text-muted-foreground">
+                                    Dial an outbound call to test this agent.
                                 </p>
                             </div>
+                        </div>
 
-                            <div className="space-y-4">
-                                {/* Number Input Area */}
-                                <div className="space-y-3 bg-card/50 p-4 rounded-xl border border-border">
-                                    <Label className="text-xs font-medium flex items-center justify-between">
-                                        Destination Number
-                                        {phoneNumber && !isCurrentNumberKnown && (
-                                            <button 
-                                                type="button"
-                                                onClick={() => setIsSavingContact(!isSavingContact)}
-                                                className="text-[11px] text-orange-500 font-medium hover:underline flex items-center gap-1 cursor-pointer"
-                                            >
-                                                <Star className="h-3 w-3" /> Save contact
-                                            </button>
-                                        )}
-                                    </Label>
+                        <div className="p-5 flex-1 overflow-y-auto space-y-4">
+                            {/* Destination */}
+                            <div className="space-y-1.5">
+                                <Label className="text-xs font-medium flex items-center justify-between">
+                                    <span>Destination</span>
+                                    {phoneNumber && !isCurrentNumberKnown && (
+                                        <button 
+                                            type="button"
+                                            onClick={() => setIsSavingContact(!isSavingContact)}
+                                            className="text-[11px] text-orange-500 font-medium hover:underline flex items-center gap-1 cursor-pointer"
+                                        >
+                                            <Star className="h-3 w-3" /> Save contact
+                                        </button>
+                                    )}
+                                </Label>
                                     
                                     <div className="flex flex-col gap-2">
                                         {sipMode ? (
@@ -733,14 +729,9 @@ export const PhoneCallDialog = ({
                                         k.replace(/[_-]+/g, " ").trim().replace(/\b\w/g, (c) => c.toUpperCase());
 
                                     return (
-                                        <div className="rounded-xl border border-border bg-card/50 p-4 space-y-3">
+                                        <div className="pt-2 border-t border-border/60 space-y-2.5">
                                             <div className="flex items-center justify-between">
-                                                <div>
-                                                    <h3 className="text-xs font-medium text-foreground">Call Details (Optional)</h3>
-                                                    <p className="text-[11px] text-muted-foreground">
-                                                        Personalize what the agent knows before dialing.
-                                                    </p>
-                                                </div>
+                                                <span className="text-xs font-medium text-foreground">Call Details</span>
                                                 <button
                                                     type="button"
                                                     onClick={() => {
@@ -753,7 +744,7 @@ export const PhoneCallDialog = ({
                                                 </button>
                                             </div>
                                             {allKeys.length > 0 && (
-                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                                     {allKeys.map((key) => (
                                                         <div key={key} className="space-y-1">
                                                             <Label htmlFor={`call-var-${key}`} className="text-[11px] text-muted-foreground">
@@ -773,7 +764,6 @@ export const PhoneCallDialog = ({
                                         </div>
                                     );
                                 })()}
-                            </div>
                         </div>
 
                         {/* Footer */}
@@ -800,7 +790,7 @@ export const PhoneCallDialog = ({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="w-[92vw] sm:max-w-[820px] h-[580px] max-h-[85vh] p-0 overflow-hidden gap-0 rounded-xl flex flex-col [&>button]:hidden">
+            <DialogContent className="w-[92vw] sm:max-w-[680px] h-[520px] max-h-[85vh] p-0 overflow-hidden gap-0 rounded-xl flex flex-col [&>button]:hidden">
                 <DialogTitle className="sr-only">Phone Call Test</DialogTitle>
                 {checkingConfig || needsConfiguration === null
                     ? renderLoading()

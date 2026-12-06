@@ -178,15 +178,15 @@ export function CallVolumeChart({
   }, [runs, isSingleDay]);
 
   return (
-    <div className="rounded-lg border border-border bg-card p-5 flex flex-col">
-      <div className="flex items-start justify-between gap-2 mb-4">
+    <div className="rounded-xl border border-border bg-card overflow-hidden flex flex-col">
+      <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border/60">
         <div>
-          <h3 className="text-sm font-medium text-foreground">Call Volume &amp; Outcomes</h3>
+          <h3 className="text-base font-semibold tracking-tight text-foreground">Call Volume &amp; Outcomes</h3>
           <p className="text-xs text-muted-foreground mt-0.5">
             {isSingleDay ? 'Hourly' : 'Daily'} answered vs. missed calls
           </p>
         </div>
-        <div className="flex items-center gap-3 text-[11px] text-muted-foreground shrink-0">
+        <div className="flex items-center gap-3 text-[11px] text-muted-foreground shrink-0 pt-0.5">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
             Answered
@@ -197,6 +197,7 @@ export function CallVolumeChart({
           </span>
         </div>
       </div>
+      <div className="p-5 flex-1">
 
       {data.length === 0 ? (
         <div className="flex-1 min-h-[220px] flex items-center justify-center text-xs text-muted-foreground">
@@ -220,6 +221,7 @@ export function CallVolumeChart({
                 tickLine={false}
               />
               <Tooltip
+                isAnimationActive={false}
                 wrapperStyle={{ zIndex: 50 }}
                 cursor={{ fill: 'var(--muted)', opacity: 0.4 }}
                 content={<CallVolumeTooltip />}
@@ -230,6 +232,7 @@ export function CallVolumeChart({
           </ResponsiveContainer>
         </div>
       )}
+      </div>
     </div>
   );
 }
@@ -274,10 +277,10 @@ export function PeakHoursChart({ runs }: { runs: ReportRunItem[] }) {
   }, [runs]);
 
   return (
-    <div className="rounded-lg border border-border bg-card p-5 flex flex-col">
-      <div className="flex items-start justify-between gap-2 mb-4">
+    <div className="rounded-xl border border-border bg-card overflow-hidden flex flex-col">
+      <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border/60">
         <div>
-          <h3 className="text-sm font-medium text-foreground">Peak Calling Hours</h3>
+          <h3 className="text-base font-semibold tracking-tight text-foreground">Peak Calling Hours</h3>
           <p className="text-xs text-muted-foreground mt-0.5">
             Call volume by hour of day
           </p>
@@ -288,6 +291,7 @@ export function PeakHoursChart({ runs }: { runs: ReportRunItem[] }) {
           </span>
         )}
       </div>
+      <div className="p-5 flex-1">
 
       {data.length === 0 ? (
         <div className="flex-1 min-h-[220px] flex items-center justify-center text-xs text-muted-foreground">
@@ -311,6 +315,7 @@ export function PeakHoursChart({ runs }: { runs: ReportRunItem[] }) {
                 tickLine={false}
               />
               <Tooltip
+                isAnimationActive={false}
                 wrapperStyle={{ zIndex: 50 }}
                 cursor={{ fill: 'var(--muted)', opacity: 0.4 }}
                 content={<PeakHoursTooltip />}
@@ -320,6 +325,7 @@ export function PeakHoursChart({ runs }: { runs: ReportRunItem[] }) {
           </ResponsiveContainer>
         </div>
       )}
+      </div>
     </div>
   );
 }
@@ -350,13 +356,14 @@ export function AgentPerformanceCard({ runs }: { runs: ReportRunItem[] }) {
   }, [runs]);
 
   return (
-    <div className="rounded-lg border border-border bg-card p-5 flex flex-col">
-      <div className="mb-4">
-        <h3 className="text-sm font-medium text-foreground">Agent Performance</h3>
+    <div className="rounded-xl border border-border bg-card overflow-hidden flex flex-col">
+      <div className="px-5 py-4 border-b border-border/60">
+        <h3 className="text-base font-semibold tracking-tight text-foreground">Agent Performance</h3>
         <p className="text-xs text-muted-foreground mt-0.5">
           Volume, answer rate, and average call duration
         </p>
       </div>
+      <div className="p-5 flex-1">
 
       {rows.length === 0 ? (
         <div className="flex-1 min-h-[220px] flex items-center justify-center text-xs text-muted-foreground">
@@ -384,29 +391,55 @@ export function AgentPerformanceCard({ runs }: { runs: ReportRunItem[] }) {
           ))}
         </div>
       )}
+      </div>
     </div>
   );
 }
 
+const DISTINCT_SLICE_COLORS = [
+  '#10b981', // emerald
+  '#f97316', // orange
+  '#3b82f6', // blue
+  '#f59e0b', // amber
+  '#8b5cf6', // violet
+  '#f43f5e', // rose
+  '#06b6d4', // cyan
+  '#64748b', // slate
+  '#ec4899', // pink
+  '#14b8a6', // teal
+];
+
 export function DispositionChart({ data }: { data: DispositionData[] }) {
   const total = data.reduce((acc, d) => acc + d.count, 0);
-  const chartData = data.map((d) => ({
-    ...d,
-    label: formatDispositionLabel(d.disposition),
-    color: getDispositionColor(d.disposition),
-  }));
+  const usedColors = new Set<string>();
+  const chartData = data.map((d) => {
+    const preferred = getDispositionColor(d.disposition);
+    let color = preferred;
+    if (usedColors.has(color.toLowerCase())) {
+      color =
+        DISTINCT_SLICE_COLORS.find((c) => !usedColors.has(c.toLowerCase())) ??
+        DISTINCT_SLICE_COLORS[usedColors.size % DISTINCT_SLICE_COLORS.length];
+    }
+    usedColors.add(color.toLowerCase());
+    return {
+      ...d,
+      label: formatDispositionLabel(d.disposition),
+      color,
+    };
+  });
 
   return (
-    <div className="rounded-lg border border-border bg-card p-5 flex flex-col justify-between gap-4">
-      <div className="flex items-center justify-between">
+    <div className="rounded-xl border border-border bg-card overflow-hidden flex flex-col">
+      <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-border/60">
         <div>
-          <h3 className="text-sm font-medium text-foreground">Call Outcomes</h3>
-          <p className="text-xs text-muted-foreground">Distribution by disposition</p>
+          <h3 className="text-base font-semibold tracking-tight text-foreground">Call Outcomes</h3>
+          <p className="text-xs text-muted-foreground mt-0.5">Distribution by disposition</p>
         </div>
-        <span className="text-xs text-muted-foreground tabular-nums">
+        <span className="text-xs text-muted-foreground tabular-nums pt-0.5">
           {total.toLocaleString()} total
         </span>
       </div>
+      <div className="p-5 flex-1 flex flex-col justify-center">
 
       {chartData.length === 0 ? (
         <div className="h-56 flex items-center justify-center text-xs text-muted-foreground">
@@ -433,7 +466,7 @@ export function DispositionChart({ data }: { data: DispositionData[] }) {
                     <Cell key={`cell-${index}`} fill={entry.color} />
                   ))}
                 </Pie>
-                <Tooltip content={<DispositionTooltip />} wrapperStyle={{ zIndex: 50 }} />
+                <Tooltip isAnimationActive={false} content={<DispositionTooltip />} wrapperStyle={{ zIndex: 50 }} />
               </PieChart>
             </ResponsiveContainer>
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
@@ -473,6 +506,7 @@ export function DispositionChart({ data }: { data: DispositionData[] }) {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }
@@ -526,6 +560,7 @@ export function DurationChart({ data }: { data: DurationData[] }) {
                 allowDecimals={false}
               />
               <Tooltip
+                isAnimationActive={false}
                 wrapperStyle={{ zIndex: 50 }}
                 content={<DurationTooltip />}
                 cursor={{ fill: 'currentColor', opacity: 0.05 }}

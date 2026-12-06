@@ -37,7 +37,7 @@ export const baseFilterAttributes: Record<string, Omit<FilterAttribute, "id">> =
   },
   status: {
     type: "radio",
-    label: "Completion Status",
+    label: "Call Status",
     config: {
       radioOptions: [
         { label: "Completed", value: "completed" },
@@ -86,17 +86,17 @@ export const baseFilterAttributes: Record<string, Omit<FilterAttribute, "id">> =
   },
   callerNumber: {
     type: "text",
-    label: "Caller Number",
+    label: "From Number",
     config: {
-      placeholder: "Enter caller number (partial match)",
+      placeholder: "Enter from number (partial match)",
       maxLength: 20,
     },
   },
   calledNumber: {
     type: "text",
-    label: "Called Number",
+    label: "To Number",
     config: {
-      placeholder: "Enter called number (partial match)",
+      placeholder: "Enter to number (partial match)",
       maxLength: 20,
     },
   },

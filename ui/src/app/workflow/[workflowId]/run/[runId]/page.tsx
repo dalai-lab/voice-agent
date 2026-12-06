@@ -40,9 +40,11 @@ import { alignMessagesToAudioSegments, extractSpeechSegments, type SpeechSegment
 import { conversationItemsFromRealtimeFeedbackEvents } from '@/components/workflow/conversation/adapters/fromRealtimeFeedback';
 import { PostHogEvent } from '@/constants/posthog-events';
 import { WORKFLOW_RUN_MODES } from '@/constants/workflowRunModes';
+import { useOrgConfig } from '@/context/OrgConfigContext';
 import { useOrganizationTimezone } from '@/hooks/useOrganizationTimezone';
 import { getDispositionBadge } from '@/lib/dispositionLabels';
 import { useAuth } from '@/lib/auth';
+import { fetchUsageByRuns, formatInrFromPaise } from '@/lib/usageCost';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { formatDateTime } from '@/lib/dateTime';
 import { downloadFile, getSignedUrl } from '@/lib/files';
@@ -1093,14 +1095,31 @@ export default function WorkflowRunPage() {
     const router = useRouter();
     const [isLoading, setIsLoading] = useState(true);
     const auth = useAuth();
+    const { orgContext } = useOrgConfig();
     const organizationTimezone = useOrganizationTimezone();
     const [workflowRun, setWorkflowRun] = useState<WorkflowRunResponse | null>(null);
+    const [runCostPaise, setRunCostPaise] = useState<number | null>(null);
     const [workflowName, setWorkflowName] = useState<string | null>(null);
     const [postCallSchema, setPostCallSchema] = useState<Array<{ name: string; type?: string; description?: string }> | null>(null);
     const customizeButtonRef = useRef<HTMLButtonElement>(null);
 
     const { isTalkarCustomer, isAdminBypass } = useTalkarCustomer();
     const isAdmin = isAdminBypass || (typeof window !== 'undefined' && document.cookie.includes('talkar_admin_bypass=true')) || (!isTalkarCustomer && !(typeof window !== 'undefined' && document.cookie.includes('talkar_customer=true')));
+
+    useEffect(() => {
+        const orgId = orgContext?.organization_id;
+        const rid = Number(params.runId);
+        if (!orgId || !Number.isFinite(rid) || rid <= 0 || !workflowRun) return;
+        let cancelled = false;
+        fetchUsageByRuns(orgId, [rid]).then((res) => {
+            if (!cancelled && res?.per_run_paise) {
+                setRunCostPaise(res.per_run_paise[String(rid)] ?? null);
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [orgContext?.organization_id, params.runId, workflowRun]);
 
     // Redirect if not authenticated
     useEffect(() => {
@@ -1452,6 +1471,14 @@ export default function WorkflowRunPage() {
                                         <span className={`h-1.5 w-1.5 rounded-full ${isTextChatRun ? 'bg-sky-500' : 'bg-emerald-500'}`} />
                                         {isTextChatRun ? 'Text Chat' : 'Completed'}
                                     </span>
+                                    {runCostPaise != null && runCostPaise > 0 && (
+                                        <>
+                                            <span className="text-border">·</span>
+                                            <span className="text-xs font-medium text-foreground tabular-nums">
+                                                {formatInrFromPaise(runCostPaise)}
+                                            </span>
+                                        </>
+                                    )}
                                 </div>
                                 <h1 className="text-lg font-semibold tracking-tight text-foreground truncate">
                                     {workflowName || "Voice Agent"}

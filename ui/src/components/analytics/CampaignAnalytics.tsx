@@ -4,9 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { getCampaignRunsApiV1CampaignCampaignIdRunsGet } from "@/client/sdk.gen";
 import type { CampaignResponse } from "@/client/types.gen";
+import { useOrgConfig } from "@/context/OrgConfigContext";
 import { useAuth } from "@/lib/auth";
 import { formatDispositionLabel, getDispositionColor } from "@/lib/dispositionLabels";
 import { PeakHoursChart } from "@/components/analytics/BusinessCharts";
+import { ExtractionAndQaAnalytics } from "@/components/analytics/ExtractionAndQaAnalytics";
 
 const PALETTE = [
     "#f97316", // orange-500 (Talkar accent)
@@ -44,8 +46,14 @@ function CustomTooltip({ active, payload }: any) {
 
 export function CampaignAnalytics({ campaignId, campaign }: CampaignAnalyticsProps) {
     const { isAuthenticated } = useAuth();
+    const { orgContext } = useOrgConfig();
     const [loading, setLoading] = useState(true);
     const [runs, setRuns] = useState<any[]>([]);
+    const [costStats, setCostStats] = useState<{
+        total_spend_paise: number;
+        charged_runs_count: number;
+        avg_cost_paise_per_run: number;
+    } | null>(null);
     const isFetchingRef = useRef(false);
 
     const campaignState = campaign?.state;
@@ -101,6 +109,32 @@ export function CampaignAnalytics({ campaignId, campaign }: CampaignAnalyticsPro
         if (!isAuthenticated) return;
         fetchRuns(false);
     }, [isAuthenticated, campaignId, fetchRuns]);
+
+    useEffect(() => {
+        const orgId = (campaign as any)?.organization_id ?? orgContext?.organization_id;
+        const runIds = runs.map((r: any) => Number(r.id)).filter((id) => Number.isFinite(id) && id > 0);
+        if (!orgId || runIds.length === 0) return;
+
+        let cancelled = false;
+        (async () => {
+            try {
+                const costRes = await fetch("/api/talkar/billing/usage/by-runs", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ dograh_org_id: Number(orgId), run_ids: runIds }),
+                });
+                if (!cancelled && costRes.ok) {
+                    const costData = await costRes.json();
+                    setCostStats(costData);
+                }
+            } catch {
+                // Ignore cost fetch errors gracefully
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [campaign, orgContext?.organization_id, runs]);
 
     useEffect(() => {
         if (!isAuthenticated || campaignState !== "running") return;
@@ -182,7 +216,7 @@ export function CampaignAnalytics({ campaignId, campaign }: CampaignAnalyticsPro
     return (
         <div className="space-y-4">
             {/* Unified KPI Strip */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border rounded-lg border border-border bg-card">
+            <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border rounded-lg border border-border bg-card">
                 <div className="p-4 space-y-1">
                     <span className="text-xs text-muted-foreground">Total calls</span>
                     <p className="text-xl font-semibold tabular-nums text-foreground">
@@ -200,6 +234,21 @@ export function CampaignAnalytics({ campaignId, campaign }: CampaignAnalyticsPro
                     <p className="text-xl font-semibold tabular-nums text-foreground">
                         {kpis.completionRate}%
                     </p>
+                </div>
+                <div className="p-4 space-y-1">
+                    <span className="text-xs text-muted-foreground">Campaign spend</span>
+                    <p className="text-xl font-semibold tabular-nums text-foreground">
+                        {costStats
+                            ? `₹${(costStats.total_spend_paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                            : "—"}
+                    </p>
+                    {costStats && costStats.charged_runs_count > 0 && (
+                        <p className="text-[11px] text-muted-foreground tabular-nums">
+                            ₹{(costStats.avg_cost_paise_per_run / 100).toFixed(2)}/call
+                            {(campaign?.connected_leads_count ?? 0) > 0 &&
+                                ` · ₹${(costStats.total_spend_paise / 100 / (campaign?.connected_leads_count ?? 1)).toFixed(2)}/connected`}
+                        </p>
+                    )}
                 </div>
             </div>
 
@@ -283,6 +332,9 @@ export function CampaignAnalytics({ campaignId, campaign }: CampaignAnalyticsPro
 
             {/* Peak Pickup Hours */}
             <PeakHoursChart runs={runs as any} />
+
+            {/* Extraction Variables & Post-Call Intelligence / QA */}
+            <ExtractionAndQaAnalytics runs={runs} />
         </div>
     );
 }

@@ -16,7 +16,7 @@ import {
     RefreshCw,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 
 import { WorkflowRunResponseSchema } from "@/client/types.gen";
 import { CallTypeCell } from "@/components/CallTypeCell";
@@ -37,7 +37,9 @@ import { useOrganizationTimezone } from "@/hooks/useOrganizationTimezone";
 import { formatDateTime } from "@/lib/dateTime";
 import { ActiveFilter, FilterAttribute } from "@/types/filters";
 import { RunUsagePills } from "@/components/RunUsagePills";
+import { useOrgConfig } from "@/context/OrgConfigContext";
 import { useTalkarCustomer } from "@/context/TalkarCustomerContext";
+import { fetchUsageByRuns, formatInrFromPaise } from "@/lib/usageCost";
 import { PciRowDrawer } from "./pci";
 
 export interface WorkflowRunsTableProps {
@@ -246,6 +248,9 @@ export function WorkflowRunsTable({
     };
 
     // Determine admin status
+    const { orgContext } = useOrgConfig();
+    const [perRunPaise, setPerRunPaise] = useState<Record<string, number>>({});
+    const [costSortOrder, setCostSortOrder] = useState<'asc' | 'desc' | null>(null);
     const { isTalkarCustomer, isAdminBypass } = useTalkarCustomer();
     const isAdmin = typeof isAdminProp === 'boolean'
         ? isAdminProp
@@ -274,6 +279,22 @@ export function WorkflowRunsTable({
         });
     }, [runs, selectedAgentNames]);
 
+    useEffect(() => {
+        const orgId = orgContext?.organization_id;
+        const runIds = visibleRuns.map((r) => r.id).filter((id) => Number.isFinite(id) && id > 0);
+        if (!orgId || runIds.length === 0) return;
+
+        let cancelled = false;
+        fetchUsageByRuns(orgId, runIds).then((res) => {
+            if (!cancelled && res?.per_run_paise) {
+                setPerRunPaise(res.per_run_paise);
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [orgContext?.organization_id, visibleRuns]);
+
     const formatTimeOnly = (dateString: string) => {
         return new Date(dateString).toLocaleTimeString('en-US', {
             hour: '2-digit',
@@ -283,15 +304,38 @@ export function WorkflowRunsTable({
     };
 
     const filteredRuns = React.useMemo(() => {
-        if (onTabChange) return visibleRuns;
-        return visibleRuns.filter((run) => {
-            if (activeTab === 'completed') return run.is_completed;
-            if (activeTab === 'in_progress') return !run.is_completed;
-            if (activeTab === 'web') return isWebCall(run);
-            if (activeTab === 'telephony') return !isWebCall(run);
-            return true;
-        });
-    }, [visibleRuns, activeTab, onTabChange]);
+        const costFilter = activeFilters.find((f) => f.attribute.id === 'costRange');
+        const costVal = costFilter?.value as { min?: number; max?: number } | undefined;
+
+        let base = onTabChange
+            ? visibleRuns
+            : visibleRuns.filter((run) => {
+                if (activeTab === 'completed') return run.is_completed;
+                if (activeTab === 'in_progress') return !run.is_completed;
+                if (activeTab === 'web') return isWebCall(run);
+                if (activeTab === 'telephony') return !isWebCall(run);
+                return true;
+            });
+
+        if (costVal && (costVal.min !== undefined || costVal.max !== undefined)) {
+            base = base.filter((run) => {
+                const rupees = (perRunPaise[String(run.id)] ?? 0) / 100;
+                if (costVal.min !== undefined && rupees < costVal.min) return false;
+                if (costVal.max !== undefined && rupees > costVal.max) return false;
+                return true;
+            });
+        }
+
+        if (costSortOrder) {
+            base = [...base].sort((a, b) => {
+                const ca = perRunPaise[String(a.id)] ?? 0;
+                const cb = perRunPaise[String(b.id)] ?? 0;
+                return costSortOrder === 'asc' ? ca - cb : cb - ca;
+            });
+        }
+
+        return base;
+    }, [visibleRuns, activeTab, onTabChange, activeFilters, perRunPaise, costSortOrder]);
 
     const groupedRuns = React.useMemo(() => {
         const groups: { dateSection: string; items: WorkflowRunResponseSchema[] }[] = [];
@@ -551,6 +595,25 @@ export function WorkflowRunsTable({
                                                 )}
                                             </div>
                                         </TableHead>
+                                        <TableHead
+                                            className="font-medium text-xs text-muted-foreground py-3 px-3.5 cursor-pointer hover:text-foreground select-none whitespace-nowrap"
+                                            onClick={() =>
+                                                setCostSortOrder((prev) =>
+                                                    prev === null ? 'desc' : prev === 'desc' ? 'asc' : null
+                                                )
+                                            }
+                                        >
+                                            <div className="flex items-center gap-1">
+                                                Cost
+                                                {costSortOrder === 'asc' ? (
+                                                    <ArrowUp className="h-3.5 w-3.5" />
+                                                ) : costSortOrder === 'desc' ? (
+                                                    <ArrowDown className="h-3.5 w-3.5" />
+                                                ) : (
+                                                    <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />
+                                                )}
+                                            </div>
+                                        </TableHead>
                                         <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap">Time</TableHead>
 
                                         {/* Usage Column: Hidden per user preference (DO NOT REMOVE) */}
@@ -691,6 +754,13 @@ export function WorkflowRunsTable({
                                                                 {/* Duration */}
                                                                 <TableCell className="py-2.5 px-3.5 whitespace-nowrap tabular-nums text-[13px] font-medium text-foreground">
                                                                     {formatCallDuration(durationSecs)}
+                                                                </TableCell>
+
+                                                                {/* Cost */}
+                                                                <TableCell className="py-2.5 px-3.5 whitespace-nowrap tabular-nums text-[13px] text-foreground/90">
+                                                                    {perRunPaise[String(run.id)]
+                                                                        ? formatInrFromPaise(perRunPaise[String(run.id)])
+                                                                        : "—"}
                                                                 </TableCell>
 
                                                                 {/* Time */}

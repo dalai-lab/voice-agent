@@ -1,4 +1,4 @@
-import { Activity, AlertCircle, Bot, Calendar, CheckCircle2, Clock, Hash, ListFilter, Phone, PhoneIncoming, PhoneOutgoing, RefreshCw, Tag, X } from "lucide-react";
+import { Activity, AlertCircle, Bot, Calendar, CheckCircle2, Clock, Hash, IndianRupee, ListFilter, Phone, PhoneIncoming, PhoneOutgoing, RefreshCw, Tag, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 import { DateRangeFilter } from "@/components/filters/DateRangeFilter";
@@ -164,6 +164,7 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
     if (key.includes("called")) return <PhoneIncoming className="h-4 w-4" />;
     if (key.includes("phone") || key.includes("number")) return <Phone className="h-4 w-4" />;
     if (key.includes("duration")) return <Clock className="h-4 w-4" />;
+    if (key.includes("cost")) return <IndianRupee className="h-4 w-4" />;
     if (key.includes("workflow") || key.includes("agent")) return <Bot className="h-4 w-4" />;
     switch (type) {
       case "dateRange":

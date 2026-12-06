@@ -109,7 +109,7 @@ function RunsView() {
     });
 
     const getEffectiveFilters = useCallback((filters: ActiveFilter[], tab: string): ActiveFilter[] => {
-        const result = [...filters];
+        const result = filters.filter((f) => f.attribute.id !== 'costRange');
         if (tab === 'completed') {
             result.push({
                 attribute: { id: 'status', label: 'Call Status', type: 'radio', config: {} },

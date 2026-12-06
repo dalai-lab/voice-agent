@@ -15,12 +15,14 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 import {
+  getCampaignsApiV1CampaignGet,
   getDailyReportApiV1OrganizationsReportsDailyGet,
   getDailyRunsDetailApiV1OrganizationsReportsDailyRunsGet,
   getPreferencesApiV1OrganizationsPreferencesGet,
   getWorkflowOptionsApiV1OrganizationsReportsWorkflowsGet,
 } from '@/client/sdk.gen';
-import type { WorkflowRunDetail } from '@/client/types.gen';
+import type { CampaignResponse, WorkflowRunDetail } from '@/client/types.gen';
+import { CampaignAnalytics } from '@/components/analytics/CampaignAnalytics';
 import { Button } from '@/components/ui/button';
 import {
   Table,
@@ -39,7 +41,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { useOrgConfig } from '@/context/OrgConfigContext';
 import { useAuth } from '@/lib/auth';
+import { fetchUsageByRuns, type UsageByRunsResult } from '@/lib/usageCost';
 import { formatContactOrigin, getDispositionBadge } from '@/lib/dispositionLabels';
 
 import {
@@ -99,6 +103,11 @@ export default function ReportsPage() {
   const [workflows, setWorkflows] = useState<WorkflowOption[]>([]);
   const [report, setReport] = useState<DailyReport | null>(null);
   const [runsDetail, setRunsDetail] = useState<WorkflowRunDetail[]>([]);
+  const [usageCost, setUsageCost] = useState<UsageByRunsResult | null>(null);
+  const { orgContext } = useOrgConfig();
+  const [reportTab, setReportTab] = useState<'overview' | 'campaigns'>('overview');
+  const [campaigns, setCampaigns] = useState<CampaignResponse[]>([]);
+  const [selectedCampaignId, setSelectedCampaignId] = useState<string>('all');
   const [runsPage, setRunsPage] = useState(1);
   const RUNS_PAGE_SIZE = 20;
   const [loading, setLoading] = useState(true);
@@ -116,9 +125,15 @@ export default function ReportsPage() {
     const fetchWorkflows = async () => {
       if (!auth.isAuthenticated) return;
       try {
-        const response = await getWorkflowOptionsApiV1OrganizationsReportsWorkflowsGet({});
+        const [response, campRes] = await Promise.all([
+          getWorkflowOptionsApiV1OrganizationsReportsWorkflowsGet({}),
+          getCampaignsApiV1CampaignGet(),
+        ]);
         if (response.data) {
           setWorkflows(response.data);
+        }
+        if (campRes.data?.campaigns) {
+          setCampaigns(campRes.data.campaigns);
         }
       } catch (err) {
         console.error('Failed to fetch workflows:', err);
@@ -290,6 +305,22 @@ export default function ReportsPage() {
     };
   }, [auth.isAuthenticated, dateRange, selectedWorkflow, timezone]);
 
+  useEffect(() => {
+    const orgId = orgContext?.organization_id;
+    const runIds = runsDetail.map((r) => r.run_id);
+    if (!orgId || runIds.length === 0) {
+      setUsageCost(null);
+      return;
+    }
+    let cancelled = false;
+    fetchUsageByRuns(orgId, runIds).then((res) => {
+      if (!cancelled) setUsageCost(res);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [orgContext?.organization_id, runsDetail]);
+
   const handleExportCsv = () => {
     if (runsDetail.length === 0) return;
     const headers = ['Call ID', 'Agent', 'Phone', 'Disposition', 'Duration (s)', 'Created At'];
@@ -347,6 +378,170 @@ export default function ReportsPage() {
         </Button>
       </div>
 
+      {/* Scope Tabs: All Calls vs Campaigns */}
+      <div className="border-b border-border flex items-center gap-6">
+        {(
+          [
+            { id: 'overview', label: 'All Calls (Inbound & Outbound)' },
+            { id: 'campaigns', label: `Campaigns (${campaigns.length})` },
+          ] as const
+        ).map((tab) => {
+          const active = reportTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setReportTab(tab.id)}
+              className={`pb-2.5 text-xs font-medium whitespace-nowrap transition-colors border-b-2 -mb-px cursor-pointer ${
+                active
+                  ? 'border-orange-500 text-foreground'
+                  : 'border-transparent text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {reportTab === 'campaigns' ? (
+        <div className="space-y-5">
+          {campaigns.length === 0 ? (
+            <div className="rounded-lg border border-border bg-card p-10 text-center text-xs text-muted-foreground">
+              No campaigns found yet.
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-medium text-foreground">
+                    {selectedCampaignId === 'all'
+                      ? 'All Campaigns Report'
+                      : campaigns.find((c) => String(c.id) === selectedCampaignId)?.name ?? 'Campaign Report'}
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    {selectedCampaignId === 'all'
+                      ? `Aggregated performance across ${campaigns.length} campaigns`
+                      : 'Detailed campaign analytics, spend, and extracted data'}
+                  </p>
+                </div>
+                <Select value={selectedCampaignId} onValueChange={setSelectedCampaignId}>
+                  <SelectTrigger className="h-8 w-60 text-xs bg-card border-border">
+                    <SelectValue placeholder="All Campaigns" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Campaigns</SelectItem>
+                    {campaigns.map((c) => (
+                      <SelectItem key={c.id} value={String(c.id)}>
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {selectedCampaignId === 'all' ? (
+                (() => {
+                  const totalLeads = campaigns.reduce((s, c) => s + (c.total_rows ?? 0), 0);
+                  const totalConnected = campaigns.reduce((s, c) => s + (c.connected_leads_count ?? 0), 0);
+                  const totalDials = campaigns.reduce(
+                    (s, c) =>
+                      s +
+                      Math.max(
+                        c.executed_count ?? 0,
+                        (c.completed_calls_count ?? 0) + (c.failed_calls_count ?? 0) + (c.unanswered_calls_count ?? 0)
+                      ),
+                    0
+                  );
+                  const totalAnswered = campaigns.reduce((s, c) => s + (c.completed_calls_count ?? 0), 0);
+                  const overallAnswerRate = totalDials > 0 ? Math.round((totalAnswered / totalDials) * 100) : 0;
+
+                  return (
+                    <div className="space-y-5">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border rounded-lg border border-border bg-card">
+                        <div className="p-4 space-y-1">
+                          <span className="text-xs text-muted-foreground">Total campaigns</span>
+                          <p className="text-xl font-semibold tabular-nums text-foreground">{campaigns.length}</p>
+                        </div>
+                        <div className="p-4 space-y-1">
+                          <span className="text-xs text-muted-foreground">Total contacts</span>
+                          <p className="text-xl font-semibold tabular-nums text-foreground">{totalLeads.toLocaleString()}</p>
+                          <p className="text-[11px] text-muted-foreground tabular-nums">
+                            {totalConnected.toLocaleString()} connected
+                          </p>
+                        </div>
+                        <div className="p-4 space-y-1">
+                          <span className="text-xs text-muted-foreground">Total dials</span>
+                          <p className="text-xl font-semibold tabular-nums text-foreground">{totalDials.toLocaleString()}</p>
+                          <p className="text-[11px] text-muted-foreground tabular-nums">
+                            {totalAnswered.toLocaleString()} answered
+                          </p>
+                        </div>
+                        <div className="p-4 space-y-1">
+                          <span className="text-xs text-muted-foreground">Overall answer rate</span>
+                          <p className="text-xl font-semibold tabular-nums text-foreground">{overallAnswerRate}%</p>
+                        </div>
+                      </div>
+
+                      <div className="rounded-lg border border-border bg-card overflow-hidden">
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left text-xs">
+                            <thead className="bg-muted/60 border-b border-border">
+                              <tr>
+                                <th className="py-2.5 px-4 font-medium text-muted-foreground">Campaign</th>
+                                <th className="py-2.5 px-4 font-medium text-muted-foreground">Agent</th>
+                                <th className="py-2.5 px-4 font-medium text-muted-foreground">Status</th>
+                                <th className="py-2.5 px-4 font-medium text-muted-foreground text-right">Leads</th>
+                                <th className="py-2.5 px-4 font-medium text-muted-foreground text-right">Connected</th>
+                                <th className="py-2.5 px-4 font-medium text-muted-foreground text-right">Dials</th>
+                                <th className="py-2.5 px-4 font-medium text-muted-foreground text-right">Answer %</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-border/60">
+                              {campaigns.map((c) => {
+                                const dials = Math.max(
+                                  c.executed_count ?? 0,
+                                  (c.completed_calls_count ?? 0) + (c.failed_calls_count ?? 0) + (c.unanswered_calls_count ?? 0)
+                                );
+                                const answered = c.completed_calls_count ?? 0;
+                                const ansPct = dials > 0 ? Math.round((answered / dials) * 100) : 0;
+                                return (
+                                  <tr
+                                    key={c.id}
+                                    onClick={() => setSelectedCampaignId(String(c.id))}
+                                    className="cursor-pointer hover:bg-muted/30 transition-colors"
+                                  >
+                                    <td className="py-2.5 px-4 font-medium text-foreground">{c.name}</td>
+                                    <td className="py-2.5 px-4 text-muted-foreground truncate max-w-[180px]">{c.workflow_name}</td>
+                                    <td className="py-2.5 px-4 capitalize text-muted-foreground">{c.state}</td>
+                                    <td className="py-2.5 px-4 text-right tabular-nums">{(c.total_rows ?? 0).toLocaleString()}</td>
+                                    <td className="py-2.5 px-4 text-right tabular-nums text-emerald-600 dark:text-emerald-400">
+                                      {(c.connected_leads_count ?? 0).toLocaleString()}
+                                    </td>
+                                    <td className="py-2.5 px-4 text-right tabular-nums">{dials.toLocaleString()}</td>
+                                    <td className="py-2.5 px-4 text-right tabular-nums font-medium">{ansPct}%</td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : (
+                <CampaignAnalytics
+                  key={selectedCampaignId}
+                  campaignId={Number(selectedCampaignId)}
+                  campaign={campaigns.find((c) => String(c.id) === selectedCampaignId) ?? null}
+                />
+              )}
+            </>
+          )}
+        </div>
+      ) : (
+            <>
       {/* Filter Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -525,6 +720,7 @@ export default function ReportsPage() {
               ? runsDetail.reduce((acc, r) => acc + (r.duration_seconds ?? 0), 0) / runsDetail.length
               : 0
           }
+          totalSpendPaise={usageCost?.total_spend_paise ?? null}
         />
       )}
 
@@ -538,9 +734,9 @@ export default function ReportsPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          <CallVolumeChart runs={runsDetail} isSingleDay={isSingleDay} />
+          <CallVolumeChart runs={runsDetail} isSingleDay={isSingleDay} perRunPaise={usageCost?.per_run_paise ?? null} />
           <DispositionChart data={report?.disposition_distribution ?? []} />
-          <PeakHoursChart runs={runsDetail} />
+          <PeakHoursChart runs={runsDetail} showBestPickup={false} />
           <AgentPerformanceCard runs={runsDetail} />
         </div>
       )}
@@ -618,6 +814,8 @@ export default function ReportsPage() {
           </div>
         )}
       </div>
+            </>
+          )}
     </div>
   );
 }

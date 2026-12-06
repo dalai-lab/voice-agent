@@ -35,6 +35,22 @@ export const baseFilterAttributes: Record<string, Omit<FilterAttribute, "id">> =
       ],
     },
   },
+  costRange: {
+    type: "numberRange",
+    label: "Call Cost (₹)",
+    config: {
+      min: 0,
+      max: 50000,
+      step: 1,
+      unit: "₹",
+      numberPresets: [
+        { label: "Free / ₹0", min: 0, max: 0 },
+        { label: "₹1 – ₹20", min: 1, max: 20 },
+        { label: "₹20 – ₹100", min: 20, max: 100 },
+        { label: "> ₹100", min: 100, max: 50000 },
+      ],
+    },
+  },
   status: {
     type: "radio",
     label: "Call Status",
@@ -144,6 +160,7 @@ export const workflowFilterAttributes = createFilterAttributes([
   "dateRange",
   "dispositionCode",
   "duration",
+  "costRange",
   "status",
 ]);
 

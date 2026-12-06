@@ -12,6 +12,8 @@ import { PhoneCall } from "lucide-react";
 import { ToolLogoBadge } from "@/components/workflow/conversation/toolVisuals";
 import { PhoneCallDialog } from "@/app/workflow/[workflowId]/components/PhoneCallDialog";
 import { CallVolumeChart, PeakHoursChart } from "@/components/analytics/BusinessCharts";
+import { useOrgConfig } from "@/context/OrgConfigContext";
+import { fetchUsageByRuns, formatInrFromPaise, type UsageByRunsResult } from "@/lib/usageCost";
 import { useOrganizationTimezone } from "@/hooks/useOrganizationTimezone";
 
 interface SafeNode {
@@ -58,6 +60,8 @@ export default function CustomerAgentDetailPage() {
     const [overviewError, setOverviewError] = useState<string | null>(null);
 
     const [runs, setRuns] = useState<WorkflowRunResponseSchema[]>([]);
+    const [usageCost, setUsageCost] = useState<UsageByRunsResult | null>(null);
+    const { orgContext } = useOrgConfig();
     const [runsLoading, setRunsLoading] = useState(true);
     const [runsError, setRunsError] = useState<string | null>(null);
     const [currentPage, setCurrentPage] = useState(1);
@@ -129,6 +133,22 @@ export default function CustomerAgentDetailPage() {
     useEffect(() => {
         fetchAgentRuns(currentPage);
     }, [fetchAgentRuns, currentPage]);
+
+    useEffect(() => {
+        const orgId = orgContext?.organization_id;
+        const runIds = runs.map((r) => r.id).filter((id) => Number.isFinite(id) && id > 0);
+        if (!orgId || runIds.length === 0) {
+            setUsageCost(null);
+            return;
+        }
+        let cancelled = false;
+        fetchUsageByRuns(orgId, runIds).then((res) => {
+            if (!cancelled) setUsageCost(res);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [orgContext?.organization_id, runs]);
 
     // Order nodes cleanly in BFS order starting from startCall
     const orderedNodes = useMemo(() => {
@@ -476,9 +496,28 @@ export default function CustomerAgentDetailPage() {
 
             {/* Agent Analytics (derived from recent calls) */}
             {runs.length > 0 && (
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                    <CallVolumeChart runs={runs as any} />
-                    <PeakHoursChart runs={runs as any} />
+                <div className="space-y-3">
+                    {usageCost && (
+                        <div className="rounded-lg border border-border bg-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                            <span className="text-muted-foreground">
+                                Recent {runs.length} calls billed spend
+                            </span>
+                            <div className="flex items-center gap-4 tabular-nums">
+                                <span className="font-semibold text-foreground">
+                                    Total: {formatInrFromPaise(usageCost.total_spend_paise)}
+                                </span>
+                                {usageCost.charged_runs_count > 0 && (
+                                    <span className="text-muted-foreground">
+                                        Avg: {formatInrFromPaise(usageCost.avg_cost_paise_per_run)}/call
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                    )}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                        <CallVolumeChart runs={runs as any} perRunPaise={usageCost?.per_run_paise ?? null} />
+                        <PeakHoursChart runs={runs as any} />
+                    </div>
                 </div>
             )}
 

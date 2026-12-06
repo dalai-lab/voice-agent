@@ -25,8 +25,9 @@ def get_workflow_run_order_clause(
     """
     # Determine sort column
     if sort_by == "duration":
-        sort_column = WorkflowRunModel.usage_info.op("->>")(
-            "call_duration_seconds"
+        sort_column = func.coalesce(
+            WorkflowRunModel.usage_info.op("->>")("call_duration_seconds"),
+            WorkflowRunModel.cost_info.op("->>")("call_duration_seconds"),
         ).cast(Float)
     else:
         # Default to created_at

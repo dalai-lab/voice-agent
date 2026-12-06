@@ -109,6 +109,8 @@ export default function ReportsPage() {
   const [campaigns, setCampaigns] = useState<CampaignResponse[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>('all');
   const [runsPage, setRunsPage] = useState(1);
+  const [runsSortBy, setRunsSortBy] = useState<string | null>(null);
+  const [runsSortOrder, setRunsSortOrder] = useState<'asc' | 'desc'>('desc');
   const RUNS_PAGE_SIZE = 20;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -178,7 +180,8 @@ export default function ReportsPage() {
       try {
         const workflowId =
           selectedWorkflow === 'all' ? undefined : parseInt(selectedWorkflow, 10);
-        const days = eachDayOfInterval({ start: dateRange.from, end: dateRange.to }).slice(0, 31);
+        const allDays = eachDayOfInterval({ start: dateRange.from, end: dateRange.to });
+        const days = allDays.length > 366 ? allDays.slice(-366) : allDays;
 
         const results: Array<{ report?: DailyReport; runs: WorkflowRunDetail[] }> = [];
         const missingDays: Array<{ index: number; dateStr: string; dayKey: string }> = [];
@@ -194,8 +197,8 @@ export default function ReportsPage() {
           }
         });
 
-        // Fetch missing days in batches of 5 to avoid saturating connections
-        const BATCH_SIZE = 5;
+        // Fetch missing days in batches of 12 to avoid saturating connections
+        const BATCH_SIZE = 12;
         for (let i = 0; i < missingDays.length; i += BATCH_SIZE) {
           if (cancelled) return;
           const batch = missingDays.slice(i, i + BATCH_SIZE);
@@ -797,7 +800,18 @@ export default function ReportsPage() {
               <div className="p-5">
                 <WorkflowRunsTable
                   hideHeader
-                  runs={runsDetail
+                  runs={(runsSortBy
+                    ? [...runsDetail].sort((a, b) => {
+                        if (runsSortBy === 'cost') {
+                          const ca = usageCost?.per_run_paise?.[String(a.run_id)] ?? 0;
+                          const cb = usageCost?.per_run_paise?.[String(b.run_id)] ?? 0;
+                          return runsSortOrder === 'asc' ? ca - cb : cb - ca;
+                        }
+                        const da = a.duration_seconds ?? 0;
+                        const db = b.duration_seconds ?? 0;
+                        return runsSortOrder === 'asc' ? da - db : db - da;
+                      })
+                    : runsDetail)
                     .slice((runsPage - 1) * RUNS_PAGE_SIZE, runsPage * RUNS_PAGE_SIZE)
                     .map((run) => ({
                       id: run.run_id,
@@ -822,6 +836,22 @@ export default function ReportsPage() {
                   totalPages={Math.max(1, Math.ceil(runsDetail.length / RUNS_PAGE_SIZE))}
                   totalCount={runsDetail.length}
                   onPageChange={setRunsPage}
+                  sortBy={runsSortBy}
+                  sortOrder={runsSortOrder}
+                  onSort={(field) => {
+                    setRunsPage(1);
+                    if (runsSortBy === field) {
+                      if (runsSortOrder === 'desc') {
+                        setRunsSortOrder('asc');
+                      } else {
+                        setRunsSortBy(null);
+                        setRunsSortOrder('desc');
+                      }
+                    } else {
+                      setRunsSortBy(field);
+                      setRunsSortOrder('desc');
+                    }
+                  }}
                   availableAttributes={[]}
                   activeFilters={[]}
                   onFiltersChange={() => { }}

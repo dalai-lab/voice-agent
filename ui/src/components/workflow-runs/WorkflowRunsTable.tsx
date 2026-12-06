@@ -339,6 +339,9 @@ export function WorkflowRunsTable({
     }, [visibleRuns, activeTab, onTabChange, activeFilters, perRunPaise, costSortOrder, sortBy, sortOrder]);
 
     const groupedRuns = React.useMemo(() => {
+        if (sortBy === 'duration' || sortBy === 'cost' || costSortOrder !== null) {
+            return filteredRuns.length > 0 ? [{ dateSection: '', items: filteredRuns }] : [];
+        }
         const groups: { dateSection: string; items: WorkflowRunResponseSchema[] }[] = [];
         const now = new Date();
         const todayStr = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
@@ -371,7 +374,7 @@ export function WorkflowRunsTable({
             }
         });
         return groups;
-    }, [filteredRuns]);
+    }, [filteredRuns, sortBy, costSortOrder]);
 
     const handleRowClick = (runId: number, runWorkflowId: number) => {
         if (typeof window !== 'undefined') {
@@ -643,19 +646,21 @@ export function WorkflowRunsTable({
                                         </TableRow>
                                     ) : (
                                         groupedRuns.map((group, groupIdx) => (
-                                            <React.Fragment key={`${group.dateSection}-${groupIdx}`}>
-                                                <TableRow data-date-section={group.dateSection} className="hover:bg-transparent border-y border-orange-500/30">
-                                                    <TableCell colSpan={40} className="bg-orange-500/10 py-2.5 px-4 border-l-4 border-l-orange-500">
-                                                        <div className="flex items-center gap-2 text-xs">
-                                                            <span className="font-semibold text-orange-600 dark:text-orange-400">
-                                                                {group.dateSection}
-                                                            </span>
-                                                            <span className="text-muted-foreground tabular-nums">
-                                                                · {group.items.length} {group.items.length === 1 ? 'call' : 'calls'}
-                                                            </span>
-                                                        </div>
-                                                    </TableCell>
-                                                </TableRow>
+                                            <React.Fragment key={`${group.dateSection || 'flat'}-${groupIdx}`}>
+                                                {group.dateSection && (
+                                                    <TableRow data-date-section={group.dateSection} className="hover:bg-transparent border-y border-orange-500/30">
+                                                        <TableCell colSpan={40} className="bg-orange-500/10 py-2.5 px-4 border-l-4 border-l-orange-500">
+                                                            <div className="flex items-center gap-2 text-xs">
+                                                                <span className="font-semibold text-orange-600 dark:text-orange-400">
+                                                                    {group.dateSection}
+                                                                </span>
+                                                                <span className="text-muted-foreground tabular-nums">
+                                                                    · {group.items.length} {group.items.length === 1 ? 'call' : 'calls'}
+                                                                </span>
+                                                            </div>
+                                                        </TableCell>
+                                                    </TableRow>
+                                                )}
                                                 {group.items.map((run) => {
                                                     const callerNumber = getCallerNumber(run);
                                                     const calledNumber = getCalledNumber(run);

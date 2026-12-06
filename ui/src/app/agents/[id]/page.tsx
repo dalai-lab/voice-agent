@@ -67,6 +67,8 @@ export default function CustomerAgentDetailPage() {
     const [currentPage, setCurrentPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
     const [totalCount, setTotalCount] = useState(0);
+    const [sortBy, setSortBy] = useState<string | null>(null);
+    const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
     const [activeTab, setActiveTab] = useState<"all" | "completed" | "in_progress" | "telephony" | "web">("all");
 
     useEffect(() => {
@@ -109,7 +111,12 @@ export default function CustomerAgentDetailPage() {
                     page: number;
                 }>({
                     url: `/api/v1/workflow/${agentId}/runs`,
-                    query: { page, limit: 25 },
+                    query: {
+                        page,
+                        limit: 25,
+                        ...(sortBy && { sort_by: sortBy === 'cost' ? 'duration' : sortBy }),
+                        ...(sortBy && { sort_order: sortOrder }),
+                    },
                 });
                 if (res.data) {
                     const payload = res.data as {
@@ -127,8 +134,23 @@ export default function CustomerAgentDetailPage() {
                 if (!isBackground) setRunsLoading(false);
             }
         },
-        [isAuthenticated, agentId]
+        [isAuthenticated, agentId, sortBy, sortOrder]
     );
+
+    const handleSort = useCallback((field: string) => {
+        setCurrentPage(1);
+        if (sortBy === field) {
+            if (sortOrder === 'desc') {
+                setSortOrder('asc');
+            } else {
+                setSortBy(null);
+                setSortOrder('desc');
+            }
+        } else {
+            setSortBy(field);
+            setSortOrder('desc');
+        }
+    }, [sortBy, sortOrder]);
 
     useEffect(() => {
         fetchAgentRuns(currentPage);
@@ -541,6 +563,9 @@ export default function CustomerAgentDetailPage() {
                 hasAppliedFilters={false}
                 showFilters={false}
                 isAdmin={false}
+                sortBy={sortBy}
+                sortOrder={sortOrder}
+                onSort={handleSort}
                 title="Agent Call History"
                 subtitle={`Calls handled by ${agent.name}`}
             />

@@ -182,7 +182,7 @@ export function CallVolumeChart({
         const ampm = hr < 12 ? 'am' : 'pm';
         label = `${h12}${ampm}`;
       } else {
-        key = dt.toISOString().slice(0, 10);
+        key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
         label = dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
       }
 

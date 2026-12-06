@@ -8,8 +8,8 @@ import { useOrgConfig } from "@/context/OrgConfigContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { 
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow 
+import {
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow
 } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
@@ -46,7 +46,15 @@ export default function WalletPage() {
   const searchParams = useSearchParams();
   const isActivation = searchParams.get("activation") === "true";
   const plan = searchParams.get("plan") || "starter";
-  const PLAN_MINIMUMS: Record<string, number> = { starter: 6000, growth: 6000, pro: 8000 };
+  const PLAN_MINIMUMS: Record<string, number> = {
+    shuru: 5000,
+    tez: 7000,
+    safar: 8000,
+    vishwa: 10000,
+    starter: 6000,
+    growth: 6000,
+    pro: 8000,
+  };
   const TALKAR = "/api/talkar";
 
   useEffect(() => {
@@ -55,7 +63,7 @@ export default function WalletPage() {
         if (typeof window !== "undefined") {
           sessionStorage.setItem("talkar_redirect_after_login", "/wallet");
         }
-      } catch {}
+      } catch { }
       redirectToLogin();
     }
   }, [authLoading, user, redirectToLogin]);
@@ -78,11 +86,11 @@ export default function WalletPage() {
   const [walletTab, setWalletTab] = useState<"billing" | "transactions" | "invoices" | "plans" | "suborgs">("billing");
   const [subscription, setSubscription] = useState<any>(null);
   const [usage, setUsage] = useState<any>(null);
-  
+
   const [topupAmount, setTopupAmount] = useState<string>(String(PLAN_MINIMUMS[plan] ?? 6000));
   const [buyerGstin, setBuyerGstin] = useState<string>("");
   const [isProcessing, setIsProcessing] = useState(false);
-  
+
   const [autoRechargeEnabled, setAutoRechargeEnabled] = useState(false);
   const [threshold, setThreshold] = useState("1000");
   const [rechargeAmount, setRechargeAmount] = useState("5000");
@@ -140,7 +148,7 @@ export default function WalletPage() {
       setTxCounts(Object.fromEntries(countEntries));
       if (statusData?.status) setCustomerStatus(statusData.status);
       if (statusData?.gstin) setBuyerGstin(statusData.gstin);
-      
+
       setAutoRechargeEnabled(walletData.auto_recharge_enabled);
       setThreshold(String((walletData.auto_recharge_threshold_paise || 100000) / 100));
       setRechargeAmount(String((walletData.auto_recharge_amount_paise || 500000) / 100));
@@ -240,8 +248,8 @@ export default function WalletPage() {
   const isActivationNeeded = customerStatus === "pending_deposit" || customerStatus === "pending_plan_selection" || isActivation;
   const minNetTopup = isActivationNeeded
     ? (isCustomPlan
-        ? (subscription?.custom_activation_deposit_paise ?? 600000) / 100
-        : PLAN_MINIMUMS[currentPlan] ?? 6000)
+      ? (subscription?.custom_activation_deposit_paise ?? 600000) / 100
+      : PLAN_MINIMUMS[currentPlan] ?? 6000)
     : 500;
   const minTopup = isActivationNeeded ? Math.ceil(minNetTopup * 1.18) : 500;
 
@@ -262,7 +270,7 @@ export default function WalletPage() {
       alert(`Minimum top-up is ₹${minTopup}`);
       return;
     }
-    
+
     const isGstinInvalid = buyerGstin.trim().length > 0 && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(buyerGstin.trim());
     if (isGstinInvalid) {
       alert("Please enter a valid 15-character Indian GSTIN (e.g. 27AABCU9603R1ZM) or leave it blank.");
@@ -274,18 +282,18 @@ export default function WalletPage() {
       const orderRes = await fetch(`${TALKAR}/billing/topup/create-order`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ 
-          dograh_org_id: dograhOrgId, 
+        body: JSON.stringify({
+          dograh_org_id: dograhOrgId,
           amount_rupees: amount,
           buyer_gstin: buyerGstin.trim().toUpperCase() || undefined
         })
       });
       const order = await orderRes.json();
-      
+
       if (!order.razorpay_order_id) {
         throw new Error(order.detail || "Failed to create order");
       }
-      
+
       const statusRes = await fetch(`${TALKAR}/customers/status?dograh_org_id=${dograhOrgId}`);
       const statusData = await statusRes.json();
       const rzpKey = statusData.razorpay_key_id;
@@ -299,7 +307,7 @@ export default function WalletPage() {
         setTopupAmount("");
         setIsProcessing(false);
         alert(isMock ? "Test deposit completed." : "Funds added to wallet successfully.");
-        
+
         if (isActivation && plan) {
           const activateRes = await fetch(`${TALKAR}/customers/by-org/${dograhOrgId}/select-tier`, {
             method: "POST",
@@ -314,7 +322,7 @@ export default function WalletPage() {
             }
           }
         }
-        
+
         fetch(`${TALKAR}/billing/transactions/by-org/${dograhOrgId}?limit=100`)
           .then(r => r.json())
           .then(data => setTransactions(data.transactions || []));
@@ -378,7 +386,7 @@ export default function WalletPage() {
         },
         modal: {
           ondismiss: () => {
-             setIsProcessing(false);
+            setIsProcessing(false);
           }
         },
         prefill: {
@@ -481,10 +489,10 @@ export default function WalletPage() {
         const custRes = await fetch(`${TALKAR}/billing/razorpay-customer/create`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ 
-            dograh_org_id: dograhOrgId, 
-            name: userName, 
-            email: userEmail 
+          body: JSON.stringify({
+            dograh_org_id: dograhOrgId,
+            name: userName,
+            email: userEmail
           })
         });
         if (custRes.ok) {
@@ -494,13 +502,13 @@ export default function WalletPage() {
       } catch (e) {
         console.warn("Failed to create Razorpay customer ahead of session:", e);
       }
-      
+
       const sessionRes = await fetch(`${TALKAR}/billing/wallet/add-card/session`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dograh_org_id: dograhOrgId })
       });
-      
+
       if (!sessionRes.ok) {
         const errText = await sessionRes.text().catch(() => "");
         let errMsg = "Failed to initiate card setup";
@@ -595,7 +603,7 @@ export default function WalletPage() {
   const handleUpgradeRequest = async (requestedTier: string) => {
     if (!resolvedOrgId) return;
     const dograhOrgId = resolvedOrgId;
-    
+
     setIsRequestingUpgrade(true);
     try {
       const orderRes = await fetch(`${TALKAR}/billing/upgrade/create-order`, {
@@ -603,14 +611,14 @@ export default function WalletPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ dograh_org_id: dograhOrgId, requested_tier: requestedTier })
       });
-      
+
       if (!orderRes.ok) {
         const err = await orderRes.json().catch(() => ({}));
         throw new Error(err.detail || "Failed to switch plan");
       }
-      
+
       const order = await orderRes.json();
-      
+
       if (order.status === "upgraded_from_wallet") {
         alert(`Plan switched to ${requestedTier.charAt(0).toUpperCase() + requestedTier.slice(1)}.`);
         fetch(`${TALKAR}/billing/subscription/by-org/${dograhOrgId}`).then(r => r.json()).then(setSubscription);
@@ -906,9 +914,8 @@ export default function WalletPage() {
                 {subOrgLimits?.monthly_spending_cap_paise && subOrgLimits.monthly_spending_cap_paise > 0 ? (
                   <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
                     <div
-                      className={`h-1.5 rounded-full ${
-                        subOrgLimits.is_blocked_by_cap ? "bg-rose-500" : "bg-primary"
-                      }`}
+                      className={`h-1.5 rounded-full ${subOrgLimits.is_blocked_by_cap ? "bg-rose-500" : "bg-primary"
+                        }`}
                       style={{
                         width: `${Math.min(
                           100,
@@ -1024,11 +1031,10 @@ export default function WalletPage() {
               key={tab.id}
               type="button"
               onClick={() => setWalletTab(tab.id)}
-              className={`pb-2.5 text-xs font-medium whitespace-nowrap transition-colors border-b-2 -mb-px cursor-pointer ${
-                active
+              className={`pb-2.5 text-xs font-medium whitespace-nowrap transition-colors border-b-2 -mb-px cursor-pointer ${active
                   ? "border-orange-500 text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground"
-              }`}
+                }`}
             >
               {tab.label}
             </button>
@@ -1038,304 +1044,302 @@ export default function WalletPage() {
 
       {/* Tab 1: Add Funds & Auto-Recharge */}
       {walletTab === "billing" && (
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left: Add Funds */}
-        <div id="add-funds-card" className="lg:col-span-7 rounded-lg border border-border bg-card p-5 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-semibold text-foreground">Add Funds</h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Top up your workspace balance using UPI, credit cards, or net banking.
-              </p>
-            </div>
-          </div>
-
-          {/* Quick Presets */}
-          <div className="space-y-2">
-            <label className="text-xs font-medium text-muted-foreground">Select Preset Amount</label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {quickPresets.map((amt) => {
-                const isSelected = topupAmount === String(amt);
-                return (
-                  <button
-                    key={amt}
-                    type="button"
-                    onClick={() => setTopupAmount(String(amt))}
-                    className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-all text-center ${
-                      isSelected
-                        ? "border-foreground bg-foreground text-background shadow-xs"
-                        : "border-border/80 hover:border-foreground/40 bg-background text-foreground"
-                    }`}
-                  >
-                    ₹{amt.toLocaleString()}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Custom Input */}
-          <div className="space-y-2">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Left: Add Funds */}
+          <div id="add-funds-card" className="lg:col-span-7 rounded-lg border border-border bg-card p-5 sm:p-6 space-y-5">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-medium text-muted-foreground">Or Enter Custom Amount</label>
-              {isActivationNeeded && (
-                <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
-                  Min. activation deposit: ₹{minTopup.toLocaleString()}
-                </span>
-              )}
-            </div>
-            <div className="relative">
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground font-medium">₹</span>
-              <Input
-                type="number"
-                min={minTopup}
-                value={topupAmount}
-                onChange={(e) => setTopupAmount(e.target.value)}
-                placeholder={`Minimum ₹${minTopup.toLocaleString()}`}
-                className="pl-8 h-10 rounded-lg text-sm bg-background border-border"
-              />
-            </div>
-            {isActivationNeeded && parseInt(topupAmount || "0") < minTopup && (
-              <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
-                A minimum deposit of ₹{minTopup.toLocaleString()} is required to activate your workspace lines.
-              </p>
-            )}
-          </div>
-
-          {/* Optional GSTIN Input for B2B ITC */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-medium text-muted-foreground">GSTIN for Input Tax Credit (Optional)</label>
-              <span className="text-[10px] text-muted-foreground/70">15-char B2B GSTIN</span>
-            </div>
-            <Input
-              type="text"
-              value={buyerGstin}
-              onChange={(e) => setBuyerGstin(e.target.value.toUpperCase())}
-              placeholder="e.g. 20AAACB1234A1Z5"
-              maxLength={15}
-              className="h-10 rounded-lg text-xs uppercase bg-background border-border font-mono tracking-wider"
-            />
-            {buyerGstin.trim().length > 0 && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(buyerGstin.trim()) && (
-              <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
-                Please enter a valid 15-character Indian GSTIN (e.g. 20AAACB1234A1Z5) or leave blank.
-              </p>
-            )}
-          </div>
-
-          {/* Order Summary Breakdown (Tax-Inclusive: 18% GST deducted from checkout total) */}
-          {parsedTopupAmount > 0 && (
-            <div className="rounded-xl border border-border/80 bg-muted/30 p-4 space-y-2.5">
-              <div className="flex justify-between items-center text-xs text-muted-foreground">
-                <span>Amount Payable at Checkout (incl. GST):</span>
-                <span className="font-semibold text-foreground">₹{parsedTopupAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-              </div>
-              <div className="flex justify-between items-center text-xs text-muted-foreground">
-                <span className="flex items-center gap-1.5">
-                  <span>Less 18% GST (ITC Claimable)</span>
-                  <span className="text-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-1.5 py-0.5 rounded font-medium">B2B Eligible</span>
-                </span>
-                <span className="font-semibold text-foreground">-₹{parsedTaxRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-              </div>
-              <div className="h-px w-full bg-border/60 my-1" />
-              <div className="flex justify-between items-center text-sm font-bold">
-                <span>Net Wallet Credits Added:</span>
-                <span className="text-foreground font-black text-base">₹{parsedNetCreditsRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-              </div>
-              <p className="text-[11px] text-muted-foreground/80 pt-1 leading-relaxed">
-                ₹{parsedNetCreditsRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} will be credited to your workspace wallet after payment (₹{parsedTaxRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} GST). A compliant GST tax invoice will be issued immediately upon payment.
-              </p>
-            </div>
-          )}
-
-          {/* Estimated Talk Time Banner */}
-          {estimatedMinutes > 0 && (
-            <div className="rounded-lg bg-muted/40 border border-border/50 p-3 flex items-center justify-between text-xs">
-              <span className="text-muted-foreground">Estimated Call Capacity</span>
-              <span className="font-semibold text-foreground">
-                ~{estimatedMinutes.toLocaleString()} minutes <span className="text-muted-foreground font-normal">at ₹{currentMinuteRate}/min</span>
-              </span>
-            </div>
-          )}
-
-          {/* Submit */}
-          <div className="pt-2 flex flex-col sm:flex-row gap-3">
-            <Button
-              onClick={() => handleTopup(false)}
-              disabled={
-                !topupAmount ||
-                parseInt(topupAmount) < minTopup ||
-                isProcessing ||
-                (buyerGstin.trim().length > 0 && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(buyerGstin.trim()))
-              }
-              className="w-full sm:flex-1 h-10 rounded-lg text-xs font-medium bg-orange-500 hover:bg-orange-600 text-white cursor-pointer"
-            >
-              {isProcessing
-                ? "Opening Checkout..."
-                : isActivationNeeded
-                ? `Pay ₹${parsedTopupAmount > 0 ? parsedTopupAmount.toLocaleString('en-IN') : "0"} & Activate Workspace`
-                : `Pay ₹${parsedTopupAmount > 0 ? parsedTopupAmount.toLocaleString('en-IN') : "0"} Securely (Credits ₹${parsedNetCreditsRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`}
-            </Button>
-          </div>
-        </div>
-
-        {/* Right: Auto-Recharge Settings */}
-        <div className="lg:col-span-5 rounded-lg border border-border bg-card p-5 sm:p-6 space-y-5">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-base font-semibold text-foreground">Auto-Reload</h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Automatically recharge your account when it falls below a threshold.
-              </p>
-            </div>
-            <Switch
-              checked={autoRechargeEnabled}
-              onCheckedChange={setAutoRechargeEnabled}
-              disabled={isSubOrg}
-            />
-          </div>
-
-          {isSubOrg && (
-            <div className="p-3 rounded-lg bg-muted/60 border border-border/50 text-xs text-muted-foreground leading-relaxed">
-              <span className="font-semibold text-foreground">Sub-Organization:</span> Payment methods and auto-reload configurations are centrally managed and billed to your Master Organization.
-            </div>
-          )}
-
-          <div className="space-y-4 pt-1">
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground">Trigger when balance drops below</label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">₹</span>
-                <Input
-                  type="number"
-                  disabled={!autoRechargeEnabled || isSubOrg}
-                  value={threshold}
-                  onChange={(e) => setThreshold(e.target.value)}
-                  className="pl-7 h-9 text-xs rounded-lg bg-background"
-                />
+              <div>
+                <h2 className="text-base font-semibold text-foreground">Add Funds</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Top up your workspace balance using UPI, credit cards, or net banking.
+                </p>
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground">Amount to recharge</label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">₹</span>
-                <Input
-                  type="number"
-                  disabled={!autoRechargeEnabled || isSubOrg}
-                  value={rechargeAmount}
-                  onChange={(e) => setRechargeAmount(e.target.value)}
-                  className="pl-7 h-9 text-xs rounded-lg bg-background"
-                />
-              </div>
-            </div>
-
-            {/* Saved Card Section */}
-            <div className="pt-2 border-t border-border/50">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">Payment Method</span>
-                {isSubOrg ? (
-                  <span className="text-xs text-muted-foreground italic">
-                    Managed by Master Organization
-                  </span>
-                ) : hasSavedCard ? (
-                  <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
-                      <Check className="h-3 w-3" /> Card on file
-                    </span>
+            {/* Quick Presets */}
+            <div className="space-y-2">
+              <label className="text-xs font-medium text-muted-foreground">Select Preset Amount</label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {quickPresets.map((amt) => {
+                  const isSelected = topupAmount === String(amt);
+                  return (
                     <button
+                      key={amt}
                       type="button"
-                      onClick={handleRemoveCard}
-                      className="text-[11px] text-muted-foreground hover:text-destructive underline ml-1"
+                      onClick={() => setTopupAmount(String(amt))}
+                      className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-all text-center ${isSelected
+                          ? "border-foreground bg-foreground text-background shadow-xs"
+                          : "border-border/80 hover:border-foreground/40 bg-background text-foreground"
+                        }`}
                     >
-                      Remove
+                      ₹{amt.toLocaleString()}
                     </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleAddCard(false)}
-                    className="text-xs font-medium text-foreground hover:underline"
-                  >
-                    + Add Card
-                  </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Custom Input */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-muted-foreground">Or Enter Custom Amount</label>
+                {isActivationNeeded && (
+                  <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                    Min. activation deposit: ₹{minTopup.toLocaleString()}
+                  </span>
                 )}
               </div>
+              <div className="relative">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-muted-foreground font-medium">₹</span>
+                <Input
+                  type="number"
+                  min={minTopup}
+                  value={topupAmount}
+                  onChange={(e) => setTopupAmount(e.target.value)}
+                  placeholder={`Minimum ₹${minTopup.toLocaleString()}`}
+                  className="pl-8 h-10 rounded-lg text-sm bg-background border-border"
+                />
+              </div>
+              {isActivationNeeded && parseInt(topupAmount || "0") < minTopup && (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                  A minimum deposit of ₹{minTopup.toLocaleString()} is required to activate your workspace lines.
+                </p>
+              )}
             </div>
 
-            <Button
-              onClick={handleSaveAutoRecharge}
-              disabled={isSubOrg || isSavingRecharge || (autoRechargeEnabled && !hasSavedCard)}
-              variant="outline"
-              className="w-full h-9 rounded-lg text-xs font-medium border-border/80"
-            >
-              {isSubOrg
-                ? "Managed by Master Organization"
-                : isSavingRecharge
-                ? "Saving..."
-                : "Save Auto-Reload Settings"}
-            </Button>
-          </div>
-        </div>
+            {/* Optional GSTIN Input for B2B ITC */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-muted-foreground">GSTIN for Input Tax Credit (Optional)</label>
+                <span className="text-[10px] text-muted-foreground/70">15-char B2B GSTIN</span>
+              </div>
+              <Input
+                type="text"
+                value={buyerGstin}
+                onChange={(e) => setBuyerGstin(e.target.value.toUpperCase())}
+                placeholder="e.g. 20AAACB1234A1Z5"
+                maxLength={15}
+                className="h-10 rounded-lg text-xs uppercase bg-background border-border font-mono tracking-wider"
+              />
+              {buyerGstin.trim().length > 0 && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(buyerGstin.trim()) && (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                  Please enter a valid 15-character Indian GSTIN (e.g. 20AAACB1234A1Z5) or leave blank.
+                </p>
+              )}
+            </div>
 
-        {/* Recent Activity Glance Card */}
-        <div className="lg:col-span-12 rounded-lg border border-border bg-card overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-border flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">Recent Activity</h3>
-              <p className="text-[11px] text-muted-foreground">Latest balance movements</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setWalletTab("transactions")}
-              className="text-xs font-medium text-orange-600 dark:text-orange-400 hover:underline cursor-pointer"
-            >
-              View all →
-            </button>
-          </div>
-          {recentTransactions.length === 0 ? (
-            <div className="px-5 py-8 text-center text-xs text-muted-foreground">
-              No transactions recorded yet.
-            </div>
-          ) : (
-            <div className="divide-y divide-border/60">
-              {recentTransactions.slice(0, 5).map((tx) => {
-                const info = formatTransactionDisplay(tx);
-                return (
-                <div key={tx.id} className="px-5 py-3 flex items-center justify-between gap-4 text-xs hover:bg-muted/20">
-                  <div className="min-w-0 flex items-center gap-3">
-                    <span className="text-muted-foreground shrink-0 tabular-nums w-24">
-                      {new Date(tx.created_at).toLocaleDateString("en-IN", {
-                        day: "numeric",
-                        month: "short",
-                        year: "numeric",
-                      })}
-                    </span>
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium border shrink-0 ${info.badgeClass}`}>
-                      {info.badge}
-                    </span>
-                    <span className="font-medium text-foreground truncate">{info.label}</span>
-                  </div>
-                  <span
-                    className={`font-semibold tabular-nums shrink-0 ${
-                      tx.amount_paise > 0
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-foreground"
-                    }`}
-                  >
-                    {tx.amount_paise > 0 ? "+" : "-"}₹
-                    {(Math.abs(tx.amount_paise) / 100).toLocaleString("en-IN", {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}
-                  </span>
+            {/* Order Summary Breakdown (Tax-Inclusive: 18% GST deducted from checkout total) */}
+            {parsedTopupAmount > 0 && (
+              <div className="rounded-xl border border-border/80 bg-muted/30 p-4 space-y-2.5">
+                <div className="flex justify-between items-center text-xs text-muted-foreground">
+                  <span>Amount Payable at Checkout (incl. GST):</span>
+                  <span className="font-semibold text-foreground">₹{parsedTopupAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                 </div>
-                );
-              })}
+                <div className="flex justify-between items-center text-xs text-muted-foreground">
+                  <span className="flex items-center gap-1.5">
+                    <span>Less 18% GST (ITC Claimable)</span>
+                    <span className="text-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-1.5 py-0.5 rounded font-medium">B2B Eligible</span>
+                  </span>
+                  <span className="font-semibold text-foreground">-₹{parsedTaxRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                </div>
+                <div className="h-px w-full bg-border/60 my-1" />
+                <div className="flex justify-between items-center text-sm font-bold">
+                  <span>Net Wallet Credits Added:</span>
+                  <span className="text-foreground font-black text-base">₹{parsedNetCreditsRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                </div>
+                <p className="text-[11px] text-muted-foreground/80 pt-1 leading-relaxed">
+                  ₹{parsedNetCreditsRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} will be credited to your workspace wallet after payment (₹{parsedTaxRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} GST). A compliant GST tax invoice will be issued immediately upon payment.
+                </p>
+              </div>
+            )}
+
+            {/* Estimated Talk Time Banner */}
+            {estimatedMinutes > 0 && (
+              <div className="rounded-lg bg-muted/40 border border-border/50 p-3 flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">Estimated Call Capacity</span>
+                <span className="font-semibold text-foreground">
+                  ~{estimatedMinutes.toLocaleString()} minutes <span className="text-muted-foreground font-normal">at ₹{currentMinuteRate}/min</span>
+                </span>
+              </div>
+            )}
+
+            {/* Submit */}
+            <div className="pt-2 flex flex-col sm:flex-row gap-3">
+              <Button
+                onClick={() => handleTopup(false)}
+                disabled={
+                  !topupAmount ||
+                  parseInt(topupAmount) < minTopup ||
+                  isProcessing ||
+                  (buyerGstin.trim().length > 0 && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(buyerGstin.trim()))
+                }
+                className="w-full sm:flex-1 h-10 rounded-lg text-xs font-medium bg-orange-500 hover:bg-orange-600 text-white cursor-pointer"
+              >
+                {isProcessing
+                  ? "Opening Checkout..."
+                  : isActivationNeeded
+                    ? `Pay ₹${parsedTopupAmount > 0 ? parsedTopupAmount.toLocaleString('en-IN') : "0"} & Activate Workspace`
+                    : `Pay ₹${parsedTopupAmount > 0 ? parsedTopupAmount.toLocaleString('en-IN') : "0"} Securely (Credits ₹${parsedNetCreditsRupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`}
+              </Button>
             </div>
-          )}
+          </div>
+
+          {/* Right: Auto-Recharge Settings */}
+          <div className="lg:col-span-5 rounded-lg border border-border bg-card p-5 sm:p-6 space-y-5">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-base font-semibold text-foreground">Auto-Reload</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Automatically recharge your account when it falls below a threshold.
+                </p>
+              </div>
+              <Switch
+                checked={autoRechargeEnabled}
+                onCheckedChange={setAutoRechargeEnabled}
+                disabled={isSubOrg}
+              />
+            </div>
+
+            {isSubOrg && (
+              <div className="p-3 rounded-lg bg-muted/60 border border-border/50 text-xs text-muted-foreground leading-relaxed">
+                <span className="font-semibold text-foreground">Sub-Organization:</span> Payment methods and auto-reload configurations are centrally managed and billed to your Master Organization.
+              </div>
+            )}
+
+            <div className="space-y-4 pt-1">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Trigger when balance drops below</label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">₹</span>
+                  <Input
+                    type="number"
+                    disabled={!autoRechargeEnabled || isSubOrg}
+                    value={threshold}
+                    onChange={(e) => setThreshold(e.target.value)}
+                    className="pl-7 h-9 text-xs rounded-lg bg-background"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Amount to recharge</label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">₹</span>
+                  <Input
+                    type="number"
+                    disabled={!autoRechargeEnabled || isSubOrg}
+                    value={rechargeAmount}
+                    onChange={(e) => setRechargeAmount(e.target.value)}
+                    className="pl-7 h-9 text-xs rounded-lg bg-background"
+                  />
+                </div>
+              </div>
+
+              {/* Saved Card Section */}
+              <div className="pt-2 border-t border-border/50">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-muted-foreground">Payment Method</span>
+                  {isSubOrg ? (
+                    <span className="text-xs text-muted-foreground italic">
+                      Managed by Master Organization
+                    </span>
+                  ) : hasSavedCard ? (
+                    <div className="flex items-center gap-2">
+                      <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
+                        <Check className="h-3 w-3" /> Card on file
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleRemoveCard}
+                        className="text-[11px] text-muted-foreground hover:text-destructive underline ml-1"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleAddCard(false)}
+                      className="text-xs font-medium text-foreground hover:underline"
+                    >
+                      + Add Card
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <Button
+                onClick={handleSaveAutoRecharge}
+                disabled={isSubOrg || isSavingRecharge || (autoRechargeEnabled && !hasSavedCard)}
+                variant="outline"
+                className="w-full h-9 rounded-lg text-xs font-medium border-border/80"
+              >
+                {isSubOrg
+                  ? "Managed by Master Organization"
+                  : isSavingRecharge
+                    ? "Saving..."
+                    : "Save Auto-Reload Settings"}
+              </Button>
+            </div>
+          </div>
+
+          {/* Recent Activity Glance Card */}
+          <div className="lg:col-span-12 rounded-lg border border-border bg-card overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-border flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">Recent Activity</h3>
+                <p className="text-[11px] text-muted-foreground">Latest balance movements</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWalletTab("transactions")}
+                className="text-xs font-medium text-orange-600 dark:text-orange-400 hover:underline cursor-pointer"
+              >
+                View all →
+              </button>
+            </div>
+            {recentTransactions.length === 0 ? (
+              <div className="px-5 py-8 text-center text-xs text-muted-foreground">
+                No transactions recorded yet.
+              </div>
+            ) : (
+              <div className="divide-y divide-border/60">
+                {recentTransactions.slice(0, 5).map((tx) => {
+                  const info = formatTransactionDisplay(tx);
+                  return (
+                    <div key={tx.id} className="px-5 py-3 flex items-center justify-between gap-4 text-xs hover:bg-muted/20">
+                      <div className="min-w-0 flex items-center gap-3">
+                        <span className="text-muted-foreground shrink-0 tabular-nums w-24">
+                          {new Date(tx.created_at).toLocaleDateString("en-IN", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </span>
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium border shrink-0 ${info.badgeClass}`}>
+                          {info.badge}
+                        </span>
+                        <span className="font-medium text-foreground truncate">{info.label}</span>
+                      </div>
+                      <span
+                        className={`font-semibold tabular-nums shrink-0 ${tx.amount_paise > 0
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-foreground"
+                          }`}
+                      >
+                        {tx.amount_paise > 0 ? "+" : "-"}₹
+                        {(Math.abs(tx.amount_paise) / 100).toLocaleString("en-IN", {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
-      </div>
       )}
 
       {/* Tab 2: Plan Selection Section */}
@@ -1348,162 +1352,137 @@ export default function WalletPage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Starter Plan */}
-            <div
-              className={`rounded-xl border p-5 flex flex-col justify-between space-y-4 transition-all ${
-                subscription?.tier === "starter"
-                  ? "border-foreground bg-foreground/[0.02]"
-                  : "border-border/70 bg-card hover:border-foreground/30"
-              }`}
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-foreground">Starter</h3>
-                  {subscription?.tier === "starter" ? (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-foreground/[0.08] text-foreground">
-                      Current Plan
-                    </span>
-                  ) : (
-                    <span className="text-xs font-semibold text-muted-foreground">₹6 / min</span>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[
+              {
+                key: "shuru",
+                name: "Shuru",
+                tag: "India · Standard",
+                rate: "₹5",
+                deposit: "Min. ₹5,000 deposit",
+                stack: "Swadeshi Stack",
+                description: "India-first calling for Hindi, Hinglish & Indian English.",
+                features: [
+                  "3 concurrent calling channels",
+                  "1 dedicated phone number",
+                  "Standard pacing (≥ 1.2s)",
+                  "Samajh · Awaaz · Guru",
+                ],
+                highlight: false,
+              },
+              {
+                key: "tez",
+                name: "Tez",
+                tag: "Most Popular",
+                rate: "₹7",
+                deposit: "Min. ₹7,000 deposit",
+                stack: "Swadeshi Pro Stack",
+                description: "Ultra-low latency India calling with ambient audio.",
+                features: [
+                  "10 concurrent calling channels",
+                  "1 dedicated phone number",
+                  "Low latency + Ambient Audio",
+                  "Samajh · Awaaz · Guru",
+                ],
+                highlight: true,
+              },
+              {
+                key: "safar",
+                name: "Safar",
+                tag: "Global · Standard",
+                rate: "₹9",
+                deposit: "Min. ₹8,000 deposit",
+                stack: "Passport Stack",
+                description: "Global calling for US, UK, UAE & international English.",
+                features: [
+                  "5 concurrent calling channels",
+                  "1 dedicated phone number",
+                  "Standard pacing (≥ 1.2s)",
+                  "Clarity · Echo · Guru",
+                ],
+                highlight: false,
+              },
+              {
+                key: "vishwa",
+                name: "Vishwa",
+                tag: "Global · Pro",
+                rate: "₹12",
+                deposit: "Min. ₹10,000 deposit",
+                stack: "Passport Pro Stack",
+                description: "High-speed global calling with ambient audio.",
+                features: [
+                  "15 concurrent calling channels",
+                  "2 dedicated phone numbers",
+                  "Low latency + Ambient Audio",
+                  "Clarity · Echo · Guru",
+                ],
+                highlight: false,
+              },
+            ].map((p) => {
+              const isCurrent = subscription?.tier === p.key;
+              return (
+                <div
+                  key={p.key}
+                  className={`rounded-2xl border p-5 flex flex-col justify-between space-y-5 transition-colors ${isCurrent
+                      ? "border-primary bg-primary/[0.03] ring-1 ring-primary/25"
+                      : p.highlight
+                        ? "border-foreground/40 bg-card shadow-sm"
+                        : "border-border/70 bg-card hover:border-foreground/30"
+                    }`}
+                >
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="rounded-md bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        {p.tag}
+                      </span>
+                      {isCurrent && (
+                        <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-semibold text-primary">
+                          Current Plan
+                        </span>
+                      )}
+                    </div>
+
+                    <div>
+                      <h3 className="text-lg font-bold tracking-tight text-foreground">{p.name}</h3>
+                      <div className="mt-1 flex items-baseline gap-1">
+                        <span className="text-2xl font-bold tracking-tight text-foreground">{p.rate}</span>
+                        <span className="text-xs text-muted-foreground">/ min</span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-muted-foreground">{p.deposit}</div>
+                    </div>
+
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      {p.description}
+                    </p>
+
+                    <div className="rounded-lg bg-muted/50 px-2.5 py-1.5 text-[11px] font-semibold text-foreground">
+                      Includes: {p.stack}
+                    </div>
+
+                    <div className="pt-2 border-t border-border/50 space-y-2 text-xs">
+                      {p.features.map((feat) => (
+                        <div key={feat} className="flex items-center gap-2 text-muted-foreground">
+                          <Check className="h-3.5 w-3.5 text-primary shrink-0" />
+                          <span>{feat}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {!isCurrent && (
+                    <Button
+                      onClick={() => setSelectedTierToSwitch(p.key)}
+                      variant={p.highlight ? "default" : "outline"}
+                      size="sm"
+                      className={`w-full text-xs font-semibold rounded-lg ${p.highlight ? "bg-foreground text-background hover:bg-foreground/90" : ""
+                        }`}
+                    >
+                      Switch to {p.name}
+                    </Button>
                   )}
                 </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Best for initial inbound coverage, appointment booking, and qualifying leads.
-                </p>
-                <div className="pt-2 border-t border-border/40 space-y-2 text-xs">
-                  <div className="flex items-center gap-2 text-muted-foreground">
-                    <Check className="h-3.5 w-3.5 text-foreground" />
-                    <span>2 concurrent calling channels</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-muted-foreground">
-                    <Check className="h-3.5 w-3.5 text-foreground" />
-                    <span>1 dedicated phone number</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-muted-foreground">
-                    <Check className="h-3.5 w-3.5 text-foreground" />
-                    <span>Standard English & Hindi</span>
-                  </div>
-                </div>
-              </div>
-
-              {subscription?.tier !== "starter" && (
-                <Button
-                  onClick={() => setSelectedTierToSwitch("starter")}
-                  variant="outline"
-                  size="sm"
-                  className="w-full text-xs font-medium rounded-lg"
-                >
-                  Switch to Starter
-                </Button>
-              )}
-            </div>
-
-            {/* Growth Plan */}
-            <div
-              className={`rounded-xl border p-5 flex flex-col justify-between space-y-4 transition-all ${
-                subscription?.tier === "growth"
-                  ? "border-foreground bg-foreground/[0.02]"
-                  : "border-border/70 bg-card hover:border-foreground/30"
-              }`}
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-foreground">Growth</h3>
-                  {subscription?.tier === "growth" ? (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-foreground/[0.08] text-foreground">
-                      Current Plan
-                    </span>
-                  ) : (
-                    <span className="text-xs font-semibold text-muted-foreground">₹6 / min</span>
-                  )}
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Engineered for Indian multilingual conversations with ultra-low voice latency.
-                </p>
-                <div className="pt-2 border-t border-border/40 space-y-2 text-xs">
-                  <div className="flex items-center gap-2 text-muted-foreground">
-                    <Check className="h-3.5 w-3.5 text-foreground" />
-                    <span>2 concurrent calling channels</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-muted-foreground">
-                    <Check className="h-3.5 w-3.5 text-foreground" />
-                    <span>100+ Indian regional language accents</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-muted-foreground">
-                    <Check className="h-3.5 w-3.5 text-foreground" />
-                    <span>Instant interruption handling</span>
-                  </div>
-                </div>
-              </div>
-
-              {subscription?.tier !== "growth" && (
-                <Button
-                  onClick={() => setSelectedTierToSwitch("growth")}
-                  variant="outline"
-                  size="sm"
-                  className="w-full text-xs font-medium rounded-lg"
-                >
-                  Switch to Growth
-                </Button>
-              )}
-            </div>
-
-            {/* Pro Plan */}
-            <div
-              className={`rounded-xl border p-5 flex flex-col justify-between space-y-4 transition-all ${
-                subscription?.tier === "pro"
-                  ? "border-foreground bg-foreground/[0.02]"
-                  : "border-border/70 bg-card hover:border-foreground/30"
-              }`}
-            >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <h3 className="text-sm font-semibold text-foreground">Pro</h3>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded-sm bg-foreground text-background font-medium">
-                      High Volume
-                    </span>
-                  </div>
-                  {subscription?.tier === "pro" ? (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-foreground/[0.08] text-foreground">
-                      Current Plan
-                    </span>
-                  ) : (
-                    <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                      ₹18 / min
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Best rates and high concurrent lines for scaled outbound or high-traffic inbound.
-                </p>
-                <div className="pt-2 border-t border-border/40 space-y-2 text-xs">
-                  <div className="flex items-center gap-2 text-muted-foreground">
-                    <Check className="h-3.5 w-3.5 text-foreground" />
-                    <span>10 concurrent calling channels</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-muted-foreground">
-                    <Check className="h-3.5 w-3.5 text-foreground" />
-                    <span>2 premium phone numbers included</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-muted-foreground">
-                    <Check className="h-3.5 w-3.5 text-foreground" />
-                    <span>Premium voice rate (₹18/min)</span>
-                  </div>
-                </div>
-              </div>
-
-              {subscription?.tier !== "pro" && (
-                <Button
-                  onClick={() => setSelectedTierToSwitch("pro")}
-                  size="sm"
-                  className="w-full text-xs font-medium rounded-lg bg-foreground text-background hover:bg-foreground/90"
-                >
-                  Switch to Pro
-                </Button>
-              )}
-            </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -1606,228 +1585,226 @@ export default function WalletPage() {
 
       {/* Tab: Transactions */}
       {walletTab === "transactions" && (
-      <div className="rounded-lg border border-border bg-card p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/60">
-          <div>
-            <h2 className="text-base font-semibold text-foreground">Transaction History</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Deposits, call deductions, refunds, and credits
-            </p>
-          </div>
+        <div className="rounded-lg border border-border bg-card p-5 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/60">
+            <div>
+              <h2 className="text-base font-semibold text-foreground">Transaction History</h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Deposits, call deductions, refunds, and credits
+              </p>
+            </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: "all", label: "All" },
-                { id: "top_up", label: "Deposits" },
-                { id: "call_deduction", label: "Call Usage" },
-                { id: "refund", label: "Refunds" },
-                { id: "grant", label: "Grants" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => {
-                  setFilter(opt.id);
-                  setPage(1);
-                }}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-                  filter === opt.id
-                    ? "bg-foreground text-background"
-                    : "bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted"
-                }`}
-              >
-                <span>{opt.label}</span>
-                <span className={`text-[10px] tabular-nums ${filter === opt.id ? "opacity-75" : "text-muted-foreground"}`}>
-                  {txCounts[opt.id]}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow className="border-border/40 hover:bg-transparent">
-                <TableHead className="text-xs font-medium text-muted-foreground py-3">Date &amp; Time</TableHead>
-                <TableHead className="text-xs font-medium text-muted-foreground py-3">Type</TableHead>
-                <TableHead className="text-xs font-medium text-muted-foreground py-3">Description</TableHead>
-                <TableHead className="text-xs font-medium text-muted-foreground py-3 text-right">Amount</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {currentTransactions.map((tx) => {
-                const info = formatTransactionDisplay(tx);
-                return (
-                <TableRow key={tx.id} className="border-border/30 hover:bg-muted/20">
-                  <TableCell className="text-xs text-muted-foreground py-3 whitespace-nowrap tabular-nums">
-                    {new Date(tx.created_at).toLocaleString("en-IN", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })}
-                  </TableCell>
-                  <TableCell className="py-3 whitespace-nowrap">
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium border ${info.badgeClass}`}>
-                      {info.badge}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-xs font-medium text-foreground py-3">
-                    {info.label}
-                  </TableCell>
-                  <TableCell
-                    className={`text-xs font-semibold text-right py-3 tabular-nums ${
-                      tx.amount_paise > 0
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-foreground"
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "all", label: "All" },
+                  { id: "top_up", label: "Deposits" },
+                  { id: "call_deduction", label: "Call Usage" },
+                  { id: "refund", label: "Refunds" },
+                  { id: "grant", label: "Grants" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setFilter(opt.id);
+                    setPage(1);
+                  }}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 ${filter === opt.id
+                      ? "bg-foreground text-background"
+                      : "bg-muted/50 text-muted-foreground hover:text-foreground hover:bg-muted"
                     }`}
-                  >
-                    {tx.amount_paise > 0 ? "+" : "-"}₹
-                    {(Math.abs(tx.amount_paise) / 100).toLocaleString("en-IN", {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2
-                    })}
-                  </TableCell>
-                </TableRow>
-                );
-              })}
-              {isLoadingTx ? (
-                <TableRow>
-                  <TableCell colSpan={4} className="text-center text-xs text-muted-foreground py-8">
-                    Loading transactions...
-                  </TableCell>
-                </TableRow>
-              ) : currentTransactions.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={4} className="text-center text-xs text-muted-foreground py-8">
-                    {txCounts.all === 0
-                      ? "No transactions recorded yet."
-                      : "No transactions match this filter."}
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </div>
-
-        {totalPages > 1 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/40 text-xs">
-            <span className="text-muted-foreground tabular-nums">
-              Page {page} of {totalPages} ({txTotal.toLocaleString()} total)
-            </span>
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage(1)}
-                disabled={page === 1 || isLoadingTx}
-                className="h-7 text-xs px-2"
-              >
-                First
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={page === 1 || isLoadingTx}
-                className="h-7 text-xs"
-              >
-                Previous
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                disabled={page === totalPages || isLoadingTx}
-                className="h-7 text-xs"
-              >
-                Next
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setPage(totalPages)}
-                disabled={page === totalPages || isLoadingTx}
-                className="h-7 text-xs px-2"
-              >
-                Last
-              </Button>
+                >
+                  <span>{opt.label}</span>
+                  <span className={`text-[10px] tabular-nums ${filter === opt.id ? "opacity-75" : "text-muted-foreground"}`}>
+                    {txCounts[opt.id]}
+                  </span>
+                </button>
+              ))}
             </div>
           </div>
-        )}
-      </div>
+
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow className="border-border/40 hover:bg-transparent">
+                  <TableHead className="text-xs font-medium text-muted-foreground py-3">Date &amp; Time</TableHead>
+                  <TableHead className="text-xs font-medium text-muted-foreground py-3">Type</TableHead>
+                  <TableHead className="text-xs font-medium text-muted-foreground py-3">Description</TableHead>
+                  <TableHead className="text-xs font-medium text-muted-foreground py-3 text-right">Amount</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {currentTransactions.map((tx) => {
+                  const info = formatTransactionDisplay(tx);
+                  return (
+                    <TableRow key={tx.id} className="border-border/30 hover:bg-muted/20">
+                      <TableCell className="text-xs text-muted-foreground py-3 whitespace-nowrap tabular-nums">
+                        {new Date(tx.created_at).toLocaleString("en-IN", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
+                      </TableCell>
+                      <TableCell className="py-3 whitespace-nowrap">
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium border ${info.badgeClass}`}>
+                          {info.badge}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-xs font-medium text-foreground py-3">
+                        {info.label}
+                      </TableCell>
+                      <TableCell
+                        className={`text-xs font-semibold text-right py-3 tabular-nums ${tx.amount_paise > 0
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-foreground"
+                          }`}
+                      >
+                        {tx.amount_paise > 0 ? "+" : "-"}₹
+                        {(Math.abs(tx.amount_paise) / 100).toLocaleString("en-IN", {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2
+                        })}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+                {isLoadingTx ? (
+                  <TableRow>
+                    <TableCell colSpan={4} className="text-center text-xs text-muted-foreground py-8">
+                      Loading transactions...
+                    </TableCell>
+                  </TableRow>
+                ) : currentTransactions.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={4} className="text-center text-xs text-muted-foreground py-8">
+                      {txCounts.all === 0
+                        ? "No transactions recorded yet."
+                        : "No transactions match this filter."}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          {totalPages > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/40 text-xs">
+              <span className="text-muted-foreground tabular-nums">
+                Page {page} of {totalPages} ({txTotal.toLocaleString()} total)
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage(1)}
+                  disabled={page === 1 || isLoadingTx}
+                  className="h-7 text-xs px-2"
+                >
+                  First
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page === 1 || isLoadingTx}
+                  className="h-7 text-xs"
+                >
+                  Previous
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={page === totalPages || isLoadingTx}
+                  className="h-7 text-xs"
+                >
+                  Next
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage(totalPages)}
+                  disabled={page === totalPages || isLoadingTx}
+                  className="h-7 text-xs px-2"
+                >
+                  Last
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
       )}
 
       {/* Tab: Tax Invoices */}
       {walletTab === "invoices" && (
-      <div className="rounded-lg border border-border bg-card p-5 sm:p-6 space-y-4">
-        <div className="pb-3 border-b border-border/60">
-          <h2 className="text-base font-semibold text-foreground">Tax Invoices</h2>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Download GST-compliant PDF receipts for your deposits
-          </p>
-        </div>
+        <div className="rounded-lg border border-border bg-card p-5 sm:p-6 space-y-4">
+          <div className="pb-3 border-b border-border/60">
+            <h2 className="text-base font-semibold text-foreground">Tax Invoices</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Download GST-compliant PDF receipts for your deposits
+            </p>
+          </div>
 
-        <div className="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow className="border-border/40 hover:bg-transparent">
-                <TableHead className="text-xs font-medium text-muted-foreground py-3">Date</TableHead>
-                <TableHead className="text-xs font-medium text-muted-foreground py-3">Invoice Number</TableHead>
-                <TableHead className="text-xs font-medium text-muted-foreground py-3">Amount</TableHead>
-                <TableHead className="text-xs font-medium text-muted-foreground py-3">Status</TableHead>
-                <TableHead className="text-xs font-medium text-muted-foreground py-3 text-right">Receipt</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {invoices.map((inv) => (
-                <TableRow key={inv.id} className="border-border/30 hover:bg-muted/20">
-                  <TableCell className="text-xs text-muted-foreground py-3">
-                    {new Date(inv.created_at).toLocaleDateString("en-IN", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric"
-                    })}
-                  </TableCell>
-                  <TableCell className="text-xs font-mono text-foreground py-3">
-                    {inv.invoice_number}
-                  </TableCell>
-                  <TableCell className="text-xs font-semibold text-foreground py-3 tabular-nums">
-                    ₹{(inv.amount_paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                  </TableCell>
-                  <TableCell className="text-xs py-3">
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                      {inv.status}
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-right py-3">
-                    <a
-                      href={`/invoice/${inv.id}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
-                    >
-                      <Download className="h-3 w-3" />
-                      <span>PDF</span>
-                    </a>
-                  </TableCell>
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow className="border-border/40 hover:bg-transparent">
+                  <TableHead className="text-xs font-medium text-muted-foreground py-3">Date</TableHead>
+                  <TableHead className="text-xs font-medium text-muted-foreground py-3">Invoice Number</TableHead>
+                  <TableHead className="text-xs font-medium text-muted-foreground py-3">Amount</TableHead>
+                  <TableHead className="text-xs font-medium text-muted-foreground py-3">Status</TableHead>
+                  <TableHead className="text-xs font-medium text-muted-foreground py-3 text-right">Receipt</TableHead>
                 </TableRow>
-              ))}
-              {invoices.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-center text-xs text-muted-foreground py-8">
-                    No invoices generated yet.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {invoices.map((inv) => (
+                  <TableRow key={inv.id} className="border-border/30 hover:bg-muted/20">
+                    <TableCell className="text-xs text-muted-foreground py-3">
+                      {new Date(inv.created_at).toLocaleDateString("en-IN", {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric"
+                      })}
+                    </TableCell>
+                    <TableCell className="text-xs font-mono text-foreground py-3">
+                      {inv.invoice_number}
+                    </TableCell>
+                    <TableCell className="text-xs font-semibold text-foreground py-3 tabular-nums">
+                      ₹{(inv.amount_paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                    </TableCell>
+                    <TableCell className="text-xs py-3">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                        {inv.status}
+                      </span>
+                    </TableCell>
+                    <TableCell className="text-right py-3">
+                      <a
+                        href={`/invoice/${inv.id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+                      >
+                        <Download className="h-3 w-3" />
+                        <span>PDF</span>
+                      </a>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {invoices.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-center text-xs text-muted-foreground py-8">
+                      No invoices generated yet.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
         </div>
-      </div>
       )}
 
       {/* Switch Plan Confirmation Modal */}

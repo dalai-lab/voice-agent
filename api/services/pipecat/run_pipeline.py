@@ -323,7 +323,7 @@ def _create_non_realtime_user_turn_start_strategies(
 
 
 def _create_non_realtime_user_turn_stop_strategies(
-    run_configs: dict, *, uses_external_turns: bool
+    run_configs: dict, *, uses_external_turns: bool, stack_tier: str | None = None
 ):
     """Return user turn stop strategies for non-realtime pipelines."""
 
@@ -335,6 +335,8 @@ def _create_non_realtime_user_turn_stop_strategies(
             "turn_silence_timeout_secs", DEFAULT_TURN_SILENCE_TIMEOUT_SECS
         )
     )
+    if stack_tier == "standard":
+        silence_secs = max(silence_secs, 1.2)
 
     if run_configs.get("turn_stop_strategy") == "turn_analyzer":
         smart_turn_params = SmartTurnParams(
@@ -519,6 +521,7 @@ async def _run_pipeline_telephony_impl(
     # values into _run_pipeline so it doesn't fetch them again.
     from api.services.configuration.ai_model_configuration import (
         get_effective_ai_model_configuration_for_workflow,
+        get_effective_stack_tier_for_workflow,
     )
 
     run_configs = workflow_run.definition.workflow_configurations or {}
@@ -526,6 +529,12 @@ async def _run_pipeline_telephony_impl(
         organization_id=workflow.organization_id,
         workflow_configurations=run_configs,
     )
+    stack_tier = await get_effective_stack_tier_for_workflow(
+        organization_id=workflow.organization_id,
+        workflow_configurations=run_configs,
+    )
+    if stack_tier == "standard":
+        ambient_noise_config = None
     is_realtime = bool(user_config.is_realtime and user_config.realtime is not None)
 
     spec = telephony_registry.get(provider_name)
@@ -641,6 +650,7 @@ async def _run_pipeline_smallwebrtc_impl(
     # reuses these via kwargs so we don't fetch twice.
     from api.services.configuration.ai_model_configuration import (
         get_effective_ai_model_configuration_for_workflow,
+        get_effective_stack_tier_for_workflow,
     )
 
     workflow_run = await db_client.get_workflow_run(workflow_run_id, **workflow_scope)
@@ -659,6 +669,12 @@ async def _run_pipeline_smallwebrtc_impl(
         organization_id=workflow.organization_id if workflow else None,
         workflow_configurations=run_configs,
     )
+    stack_tier = await get_effective_stack_tier_for_workflow(
+        organization_id=workflow.organization_id if workflow else None,
+        workflow_configurations=run_configs,
+    )
+    if stack_tier == "standard":
+        ambient_noise_config = None
     is_realtime = bool(user_config.is_realtime and user_config.realtime is not None)
 
     transport = await create_webrtc_transport(
@@ -849,17 +865,23 @@ async def _run_pipeline_impl(
 
     # Resolve model overrides from the version onto global org config (skip
     # when the caller already resolved it).
-    if resolved_user_config is None:
-        from api.services.configuration.ai_model_configuration import (
-            get_effective_ai_model_configuration_for_workflow,
-        )
+    from api.services.configuration.ai_model_configuration import (
+        get_effective_ai_model_configuration_for_workflow,
+        get_effective_stack_tier_for_workflow,
+    )
 
+    if resolved_user_config is None:
         user_config = await get_effective_ai_model_configuration_for_workflow(
             organization_id=workflow.organization_id,
             workflow_configurations=run_configs,
         )
     else:
         user_config = resolved_user_config
+
+    stack_tier = await get_effective_stack_tier_for_workflow(
+        organization_id=workflow.organization_id,
+        workflow_configurations=run_configs,
+    )
 
     workflow_graph = WorkflowGraph(
         ReactFlowDTO.model_validate(run_workflow_json),
@@ -1202,6 +1224,7 @@ async def _run_pipeline_impl(
         user_turn_stop_strategies = _create_non_realtime_user_turn_stop_strategies(
             run_configs,
             uses_external_turns=uses_external_turns,
+            stack_tier=stack_tier,
         )
         user_turn_strategies = UserTurnStrategies(
             start=user_turn_start_strategies,

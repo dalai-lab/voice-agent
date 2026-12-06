@@ -107,6 +107,25 @@ async def get_effective_ai_model_configuration_for_workflow(
     )
 
 
+async def get_effective_stack_tier_for_workflow(
+    *,
+    organization_id: int | None,
+    workflow_configurations: dict | None,
+) -> Literal["standard", "pro"] | None:
+    """Return 'standard', 'pro', or None (custom) for the effective config."""
+    workflow_configurations = workflow_configurations or {}
+    v2_override = workflow_configurations.get(
+        WORKFLOW_MODEL_CONFIGURATION_V2_OVERRIDE_KEY
+    )
+    if isinstance(v2_override, dict):
+        tier = v2_override.get("stack_tier")
+        return tier if tier in ("standard", "pro") else None
+
+    org_v2 = await get_organization_ai_model_configuration_v2(organization_id)
+    tier = getattr(org_v2, "stack_tier", None) if org_v2 is not None else None
+    return tier if tier in ("standard", "pro") else None
+
+
 async def get_organization_ai_model_configuration_v2(
     organization_id: int | None,
 ) -> OrganizationAIModelConfigurationV2 | None:

@@ -24,6 +24,7 @@ import {
     AIModelConfigurationV2Editor,
     type ModelConfigurationDefaultsV2,
 } from "@/components/AIModelConfigurationV2Editor";
+import { TalkarStackConfigurator } from "@/components/TalkarStackConfigurator";
 import { FlowEdge, FlowNode } from "@/components/flow/types";
 import { LLMConfigSelector } from "@/components/LLMConfigSelector";
 import SpinLoader from "@/components/SpinLoader";
@@ -292,6 +293,7 @@ function GeneralSection({
     enableDtmf,
     onSave,
     activeSubsection = "general",
+    isStandardStackTier = false,
 }: {
     workflowConfigurations: WorkflowConfigurations;
     workflowName: string;
@@ -299,6 +301,7 @@ function GeneralSection({
     enableDtmf: boolean;
     onSave: (configurations: WorkflowConfigurations, workflowName: string, enableDtmf?: boolean) => Promise<void>;
     activeSubsection?: "general" | "turn_detection" | "ambient" | "ai_context";
+    isStandardStackTier?: boolean;
 }) {
     const { externalPbxIntegrationsEnabled } = useOrgConfig();
     const [name, setName] = useState(workflowName);
@@ -668,13 +671,19 @@ function GeneralSection({
                                 <Label htmlFor="ambient-noise-enabled" className="text-sm">Use Ambient Noise</Label>
                                 <Switch
                                     id="ambient-noise-enabled"
-                                    checked={ambientNoiseConfig.enabled}
+                                    disabled={isStandardStackTier}
+                                    checked={isStandardStackTier ? false : ambientNoiseConfig.enabled}
                                     onCheckedChange={(checked) =>
                                         setAmbientNoiseConfig((prev) => ({ ...prev, enabled: checked }))
                                     }
                                 />
                             </div>
-                            {ambientNoiseConfig.enabled && (
+                            {isStandardStackTier && (
+                                <p className="text-xs text-amber-600 dark:text-amber-400">
+                                    Locked by Standard stack (Swadeshi / Passport). Switch to Pro or Custom in Models to enable Ambient Noise.
+                                </p>
+                            )}
+                            {!isStandardStackTier && ambientNoiseConfig.enabled && (
                                 <div className="space-y-4">
                                     <div className="space-y-2">
                                         <Label htmlFor="ambient-volume" className="text-xs">Volume</Label>
@@ -811,16 +820,16 @@ function GeneralSection({
                                         </Tooltip>
                                     </Label>
                                     <span className="text-xs font-mono font-medium text-orange-500 bg-orange-500/10 border border-orange-500/20 px-2 py-0.5 rounded-md tabular-nums">
-                                        {turnSilenceTimeoutSecs.toFixed(2)}s · {getPacingLabel(turnSilenceTimeoutSecs)}
+                                        {(isStandardStackTier ? Math.max(turnSilenceTimeoutSecs, 1.2) : turnSilenceTimeoutSecs).toFixed(2)}s · {getPacingLabel(isStandardStackTier ? Math.max(turnSilenceTimeoutSecs, 1.2) : turnSilenceTimeoutSecs)}
                                     </span>
                                 </div>
                                 <input
                                     id="turn_silence_timeout_secs"
                                     type="range"
-                                    min="0.3"
+                                    min={isStandardStackTier ? "1.2" : "0.3"}
                                     max="2.5"
                                     step="0.05"
-                                    value={turnSilenceTimeoutSecs}
+                                    value={isStandardStackTier ? Math.max(turnSilenceTimeoutSecs, 1.2) : turnSilenceTimeoutSecs}
                                     onChange={(e) => {
                                         const val = parseFloat(e.target.value);
                                         setTurnSilenceTimeoutSecs(val);
@@ -828,10 +837,15 @@ function GeneralSection({
                                     className="w-full accent-orange-500 h-1.5 bg-muted rounded-lg cursor-pointer"
                                 />
                                 <div className="flex justify-between text-[10px] text-muted-foreground px-0.5">
-                                    <span>0.3s (Snappy)</span>
+                                    <span>{isStandardStackTier ? "1.2s (Standard Min)" : "0.3s (Snappy)"}</span>
                                     <span>0.8s (Natural)</span>
                                     <span>2.5s (Relaxed)</span>
                                 </div>
+                                {isStandardStackTier && (
+                                    <p className="text-xs text-amber-600 dark:text-amber-400">
+                                        Minimum 1.20s enforced by Standard stack. Switch to Pro or Custom in Models for lower latency.
+                                    </p>
+                                )}
                             </div>
 
                             {/* Detection Strategy */}
@@ -2224,9 +2238,12 @@ function WorkflowModelOverridesSection({
     modelConfigurationLoading: boolean;
     modelConfigurationError: string | null;
 }) {
+    const routeParams = useParams();
+    const workflowId = Number(routeParams?.workflowId);
     const savedV2Override = workflowConfigurations.model_configuration_v2_override;
     const hasSavedModelOverride = Boolean(savedV2Override || workflowConfigurations.model_overrides);
     const [overrideEnabled, setOverrideEnabled] = useState(Boolean(savedV2Override));
+    const [modelOverrideTab, setModelOverrideTab] = useState<"raw" | "stacks">("raw");
     const [isRemovingOverride, setIsRemovingOverride] = useState(false);
 
     useEffect(() => {
@@ -2311,21 +2328,65 @@ function WorkflowModelOverridesSection({
                         </div>
 
                         {overrideEnabled ? (
-                            <AIModelConfigurationV2Editor
-                                defaults={modelConfigurationDefaults}
-                                configuration={
-                                    (savedV2Override as OrganizationAiModelConfigurationV2 | undefined)
-                                    || (organizationModelConfiguration.configuration as OrganizationAiModelConfigurationV2 | null)
-                                }
-                                effectiveConfiguration={
-                                    savedV2Override
-                                        ? null
-                                        : organizationModelConfiguration.effective_configuration
-                                }
-                                pricing={modelConfigurationPricing}
-                                submitLabel="Save Model Override"
-                                onSave={saveV2Override}
-                            />
+                            <div className="space-y-4">
+                                <div className="inline-flex rounded-lg border bg-muted p-1">
+                                    <button
+                                        type="button"
+                                        onClick={() => setModelOverrideTab("raw")}
+                                        className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                                            modelOverrideTab === "raw"
+                                                ? "bg-background text-foreground shadow-sm"
+                                                : "text-muted-foreground hover:text-foreground"
+                                        }`}
+                                    >
+                                        AI Models Configuration
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setModelOverrideTab("stacks")}
+                                        className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                                            modelOverrideTab === "stacks"
+                                                ? "bg-background text-foreground shadow-sm"
+                                                : "text-muted-foreground hover:text-foreground"
+                                        }`}
+                                    >
+                                        Talkar Stacks
+                                    </button>
+                                </div>
+
+                                {modelOverrideTab === "raw" ? (
+                                    <AIModelConfigurationV2Editor
+                                        defaults={modelConfigurationDefaults}
+                                        configuration={
+                                            (savedV2Override as OrganizationAiModelConfigurationV2 | undefined)
+                                            || (organizationModelConfiguration.configuration as OrganizationAiModelConfigurationV2 | null)
+                                        }
+                                        effectiveConfiguration={
+                                            savedV2Override
+                                                ? null
+                                                : organizationModelConfiguration.effective_configuration
+                                        }
+                                        pricing={modelConfigurationPricing}
+                                        submitLabel="Save Model Override"
+                                        onSave={saveV2Override}
+                                    />
+                                ) : (
+                                    <TalkarStackConfigurator
+                                        defaults={modelConfigurationDefaults}
+                                        configuration={
+                                            (savedV2Override as OrganizationAiModelConfigurationV2 | undefined)
+                                            || (organizationModelConfiguration.configuration as OrganizationAiModelConfigurationV2 | null)
+                                        }
+                                        effectiveConfiguration={
+                                            (savedV2Override as OrganizationAiModelConfigurationV2 | undefined)
+                                            || organizationModelConfiguration.effective_configuration
+                                        }
+                                        onSave={saveV2Override}
+                                        workflowId={Number.isFinite(workflowId) ? workflowId : undefined}
+                                        onEnableCustom={() => setModelOverrideTab("raw")}
+                                    />
+                                )}
+                            </div>
                         ) : (
                             <div className="rounded-md border bg-muted/20 p-4">
                                 <p className="text-sm text-muted-foreground">
@@ -2690,6 +2751,13 @@ function WorkflowSettingsInner({
                                         enableDtmf={(workflow as any).enable_dtmf ?? false}
                                         onSave={saveWorkflowConfigurations}
                                         activeSubsection={activeSection}
+                                        isStandardStackTier={
+                                            ((
+                                                (resolvedWorkflowConfigurationsForRender.model_configuration_v2_override as Record<string, unknown> | undefined) ??
+                                                (organizationModelConfiguration?.configuration as Record<string, unknown> | null | undefined) ??
+                                                (organizationModelConfiguration?.effective_configuration as Record<string, unknown> | undefined)
+                                            )?.stack_tier) === "standard"
+                                        }
                                     />
                                 )}
 

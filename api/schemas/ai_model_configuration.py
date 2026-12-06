@@ -107,6 +107,7 @@ class OrganizationAIModelConfigurationV2(BaseModel):
     mode: Literal["dograh", "byok"]
     dograh: DograhManagedAIModelConfiguration | None = None
     byok: BYOKAIModelConfiguration | None = None
+    stack_tier: Literal["standard", "pro"] | None = None
 
     @model_validator(mode="after")
     def validate_selected_mode(self):

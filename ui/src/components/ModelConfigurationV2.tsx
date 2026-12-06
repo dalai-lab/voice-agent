@@ -14,6 +14,7 @@ import type {
     OrganizationAiModelConfigurationV2,
 } from "@/client/types.gen";
 import { AIModelConfigurationV2Editor, type ModelConfigurationDefaultsV2 } from "@/components/AIModelConfigurationV2Editor";
+import { TalkarStackConfigurator } from "@/components/TalkarStackConfigurator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useUserConfig } from "@/context/UserConfigContext";
 import { detailFromError } from "@/lib/apiError";
@@ -31,6 +32,7 @@ export default function ModelConfigurationV2({ docsUrl }: { docsUrl?: string }) 
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
+    const [activeTab, setActiveTab] = useState<"raw" | "stacks">("raw");
 
     useEffect(() => {
         if (auth.loading || !auth.user || hasFetched.current) return;
@@ -132,13 +134,50 @@ export default function ModelConfigurationV2({ docsUrl }: { docsUrl?: string }) 
             )}
 
             {defaults && response && (
-                <AIModelConfigurationV2Editor
-                    defaults={defaults}
-                    configuration={response.configuration}
-                    effectiveConfiguration={response.effective_configuration}
-                    pricing={pricing}
-                    onSave={saveConfiguration}
-                />
+                <div className="space-y-4">
+                    <div className="inline-flex rounded-lg border bg-muted p-1">
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab("raw")}
+                            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                                activeTab === "raw"
+                                    ? "bg-background text-foreground shadow-sm"
+                                    : "text-muted-foreground hover:text-foreground"
+                            }`}
+                        >
+                            AI Models Configuration
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab("stacks")}
+                            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                                activeTab === "stacks"
+                                    ? "bg-background text-foreground shadow-sm"
+                                    : "text-muted-foreground hover:text-foreground"
+                            }`}
+                        >
+                            Talkar Stacks
+                        </button>
+                    </div>
+
+                    {activeTab === "raw" ? (
+                        <AIModelConfigurationV2Editor
+                            defaults={defaults}
+                            configuration={response.configuration}
+                            effectiveConfiguration={response.effective_configuration}
+                            pricing={pricing}
+                            onSave={saveConfiguration}
+                        />
+                    ) : (
+                        <TalkarStackConfigurator
+                            defaults={defaults}
+                            configuration={response.configuration}
+                            effectiveConfiguration={response.effective_configuration}
+                            onSave={saveConfiguration}
+                            onEnableCustom={() => setActiveTab("raw")}
+                        />
+                    )}
+                </div>
             )}
         </div>
     );

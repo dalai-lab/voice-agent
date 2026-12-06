@@ -1,5 +1,6 @@
+import os
 from copy import deepcopy
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from loguru import logger
@@ -9,6 +10,8 @@ from api.constants import (
     DEFAULT_CAMPAIGN_RETRY_CONFIG,
     DEFAULT_ORG_CONCURRENCY_LIMIT,
     DEPLOYMENT_MODE,
+    TALKAR_BILLING_API_TOKEN,
+    TALKAR_SERVICE_URL,
 )
 from api.db import db_client
 from api.db.models import UserModel
@@ -447,6 +450,300 @@ async def save_model_configuration_v2(
     )
 
 
+class ApplyTalkarStackRequest(BaseModel):
+    stack: Literal["swadeshi", "swadeshi_pro", "passport", "passport_pro"]
+    workflow_id: int | None = None
+
+
+async def _fetch_talkar_service_stack_keys(stack: str) -> dict[str, str]:
+    """Fetch managed stack keys server-to-server from talkar-service."""
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.post(
+                f"{TALKAR_SERVICE_URL}/customers/internal/stack-keys",
+                json={"stack": stack},
+                headers={"Authorization": f"Bearer {TALKAR_BILLING_API_TOKEN}"},
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                if isinstance(data, dict):
+                    return {str(k): str(v or "") for k, v in data.items()}
+            logger.warning(
+                f"talkar-service /customers/internal/stack-keys returned {resp.status_code}"
+            )
+    except Exception as exc:
+        logger.warning(f"Failed to fetch stack keys from talkar-service: {exc}")
+    return {}
+
+
+def _resolve_platform_or_existing_key(
+    existing_service: dict[str, Any] | None,
+    expected_provider: str,
+    service_key: str,
+    env_names: tuple[str, ...],
+) -> str:
+    if (
+        isinstance(existing_service, dict)
+        and existing_service.get("provider") == expected_provider
+        and isinstance(existing_service.get("api_key"), str)
+        and existing_service["api_key"]
+    ):
+        return existing_service["api_key"]
+    if service_key:
+        return service_key
+    for env_name in env_names:
+        val = os.getenv(env_name, "").strip()
+        if val:
+            return val
+    return ""
+
+
+@router.post(
+    "/model-configurations/v2/apply-stack",
+    response_model=OrganizationAIModelConfigurationResponse,
+)
+async def apply_talkar_stack_v2(
+    request: ApplyTalkarStackRequest,
+    user: UserModel = Depends(get_user_with_selected_organization),
+):
+    """Apply a branded Talkar stack (Swadeshi or Passport) using server-side managed keys."""
+    organization_id = user.selected_organization_id
+    wf = None
+    draft = None
+    base_configs: dict[str, Any] | None = None
+    if request.workflow_id is not None:
+        wf = await db_client.get_workflow(request.workflow_id, organization_id=organization_id)
+        if not wf:
+            raise HTTPException(status_code=404, detail="Workflow not found")
+        draft = await db_client.get_draft_version(request.workflow_id)
+        base_configs = (
+            draft.workflow_configurations
+            if draft and draft.workflow_configurations is not None
+            else getattr(wf, "workflow_configurations", None)
+        )
+
+    existing = await get_organization_ai_model_configuration_v2(organization_id)
+    wf_override = (
+        base_configs.get("model_configuration_v2_override")
+        if isinstance(base_configs, dict)
+        and isinstance(base_configs.get("model_configuration_v2_override"), dict)
+        else None
+    )
+    existing_dict = (
+        wf_override
+        if wf_override is not None
+        else (existing.model_dump(mode="python") if existing else {})
+    )
+    existing_pipeline = (
+        (existing_dict.get("byok") or {}).get("pipeline") or {}
+        if existing_dict.get("mode") == "byok"
+        else {}
+    )
+    existing_llm = existing_pipeline.get("llm") or {}
+    existing_tts = existing_pipeline.get("tts") or {}
+    existing_stt = existing_pipeline.get("stt") or {}
+
+    service_keys = await _fetch_talkar_service_stack_keys(request.stack)
+
+    sarvam_llm_key = _resolve_platform_or_existing_key(
+        existing_llm,
+        "sarvam",
+        service_keys.get("sarvam_llm", ""),
+        ("TALKAR_SARVAM_KEY", "SARVAM_API_KEY"),
+    )
+    llm_cfg: dict[str, Any] = {
+        **(existing_llm if existing_llm.get("provider") == "sarvam" else {}),
+        "provider": "sarvam",
+        "model": "sarvam-105b-conversations",
+        "temperature": 0.3,
+        "api_key": sarvam_llm_key,
+    }
+
+    if request.stack in ("swadeshi", "swadeshi_pro"):
+        smallest_key = _resolve_platform_or_existing_key(
+            existing_tts,
+            "smallest",
+            service_keys.get("smallest_tts", ""),
+            ("TALKAR_SMALLEST_AI_KEY", "TALKAR_SMALLEST_KEY", "SMALLEST_API_KEY"),
+        )
+        sarvam_stt_key = _resolve_platform_or_existing_key(
+            existing_stt,
+            "sarvam",
+            service_keys.get("sarvam_stt", ""),
+            ("TALKAR_SARVAM_KEY", "SARVAM_API_KEY"),
+        )
+        tts_cfg: dict[str, Any] = {
+            **(existing_tts if existing_tts.get("provider") == "smallest" else {}),
+            "provider": "smallest",
+            "model": "lightning_v3.1_pro",
+            "speed": 1.0,
+            "word_timestamps": True,
+            "api_key": smallest_key,
+        }
+        stt_cfg: dict[str, Any] = {
+            **(existing_stt if existing_stt.get("provider") == "sarvam" else {}),
+            "provider": "sarvam",
+            "model": "saaras:v4-legacy",
+            "start_speech_volume_threshold": -42.0,
+            "positive_speech_threshold": 0.65,
+            "min_speech_frames": 2,
+            "high_vad_sensitivity": False,
+            "mode": "transcribe",
+            "language": "unknown",
+            "api_key": sarvam_stt_key,
+        }
+    else:
+        deepgram_tts_key = _resolve_platform_or_existing_key(
+            existing_tts,
+            "deepgram",
+            service_keys.get("deepgram_tts", ""),
+            ("TALKAR_DEEPGRAM_KEY", "DEEPGRAM_API_KEY"),
+        )
+        deepgram_stt_key = _resolve_platform_or_existing_key(
+            existing_stt,
+            "deepgram",
+            service_keys.get("deepgram_stt", ""),
+            ("TALKAR_DEEPGRAM_KEY", "DEEPGRAM_API_KEY"),
+        )
+        tts_cfg = {
+            **(existing_tts if existing_tts.get("provider") == "deepgram" else {}),
+            "provider": "deepgram",
+            "api_key": deepgram_tts_key,
+        }
+        stt_cfg = {
+            **(existing_stt if existing_stt.get("provider") == "deepgram" else {}),
+            "provider": "deepgram",
+            "api_key": deepgram_stt_key,
+        }
+
+    existing_extraction = existing_pipeline.get("extraction_llm") or {}
+    openai_extraction_key = _resolve_platform_or_existing_key(
+        existing_extraction,
+        "openai",
+        service_keys.get("openai_extraction", ""),
+        ("TALKAR_OPENAI_KEY", "OPENAI_API_KEY"),
+    )
+    extraction_cfg: dict[str, Any] = {
+        **(existing_extraction if existing_extraction.get("provider") == "openai" else {}),
+        "provider": "openai",
+        "model": "gpt-4.1-mini",
+        "temperature": 0.5,
+        "api_key": openai_extraction_key,
+    }
+
+    next_pipeline = {
+        **existing_pipeline,
+        "llm": llm_cfg,
+        "tts": tts_cfg,
+        "stt": stt_cfg,
+        "extraction_llm": extraction_cfg,
+    }
+    stack_tier: Literal["standard", "pro"] = (
+        "pro" if request.stack.endswith("_pro") else "standard"
+    )
+    configuration = OrganizationAIModelConfigurationV2.model_validate(
+        {
+            "version": 2,
+            "mode": "byok",
+            "stack_tier": stack_tier,
+            "byok": {
+                "mode": "pipeline",
+                "pipeline": next_pipeline,
+            },
+        }
+    )
+
+    try:
+        effective = compile_ai_model_configuration_v2(configuration)
+        await UserConfigurationValidator().validate(
+            effective,
+            organization_id=organization_id,
+            created_by=user.provider_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=exc.args[0])
+
+    if request.workflow_id is not None and wf is not None:
+        wf_configs = dict(base_configs or {})
+        wf_configs["model_configuration_v2_override"] = configuration.model_dump(mode="json")
+        await db_client.update_workflow(
+            workflow_id=request.workflow_id,
+            name=wf.name,
+            workflow_definition=(
+                draft.workflow_json
+                if draft and draft.workflow_json is not None
+                else wf.workflow_definition
+            ),
+            template_context_variables=(
+                draft.template_context_variables
+                if draft and draft.template_context_variables is not None
+                else wf.template_context_variables
+            ),
+            workflow_configurations=wf_configs,
+            organization_id=organization_id,
+        )
+    else:
+        await upsert_organization_ai_model_configuration_v2(
+            organization_id,
+            configuration,
+        )
+    return await _model_configuration_v2_response(
+        user=user,
+        configuration=configuration,
+    )
+
+
+class SetOrgVoiceRequest(BaseModel):
+    voice: str
+
+
+@router.post(
+    "/model-configurations/v2/set-voice",
+    response_model=OrganizationAIModelConfigurationResponse,
+)
+async def set_organization_voice_v2(
+    request: SetOrgVoiceRequest,
+    user: UserModel = Depends(get_user_with_selected_organization),
+):
+    """Update only tts.voice on the organization's MODEL_CONFIGURATION_V2, preserving stack & keys."""
+    voice_id = request.voice.strip()
+    if not voice_id:
+        raise HTTPException(status_code=422, detail="Voice ID cannot be empty")
+
+    organization_id = user.selected_organization_id
+    existing = await get_organization_ai_model_configuration_v2(organization_id)
+    if not existing or existing.mode != "byok" or not existing.byok or existing.byok.mode != "pipeline" or not existing.byok.pipeline:
+        raise HTTPException(
+            status_code=400,
+            detail="Organization does not have an active pipeline model configuration yet.",
+        )
+
+    existing_dict = existing.model_dump(mode="python")
+    existing_dict["byok"]["pipeline"]["tts"]["voice"] = voice_id
+    configuration = OrganizationAIModelConfigurationV2.model_validate(existing_dict)
+
+    try:
+        effective = compile_ai_model_configuration_v2(configuration)
+        await UserConfigurationValidator().validate(
+            effective,
+            organization_id=organization_id,
+            created_by=user.provider_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=exc.args[0])
+
+    await upsert_organization_ai_model_configuration_v2(
+        organization_id,
+        configuration,
+    )
+    return await _model_configuration_v2_response(
+        user=user,
+        configuration=configuration,
+    )
+
+
 @router.get("/model-configurations/v2/migration-preview")
 async def preview_model_configuration_v2_migration(
     user: UserModel = Depends(get_user_with_selected_organization),
@@ -516,6 +813,231 @@ async def migrate_model_configuration_v2(
     await migrate_workflow_model_configurations_to_v2(
         organization_id=organization_id,
         fallback_user_config=legacy,
+    )
+    return await _model_configuration_v2_response(
+        user=user,
+        configuration=configuration,
+    )
+
+
+class ApplyTalkarStackRequest(BaseModel):
+    stack: Literal["swadeshi", "swadeshi_pro", "passport", "passport_pro"]
+    workflow_id: int | None = None
+
+
+async def _fetch_talkar_service_stack_keys(stack: str) -> dict[str, str]:
+    """Fetch managed stack keys server-to-server from talkar-service."""
+    import httpx
+
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.post(
+                f"{TALKAR_SERVICE_URL}/customers/internal/stack-keys",
+                json={"stack": stack},
+                headers={"Authorization": f"Bearer {TALKAR_BILLING_API_TOKEN}"},
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                if isinstance(data, dict):
+                    return {str(k): str(v or "") for k, v in data.items()}
+            logger.warning(
+                f"talkar-service /customers/internal/stack-keys returned {resp.status_code}"
+            )
+    except Exception as exc:
+        logger.warning(f"Failed to fetch stack keys from talkar-service: {exc}")
+    return {}
+
+
+def _resolve_platform_or_existing_key(
+    existing_service: dict[str, Any] | None,
+    expected_provider: str,
+    service_key: str,
+    env_names: tuple[str, ...],
+) -> str:
+    if (
+        isinstance(existing_service, dict)
+        and existing_service.get("provider") == expected_provider
+        and isinstance(existing_service.get("api_key"), str)
+        and existing_service["api_key"]
+    ):
+        return existing_service["api_key"]
+    if service_key:
+        return service_key
+    for env_name in env_names:
+        val = os.getenv(env_name, "").strip()
+        if val:
+            return val
+    return ""
+
+
+@router.post(
+    "/model-configurations/v2/apply-stack",
+    response_model=OrganizationAIModelConfigurationResponse,
+)
+async def apply_talkar_stack_v2(
+    request: ApplyTalkarStackRequest,
+    user: UserModel = Depends(get_user_with_selected_organization),
+):
+    """Apply a branded Talkar stack (Swadeshi or Passport) using server-side managed keys."""
+    organization_id = user.selected_organization_id
+    wf = None
+    draft = None
+    base_configs: dict[str, Any] | None = None
+    if request.workflow_id is not None:
+        wf = await db_client.get_workflow(request.workflow_id, organization_id=organization_id)
+        if not wf:
+            raise HTTPException(status_code=404, detail="Workflow not found")
+        draft = await db_client.get_draft_version(request.workflow_id)
+        base_configs = (
+            draft.workflow_configurations
+            if draft and draft.workflow_configurations is not None
+            else getattr(wf, "workflow_configurations", None)
+        )
+
+    existing = await get_organization_ai_model_configuration_v2(organization_id)
+    wf_override = (
+        base_configs.get("model_configuration_v2_override")
+        if isinstance(base_configs, dict)
+        and isinstance(base_configs.get("model_configuration_v2_override"), dict)
+        else None
+    )
+    existing_dict = (
+        wf_override
+        if wf_override is not None
+        else (existing.model_dump(mode="python") if existing else {})
+    )
+    existing_pipeline = (
+        (existing_dict.get("byok") or {}).get("pipeline") or {}
+        if existing_dict.get("mode") == "byok"
+        else {}
+    )
+    existing_llm = existing_pipeline.get("llm") or {}
+    existing_tts = existing_pipeline.get("tts") or {}
+    existing_stt = existing_pipeline.get("stt") or {}
+
+    service_keys = await _fetch_talkar_service_stack_keys(request.stack)
+
+    sarvam_llm_key = _resolve_platform_or_existing_key(
+        existing_llm,
+        "sarvam",
+        service_keys.get("sarvam_llm", ""),
+        ("TALKAR_SARVAM_KEY", "SARVAM_API_KEY"),
+    )
+    llm_cfg: dict[str, Any] = {
+        **(existing_llm if existing_llm.get("provider") == "sarvam" else {}),
+        "provider": "sarvam",
+        "model": "sarvam-105b-conversations",
+        "temperature": 0.3,
+        "api_key": sarvam_llm_key,
+    }
+
+    if request.stack in ("swadeshi", "swadeshi_pro"):
+        smallest_key = _resolve_platform_or_existing_key(
+            existing_tts,
+            "smallest",
+            service_keys.get("smallest_tts", ""),
+            ("TALKAR_SMALLEST_AI_KEY", "TALKAR_SMALLEST_KEY", "SMALLEST_API_KEY"),
+        )
+        sarvam_stt_key = _resolve_platform_or_existing_key(
+            existing_stt,
+            "sarvam",
+            service_keys.get("sarvam_stt", ""),
+            ("TALKAR_SARVAM_KEY", "SARVAM_API_KEY"),
+        )
+        tts_cfg: dict[str, Any] = {
+            **(existing_tts if existing_tts.get("provider") == "smallest" else {}),
+            "provider": "smallest",
+            "model": "lightning_v3.1_pro",
+            "speed": 1.0,
+            "word_timestamps": True,
+            "api_key": smallest_key,
+        }
+        stt_cfg: dict[str, Any] = {
+            **(existing_stt if existing_stt.get("provider") == "sarvam" else {}),
+            "provider": "sarvam",
+            "model": "saaras:v4-legacy",
+            "start_speech_volume_threshold": -42.0,
+            "positive_speech_threshold": 0.65,
+            "min_speech_frames": 2,
+            "high_vad_sensitivity": False,
+            "mode": "transcribe",
+            "language": "unknown",
+            "api_key": sarvam_stt_key,
+        }
+    else:
+        deepgram_tts_key = _resolve_platform_or_existing_key(
+            existing_tts,
+            "deepgram",
+            service_keys.get("deepgram_tts", ""),
+            ("TALKAR_DEEPGRAM_KEY", "DEEPGRAM_API_KEY"),
+        )
+        deepgram_stt_key = _resolve_platform_or_existing_key(
+            existing_stt,
+            "deepgram",
+            service_keys.get("deepgram_stt", ""),
+            ("TALKAR_DEEPGRAM_KEY", "DEEPGRAM_API_KEY"),
+        )
+        tts_cfg = {
+            **(existing_tts if existing_tts.get("provider") == "deepgram" else {}),
+            "provider": "deepgram",
+            "api_key": deepgram_tts_key,
+        }
+        stt_cfg = {
+            **(existing_stt if existing_stt.get("provider") == "deepgram" else {}),
+            "provider": "deepgram",
+            "api_key": deepgram_stt_key,
+        }
+
+    existing_extraction = existing_pipeline.get("extraction_llm") or {}
+    openai_extraction_key = _resolve_platform_or_existing_key(
+        existing_extraction,
+        "openai",
+        service_keys.get("openai_extraction", ""),
+        ("TALKAR_OPENAI_KEY", "OPENAI_API_KEY"),
+    )
+    extraction_cfg: dict[str, Any] = {
+        **(existing_extraction if existing_extraction.get("provider") == "openai" else {}),
+        "provider": "openai",
+        "model": "gpt-4.1-mini",
+        "temperature": 0.5,
+        "api_key": openai_extraction_key,
+    }
+
+    next_pipeline = {
+        **existing_pipeline,
+        "llm": llm_cfg,
+        "tts": tts_cfg,
+        "stt": stt_cfg,
+        "extraction_llm": extraction_cfg,
+    }
+    stack_tier: Literal["standard", "pro"] = (
+        "pro" if request.stack.endswith("_pro") else "standard"
+    )
+    configuration = OrganizationAIModelConfigurationV2.model_validate(
+        {
+            "version": 2,
+            "mode": "byok",
+            "stack_tier": stack_tier,
+            "byok": {
+                "mode": "pipeline",
+                "pipeline": next_pipeline,
+            },
+        }
+    )
+
+    try:
+        effective = compile_ai_model_configuration_v2(configuration)
+        await UserConfigurationValidator().validate(
+            effective,
+            organization_id=organization_id,
+            created_by=user.provider_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=exc.args[0])
+
+    await upsert_organization_ai_model_configuration_v2(
+        organization_id,
+        configuration,
     )
     return await _model_configuration_v2_response(
         user=user,

@@ -710,7 +710,10 @@ export default function WalletPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-border pb-5">
         <div className="space-y-1">
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">Wallet &amp; Billing</h1>
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground flex items-center gap-2.5">
+            <Wallet className="h-5 w-5 text-orange-500 shrink-0" />
+            Wallet &amp; Billing
+          </h1>
           <p className="text-xs text-muted-foreground">
             Manage your call balance, voice tier rates, auto-reload settings, and tax invoices.
           </p>

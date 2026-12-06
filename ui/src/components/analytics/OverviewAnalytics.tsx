@@ -99,7 +99,7 @@ export function OverviewAnalytics() {
                 if (campaignSettled.status === "fulfilled" && campaignSettled.value.data) {
                     const cd = campaignSettled.value.data as any;
                     const campaigns = cd.campaigns || cd || [];
-                    setActiveCampaigns(campaigns.slice(0, 4));
+                    setActiveCampaigns(campaigns.slice(0, 5));
                 }
 
                 let totalCalls = 0;

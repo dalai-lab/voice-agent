@@ -1,3 +1,4 @@
+import { Bot } from 'lucide-react';
 import { Suspense } from 'react';
 
 import { getWorkflowsApiV1WorkflowFetchGet, listFoldersApiV1FolderGet } from '@/client/sdk.gen';
@@ -108,7 +109,10 @@ async function PageContent() {
             {/* Page Header */}
             <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 pb-4 border-b border-border/40">
                 <div>
-                    <h1 className="text-xl font-bold tracking-tight text-foreground">Agents</h1>
+                    <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
+                        <Bot className="h-5 w-5 text-orange-500 shrink-0" />
+                        Agents
+                    </h1>
                     <p className="text-xs text-muted-foreground mt-0.5">Manage and deploy your voice communication workflows</p>
                 </div>
                 <div className="flex items-center gap-2.5">

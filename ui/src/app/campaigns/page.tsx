@@ -239,7 +239,8 @@ export default function CampaignsPage() {
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
                 <div className="space-y-1">
-                    <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+                    <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground flex items-center gap-2.5">
+                        <Megaphone className="h-5 w-5 text-orange-500 shrink-0" />
                         Campaigns
                     </h1>
                     <p className="text-xs text-muted-foreground">

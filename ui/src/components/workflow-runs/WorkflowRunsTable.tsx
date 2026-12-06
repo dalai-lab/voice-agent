@@ -12,6 +12,7 @@ import {
     ChevronRight,
     Globe,
     Phone,
+    PhoneCall,
     RefreshCw,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -359,6 +360,7 @@ export function WorkflowRunsTable({
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
                             <div className="space-y-1">
                                 <div className="flex items-center gap-2.5">
+                                    <PhoneCall className="h-5 w-5 text-orange-500 shrink-0" />
                                     <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
                                     <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-muted text-muted-foreground tabular-nums">
                                         {(isAdmin ? totalCount : visibleRuns.length).toLocaleString()} {(isAdmin ? totalCount : visibleRuns.length) === 1 ? 'call' : 'calls'}

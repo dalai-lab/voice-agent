@@ -54,6 +54,7 @@ import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
 import { CampaignRuns } from '@/components/workflow-runs';
+import { useTalkarCustomer } from '@/context/TalkarCustomerContext';
 import { useOrganizationTimezone } from '@/hooks/useOrganizationTimezone';
 import { useAuth } from '@/lib/auth';
 import { parseCsvPreview, type CsvPreviewData } from '@/lib/csvPreview';
@@ -97,6 +98,11 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 export default function CampaignDetailPage() {
     const { user, getAccessToken, redirectToLogin, loading } = useAuth();
     const organizationTimezone = useOrganizationTimezone();
+    const { isTalkarCustomer, isAdminBypass } = useTalkarCustomer();
+    const isAdmin =
+        isAdminBypass ||
+        (typeof window !== 'undefined' && document.cookie.includes('talkar_admin_bypass=true')) ||
+        (!isTalkarCustomer && !(typeof window !== 'undefined' && document.cookie.includes('talkar_customer=true')));
     const router = useRouter();
     const params = useParams();
     const searchParams = useSearchParams();
@@ -509,7 +515,11 @@ export default function CampaignDetailPage() {
         schedule_window_opened: 'Resumed within calling hours',
     };
     const sortedLogs = (campaign.logs ?? [])
-        .filter((entry) => entry.level === 'error' || (entry.event && entry.event in CUSTOMER_EVENT_LABELS))
+        .filter((entry) =>
+            isAdmin
+                ? entry.level === 'error' || entry.level === 'warning' || (entry.event && entry.event in CUSTOMER_EVENT_LABELS)
+                : Boolean(entry.event && entry.event in CUSTOMER_EVENT_LABELS)
+        )
         .slice()
         .reverse();
     const visibleLogs = showAllLogs ? sortedLogs : sortedLogs.slice(0, 5);
@@ -1108,7 +1118,9 @@ export default function CampaignDetailPage() {
                                         />
                                         <div className="min-w-0 flex-1 space-y-0.5">
                                             <p className="text-xs text-foreground leading-snug break-words">
-                                                {(entry.event && CUSTOMER_EVENT_LABELS[entry.event]) || entry.message}
+                                                {isAdmin
+                                                    ? entry.message || (entry.event && CUSTOMER_EVENT_LABELS[entry.event]) || 'Event'
+                                                    : (entry.event && CUSTOMER_EVENT_LABELS[entry.event]) || 'Campaign updated'}
                                             </p>
                                             <p className="text-[11px] text-muted-foreground tabular-nums">
                                                 {formatDateTime(entry.ts, organizationTimezone)}

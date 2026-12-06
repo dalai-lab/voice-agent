@@ -462,9 +462,11 @@ const AppLayout: React.FC<AppLayoutProps> = ({
               <div className="flex min-h-screen w-full">
                 <AppSidebar />
                 <SidebarInset className="flex-1 min-w-0 overflow-x-clip">
-                  <TalkarStatusGate />
-                  <BackendStatusBanner />
-                  <LowBalanceBanner />
+                  <div className="sticky top-0 z-40 w-full">
+                    <TalkarStatusGate />
+                    <BackendStatusBanner />
+                    <LowBalanceBanner />
+                  </div>
                   {!isWorkflowEditor && <AppHeader />}
                   {/* Optional header area for specific pages */}
                   {headerActions && (
@@ -499,9 +501,11 @@ const AppLayout: React.FC<AppLayoutProps> = ({
             </LeadFormsProvider>
           ) : (
             <div className="app-surface w-full flex-1">
-              <TalkarStatusGate />
-              <BackendStatusBanner />
-              <LowBalanceBanner />
+              <div className="sticky top-0 z-40 w-full">
+                <TalkarStatusGate />
+                <BackendStatusBanner />
+                <LowBalanceBanner />
+              </div>
               <TalkarRouteGuard>
                 {children}
               </TalkarRouteGuard>

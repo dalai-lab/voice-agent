@@ -40,6 +40,9 @@ function detectActiveStack(
     const ttsProvider = asRecord(pipeline.tts).provider;
     const sttProvider = asRecord(pipeline.stt).provider;
     const tier = root.stack_tier;
+    if (tier !== "standard" && tier !== "pro") {
+        return "custom";
+    }
 
     if (llmProvider === "sarvam" && ttsProvider === "smallest" && sttProvider === "sarvam") {
         return tier === "pro" ? "swadeshi_pro" : "swadeshi";

@@ -531,16 +531,15 @@ export function AgentPerformanceCard({ runs }: { runs: ReportRunItem[] }) {
 }
 
 const DISTINCT_SLICE_COLORS = [
-  '#10b981', // emerald
-  '#f97316', // orange
-  '#3b82f6', // blue
-  '#f59e0b', // amber
+  '#eab308', // yellow
   '#8b5cf6', // violet
-  '#f43f5e', // rose
+  '#3b82f6', // blue
+  '#f97316', // orange
   '#06b6d4', // cyan
   '#64748b', // slate
   '#ec4899', // pink
   '#14b8a6', // teal
+  '#f43f5e', // rose
 ];
 
 export function DispositionChart({ data }: { data: DispositionData[] }) {

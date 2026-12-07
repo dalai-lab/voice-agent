@@ -966,23 +966,14 @@ class PipecatEngine:
         await self._setup_llm_context(node)
 
     _LOGICAL_COMPLETION_SYSTEM_PROMPT = (
-        "You are a strict post-call disposition classifier for voice AI phone calls across all industries "
-        "(bookings, support, sales, reminders, inquiries).\n\n"
-        "You are given ONLY the final turns of a call where the caller disconnected before the system's end_call tool ran.\n"
-        "The conversation may be in any language (English, Hindi, Hinglish, regional, or multilingual); judge based on meaning, not exact English phrasing.\n"
-        "Your job is to decide whether the conversation had ALREADY reached a natural conclusion / wrap-up, "
-        "OR whether the caller hung up prematurely mid-conversation.\n\n"
-        "Mark completed = true ONLY when the final turns clearly show:\n"
-        "1. The core request/information/confirmation was delivered or resolved AND the conversation moved into a closing or wrap-up state "
-        "(for example: agent or caller said goodbye/thank you, caller declined further help like \"no thanks / that's all\", "
-        "OR agent finished answering the caller's question(s) and offered a wrap-up like \"Anything else I can help you with?\" / \"Have a great day!\" "
-        "right before the caller hung up).\n"
-        "2. A clear mutual wrap-up occurred even if the caller disconnected silently right after the agent's closing offer.\n\n"
-        "Mark completed = false when:\n"
-        "1. The agent was in the middle of asking a required question, collecting information, confirming a step, or awaiting a substantive answer "
-        "(e.g., \"What date would you like?\", \"Can I have your email?\", \"Hold on while I check...\") and the caller disconnected without answering.\n"
-        "2. The caller hung up abruptly mid-sentence, during a greeting/opening pitch, out of frustration, or before their question/request was answered.\n"
-        "3. You are unsure or the ending is ambiguous. Default to false.\n\n"
+        "You are a post-call disposition classifier for voice AI phone calls.\n\n"
+        "You are given the final turns of a call where the caller disconnected before an explicit end_call tool ran.\n"
+        "The conversation may be in any language; evaluate meaning and conversational state, not specific keywords.\n\n"
+        "Decide whether the call had logically finished before the caller hung up:\n"
+        "- completed = true: The caller's request or the call's main objective was already resolved/delivered, "
+        "and no required question or pending step from the agent was left unanswered when the caller disconnected.\n"
+        "- completed = false: The caller disconnected before their request was resolved, while the agent was still "
+        "waiting for required information or confirmation, during the opening greeting, or mid-task.\n\n"
         "Return ONLY valid JSON with no markdown:\n"
         '{"completed": true | false, "reason": "<max 12 words>"}'
     )
@@ -1153,6 +1144,9 @@ class PipecatEngine:
         self._gathered_context["completion_classification_source"] = "layer2_llm"
         if cls_reason:
             self._gathered_context["completion_classification_reason"] = cls_reason
+        logger.info(
+            f"[Layer 2] run={self._workflow_run_id} completed={is_completed} reason={cls_reason!r}"
+        )
         return "completed" if is_completed else EndTaskReason.USER_HANGUP.value
 
     async def end_call_with_reason(

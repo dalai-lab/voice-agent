@@ -1,38 +1,40 @@
-"""Unit tests for FastDPDFNet noise cancellation filter and schema compatibility."""
+"""Unit tests for native RNNoise noise cancellation filter and schema compatibility."""
 
 from __future__ import annotations
 
 import asyncio
 import numpy as np
-import pytest
 
 from api.schemas.workflow_configurations import WorkflowConfigurationDefaults
 from api.services.pipecat.noise_cancellation import (
-    FastDPDFNetAudioFilter,
+    RNNOISE_FRAME_SAMPLES,
+    RNNoiseAudioFilter,
     build_audio_in_filter,
 )
 from pipecat.frames.frames import FilterEnableFrame, FilterUpdateSettingsFrame
 
 
-class _DummyStreamState:
-    pass
-
-
-class _DummyModel:
-    fixed_t = 4  # 40ms chunks
-
+class _DummyRNNoiseLib:
     def __init__(self, raise_on_process: bool = False):
         self.raise_on_process = raise_on_process
+        self.created = 0
+        self.destroyed = 0
         self.calls = 0
 
-    def create_stream(self):
-        return _DummyStreamState()
+    def rnnoise_create(self, _model):
+        self.created += 1
+        return 100 + self.created
 
-    def process_chunk(self, dry: np.ndarray, state, sample_rate: int = 16000):
+    def rnnoise_destroy(self, _state):
+        self.destroyed += 1
+
+    def rnnoise_process_frame(self, _state, out_ptr, in_ptr):
         self.calls += 1
         if self.raise_on_process:
             raise RuntimeError("boom")
-        return dry * 0.5
+        for i in range(RNNOISE_FRAME_SAMPLES):
+            out_ptr[i] = in_ptr[i] * 0.9
+        return 0.95
 
 
 def test_build_audio_in_filter_disabled_or_killed(monkeypatch):
@@ -43,81 +45,76 @@ def test_build_audio_in_filter_disabled_or_killed(monkeypatch):
     assert build_audio_in_filter({"enabled": True}) is None
 
 
-def test_filter_dynamic_sample_rates_and_buffering():
+def test_rnnoise_dynamic_sample_rates_zero_lag_on_20ms():
     async def _run():
         for sr, frame_20ms_bytes in [(8000, 320), (16000, 640)]:
-            model = _DummyModel()
-            flt = FastDPDFNetAudioFilter(mode="balanced", model=model)
+            lib = _DummyRNNoiseLib()
+            flt = RNNoiseAudioFilter(mode="balanced", lib=lib)
             await flt.start(sr)
+            assert lib.created == 1
 
-            # Non-zero speech-like signal (20ms + 20ms -> 40ms chunk)
+            # 20ms telephony packet = 2 x 10ms RNNoise frames -> emitted immediately
             samples = np.full(frame_20ms_bytes // 2, 1000, dtype=np.int16).tobytes()
-            out1 = await flt.filter(samples)
-            assert out1 == b""  # buffered first 20ms
+            out = await flt.filter(samples)
+            assert len(out) == frame_20ms_bytes
+            assert lib.calls == 2
 
-            out2 = await flt.filter(samples)
-            assert len(out2) == frame_20ms_bytes * 2  # emitted 40ms chunk
-            assert model.calls == 1
-
-            # Idempotent stop
+            # Idempotent stop destroys C state exactly once
             await flt.stop()
             await flt.stop()
+            assert lib.destroyed == 1
 
     asyncio.run(_run())
 
 
-def test_filter_fail_open_on_error_and_unsupported_rate():
+def test_rnnoise_fail_open_on_error_and_unsupported_rate():
     async def _run():
-        model = _DummyModel(raise_on_process=True)
-        flt = FastDPDFNetAudioFilter(mode="balanced", model=model)
+        lib = _DummyRNNoiseLib(raise_on_process=True)
+        flt = RNNoiseAudioFilter(mode="balanced", lib=lib)
         await flt.start(16000)
 
-        chunk = np.full(640, 1000, dtype=np.int16).tobytes()
+        chunk = np.full(160, 1000, dtype=np.int16).tobytes()
         out = await flt.filter(chunk)
-        assert out == chunk  # fails open to raw audio
+        assert out == chunk
 
-        # Unsupported sample rate fails open cleanly
-        flt2 = FastDPDFNetAudioFilter(mode="balanced", model=_DummyModel())
+        flt2 = RNNoiseAudioFilter(mode="balanced", lib=_DummyRNNoiseLib())
         await flt2.start(48000)
         assert await flt2.filter(chunk) == chunk
 
     asyncio.run(_run())
 
 
-def test_filter_runtime_enable_and_mode_frames():
+def test_rnnoise_runtime_enable_and_mode_frames():
     async def _run():
-        model = _DummyModel()
-        flt = FastDPDFNetAudioFilter(mode="balanced", model=model)
+        lib = _DummyRNNoiseLib()
+        flt = RNNoiseAudioFilter(mode="balanced", lib=lib)
         await flt.start(16000)
 
-        chunk = np.full(640, 1000, dtype=np.int16).tobytes()
+        chunk = np.full(160, 1000, dtype=np.int16).tobytes()
         await flt.process_frame(FilterEnableFrame(enable=False))
         assert await flt.filter(chunk) == chunk
-        assert model.calls == 0
+        assert lib.calls == 0
 
         await flt.process_frame(
-            FilterUpdateSettingsFrame(settings={"enabled": True, "mode": "aggressive"})
+            FilterUpdateSettingsFrame(settings={"enabled": True, "mode": "balanced"})
         )
         out = await flt.filter(chunk)
         assert len(out) == len(chunk)
-        assert model.calls == 1
+        assert lib.calls == 1
 
     asyncio.run(_run())
 
 
 def test_workflow_configuration_backwards_and_forward_compat():
-    # Old DB row without noise_cancellation_configuration
     old = WorkflowConfigurationDefaults.model_validate({})
     assert old.noise_cancellation_configuration.enabled is False
     assert old.noise_cancellation_configuration.mode == "balanced"
 
-    # Explicit null in older row falls back to defaults
     null_row = WorkflowConfigurationDefaults.model_validate(
         {"noise_cancellation_configuration": None}
     )
     assert null_row.noise_cancellation_configuration.enabled is False
 
-    # Future/extra keys preserved without failing validation
     future = WorkflowConfigurationDefaults.model_validate(
         {
             "noise_cancellation_configuration": {

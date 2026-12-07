@@ -22,3 +22,4 @@ tuner-pipecat-sdk==0.2.4
 PyNaCl==1.6.2
 phonenumbers==8.13.42
 tzdata==2026.3
+pyrnnoise==0.4.6

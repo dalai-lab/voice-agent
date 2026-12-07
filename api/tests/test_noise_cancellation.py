@@ -1,4 +1,4 @@
-"""Unit tests for native RNNoise noise cancellation filter and schema compatibility."""
+"""Unit tests for pyrnnoise noise cancellation filter and schema compatibility."""
 
 from __future__ import annotations
 
@@ -7,34 +7,30 @@ import numpy as np
 
 from api.schemas.workflow_configurations import WorkflowConfigurationDefaults
 from api.services.pipecat.noise_cancellation import (
-    RNNOISE_FRAME_SAMPLES,
     RNNoiseAudioFilter,
     build_audio_in_filter,
 )
 from pipecat.frames.frames import FilterEnableFrame, FilterUpdateSettingsFrame
 
 
-class _DummyRNNoiseLib:
-    def __init__(self, raise_on_process: bool = False):
+class _DummyRNNoise:
+    instances: list["_DummyRNNoise"] = []
+
+    def __init__(self, sample_rate: int, raise_on_process: bool = False):
+        self.sample_rate = sample_rate
         self.raise_on_process = raise_on_process
-        self.created = 0
-        self.destroyed = 0
-        self.calls = 0
+        self.reset_calls = 0
+        self.chunk_calls = 0
+        _DummyRNNoise.instances.append(self)
 
-    def rnnoise_create(self, _model):
-        self.created += 1
-        return 100 + self.created
+    def reset(self):
+        self.reset_calls += 1
 
-    def rnnoise_destroy(self, _state):
-        self.destroyed += 1
-
-    def rnnoise_process_frame(self, _state, out_ptr, in_ptr):
-        self.calls += 1
+    def denoise_chunk(self, pcm_i16: np.ndarray, partial: bool = False):
+        self.chunk_calls += 1
         if self.raise_on_process:
             raise RuntimeError("boom")
-        for i in range(RNNOISE_FRAME_SAMPLES):
-            out_ptr[i] = in_ptr[i] * 0.9
-        return 0.95
+        yield np.array([0.95], dtype=np.float32), np.atleast_2d(pcm_i16)
 
 
 def test_build_audio_in_filter_disabled_or_killed(monkeypatch):
@@ -48,36 +44,40 @@ def test_build_audio_in_filter_disabled_or_killed(monkeypatch):
 def test_rnnoise_dynamic_sample_rates_zero_lag_on_20ms():
     async def _run():
         for sr, frame_20ms_bytes in [(8000, 320), (16000, 640)]:
-            lib = _DummyRNNoiseLib()
-            flt = RNNoiseAudioFilter(mode="balanced", lib=lib)
+            _DummyRNNoise.instances.clear()
+            flt = RNNoiseAudioFilter(mode="balanced", rnnoise_cls=_DummyRNNoise)
             await flt.start(sr)
-            assert lib.created == 1
+            inst = _DummyRNNoise.instances[0]
+            assert inst.sample_rate == sr
 
-            # 20ms telephony packet = 2 x 10ms RNNoise frames -> emitted immediately
             samples = np.full(frame_20ms_bytes // 2, 1000, dtype=np.int16).tobytes()
             out = await flt.filter(samples)
             assert len(out) == frame_20ms_bytes
-            assert lib.calls == 2
+            assert inst.chunk_calls == 1
 
-            # Idempotent stop destroys C state exactly once
+            # Idempotent stop resets denoiser
             await flt.stop()
             await flt.stop()
-            assert lib.destroyed == 1
+            assert inst.reset_calls == 1
 
     asyncio.run(_run())
 
 
 def test_rnnoise_fail_open_on_error_and_unsupported_rate():
     async def _run():
-        lib = _DummyRNNoiseLib(raise_on_process=True)
-        flt = RNNoiseAudioFilter(mode="balanced", lib=lib)
+        flt = RNNoiseAudioFilter(
+            mode="balanced",
+            rnnoise_cls=lambda sample_rate: _DummyRNNoise(
+                sample_rate, raise_on_process=True
+            ),
+        )
         await flt.start(16000)
 
         chunk = np.full(160, 1000, dtype=np.int16).tobytes()
         out = await flt.filter(chunk)
         assert out == chunk
 
-        flt2 = RNNoiseAudioFilter(mode="balanced", lib=_DummyRNNoiseLib())
+        flt2 = RNNoiseAudioFilter(mode="balanced", rnnoise_cls=_DummyRNNoise)
         await flt2.start(48000)
         assert await flt2.filter(chunk) == chunk
 
@@ -86,21 +86,22 @@ def test_rnnoise_fail_open_on_error_and_unsupported_rate():
 
 def test_rnnoise_runtime_enable_and_mode_frames():
     async def _run():
-        lib = _DummyRNNoiseLib()
-        flt = RNNoiseAudioFilter(mode="balanced", lib=lib)
+        _DummyRNNoise.instances.clear()
+        flt = RNNoiseAudioFilter(mode="balanced", rnnoise_cls=_DummyRNNoise)
         await flt.start(16000)
+        inst = _DummyRNNoise.instances[0]
 
         chunk = np.full(160, 1000, dtype=np.int16).tobytes()
         await flt.process_frame(FilterEnableFrame(enable=False))
         assert await flt.filter(chunk) == chunk
-        assert lib.calls == 0
+        assert inst.chunk_calls == 0
 
         await flt.process_frame(
             FilterUpdateSettingsFrame(settings={"enabled": True, "mode": "balanced"})
         )
         out = await flt.filter(chunk)
         assert len(out) == len(chunk)
-        assert lib.calls == 1
+        assert inst.chunk_calls == 1
 
     asyncio.run(_run())
 

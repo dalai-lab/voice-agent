@@ -37,7 +37,7 @@ CIRCUIT_COOLDOWN_SECS = 5.0
 SILENCE_RMS_THRESHOLD = 1e-5
 
 _MODE_WET_MIX = {
-    "balanced": 0.90,
+    "balanced": 1.0,
     "aggressive": 1.0,
 }
 

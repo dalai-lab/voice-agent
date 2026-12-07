@@ -208,8 +208,9 @@ def register_event_handlers(
             f"In on_client_disconnected callback handler. Call disposed: {call_disposed}"
         )
 
-        # Stop recordings
+        # Stop recordings and flush any in-progress spoken turn so Layer 2 sees the complete transcript
         await audio_buffer.stop_recording()
+        await transcript_log_coordinator.flush()
 
         await engine.end_call_with_reason(
             EndTaskReason.USER_HANGUP.value, abort_immediately=True

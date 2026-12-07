@@ -979,7 +979,40 @@ class PipecatEngine:
     )
 
     def _extract_recent_conversation_turns(self, limit: int = 10) -> list[dict[str, str]]:
-        """Extract the last `limit` non-empty user/assistant text turns from self.context."""
+        """Extract the last `limit` non-empty user/assistant text turns.
+
+        Prefers the live spoken transcript buffer (which includes in-progress bot
+        speech flushed on disconnect before LLMAssistantAggregator commits to
+        self.context.messages), falling back to self.context.messages.
+        """
+        if self._workflow_run_id:
+            try:
+                from api.services.pipecat.live_buffer_registry import get_live_buffer
+
+                live_buf = get_live_buffer(self._workflow_run_id)
+                if live_buf is not None and not live_buf.is_empty:
+                    transcript_text = live_buf.generate_transcript_text()
+                    parsed_turns: list[dict[str, str]] = []
+                    for line in transcript_text.splitlines():
+                        # Format: "[timestamp] user: text" or "[timestamp] assistant: text"
+                        if "] user: " in line:
+                            role = "user"
+                            text = line.split("] user: ", 1)[1].strip()
+                        elif "] assistant: " in line:
+                            role = "assistant"
+                            text = line.split("] assistant: ", 1)[1].strip()
+                        else:
+                            continue
+                        if not text:
+                            continue
+                        if len(text) > 500:
+                            text = text[:500] + "..."
+                        parsed_turns.append({"role": role, "content": text})
+                    if parsed_turns:
+                        return parsed_turns[-limit:]
+            except Exception as exc:
+                logger.debug(f"Live transcript lookup fallback to context.messages: {exc}")
+
         raw_messages = list(getattr(self.context, "messages", []) or [])
         turns: list[dict[str, str]] = []
         for msg in raw_messages:

@@ -104,6 +104,13 @@ class AmbientNoiseConfigurationDefaults(BaseModel):
     volume: float = 0.3
 
 
+class NoiseCancellationConfigurationDefaults(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    enabled: bool = False
+    mode: Literal["balanced", "aggressive"] = "balanced"
+
+
 class WorkflowConfigurationDefaults(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -119,6 +126,9 @@ class WorkflowConfigurationDefaults(BaseModel):
 
     ambient_noise_configuration: AmbientNoiseConfigurationDefaults = Field(
         default_factory=AmbientNoiseConfigurationDefaults
+    )
+    noise_cancellation_configuration: NoiseCancellationConfigurationDefaults = Field(
+        default_factory=NoiseCancellationConfigurationDefaults
     )
     max_call_duration: int = Field(
         default=DEFAULT_MAX_CALL_DURATION_SECONDS,
@@ -276,6 +286,7 @@ def get_golden_baseline_workflow_configurations() -> dict[str, object]:
         "turn_start_min_words": 2,
         "boost_affirmations": True,
         "ambient_noise_configuration": {"enabled": True, "volume": 0.4},
+        "noise_cancellation_configuration": {"enabled": False, "mode": "balanced"},
         "max_user_idle_timeout": 7.0,
         "context_compaction_enabled": True,
         "enable_carrier_loopback_detector": True,

@@ -525,6 +525,9 @@ async def _run_pipeline_telephony_impl(
     )
 
     run_configs = workflow_run.definition.workflow_configurations or {}
+    noise_cancellation_config = run_configs.get("noise_cancellation_configuration") or (
+        (workflow.workflow_configurations or {}).get("noise_cancellation_configuration")
+    )
     user_config = await get_effective_ai_model_configuration_for_workflow(
         organization_id=workflow.organization_id,
         workflow_configurations=run_configs,
@@ -546,6 +549,7 @@ async def _run_pipeline_telephony_impl(
         audio_config,
         workflow.organization_id,
         ambient_noise_config=ambient_noise_config,
+        noise_cancellation_config=noise_cancellation_config,
         telephony_configuration_id=telephony_configuration_id,
         is_realtime=is_realtime,
         **transport_kwargs,
@@ -665,6 +669,11 @@ async def _run_pipeline_smallwebrtc_impl(
     run_configs = (
         (workflow_run.definition.workflow_configurations or {}) if workflow_run else {}
     )
+    noise_cancellation_config = run_configs.get("noise_cancellation_configuration") or (
+        (workflow.workflow_configurations or {}).get("noise_cancellation_configuration")
+        if workflow
+        else None
+    )
     user_config = await get_effective_ai_model_configuration_for_workflow(
         organization_id=workflow.organization_id if workflow else None,
         workflow_configurations=run_configs,
@@ -683,6 +692,7 @@ async def _run_pipeline_smallwebrtc_impl(
         audio_config,
         ambient_noise_config,
         is_realtime=is_realtime,
+        noise_cancellation_config=noise_cancellation_config,
     )
     await _run_pipeline_impl(
         transport,

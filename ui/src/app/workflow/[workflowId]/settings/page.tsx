@@ -55,6 +55,7 @@ import { fetchModelConfigurationPricing } from "@/lib/modelConfigurationPricing"
 import { cn } from "@/lib/utils";
 import {
     type AmbientNoiseConfiguration,
+    type NoiseCancellationConfiguration,
     DEFAULT_PROVISIONAL_VAD_PAUSE_SECS,
     DEFAULT_TURN_SILENCE_TIMEOUT_SECS,
     DEFAULT_TURN_START_MIN_WORDS,
@@ -309,6 +310,9 @@ function GeneralSection({
     const [ambientNoiseConfig, setAmbientNoiseConfig] = useState<AmbientNoiseConfiguration>(
         workflowConfigurations.ambient_noise_configuration,
     );
+    const [noiseCancellationConfig, setNoiseCancellationConfig] = useState<NoiseCancellationConfiguration>(
+        workflowConfigurations.noise_cancellation_configuration ?? { enabled: false, mode: "balanced" },
+    );
     const [maxCallDuration, setMaxCallDuration] = useState(workflowConfigurations.max_call_duration);
     const [maxUserIdleTimeout, setMaxUserIdleTimeout] = useState(workflowConfigurations.max_user_idle_timeout);
     const [smartTurnStopSecs, setSmartTurnStopSecs] = useState(workflowConfigurations.smart_turn_stop_secs);
@@ -392,9 +396,14 @@ function GeneralSection({
 
     const isDirty = useMemo(() => {
         const initAmbient = workflowConfigurations.ambient_noise_configuration;
+        const initNoiseCancel = workflowConfigurations.noise_cancellation_configuration ?? {
+            enabled: false,
+            mode: "balanced",
+        };
         return (
             name !== workflowName ||
             JSON.stringify(ambientNoiseConfig) !== JSON.stringify(initAmbient) ||
+            JSON.stringify(noiseCancellationConfig) !== JSON.stringify(initNoiseCancel) ||
             maxCallDuration !== workflowConfigurations.max_call_duration ||
             maxUserIdleTimeout !== workflowConfigurations.max_user_idle_timeout ||
             smartTurnStopSecs !== workflowConfigurations.smart_turn_stop_secs ||
@@ -427,6 +436,7 @@ function GeneralSection({
         name,
         workflowName,
         ambientNoiseConfig,
+        noiseCancellationConfig,
         maxCallDuration,
         maxUserIdleTimeout,
         smartTurnStopSecs,
@@ -523,6 +533,7 @@ function GeneralSection({
                 {
                     ...workflowConfigurations,
                     ambient_noise_configuration: ambientNoiseConfig,
+                    noise_cancellation_configuration: noiseCancellationConfig,
                     max_call_duration: maxCallDuration,
                     max_user_idle_timeout: maxUserIdleTimeout,
                     smart_turn_stop_secs: smartTurnStopSecs,
@@ -683,6 +694,28 @@ function GeneralSection({
                                     Locked by Standard stack (Swadeshi / Passport). Switch to Pro or Custom in Models to enable Ambient Noise.
                                 </p>
                             )}
+
+                            {/* Background Noise Cancellation (Incoming Audio) */}
+                            <div className="pt-6 border-t space-y-4">
+                                <div>
+                                    <h3 className="text-sm font-medium">Background Noise Cancellation</h3>
+                                    <p className="text-xs text-muted-foreground mt-0.5">
+                                        Remove background chatter, traffic, and fan noise from caller audio before speech recognition.
+                                    </p>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                    <Label htmlFor="noise-cancellation-enabled" className="text-sm">
+                                        Enable Noise Cancellation
+                                    </Label>
+                                    <Switch
+                                        id="noise-cancellation-enabled"
+                                        checked={noiseCancellationConfig.enabled}
+                                        onCheckedChange={(checked) =>
+                                            setNoiseCancellationConfig((prev) => ({ ...prev, enabled: checked }))
+                                        }
+                                    />
+                                </div>
+                            </div>
                             {!isStandardStackTier && ambientNoiseConfig.enabled && (
                                 <div className="space-y-4">
                                     <div className="space-y-2">

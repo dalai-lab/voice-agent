@@ -76,6 +76,10 @@ async def lifespan(app: FastAPI):
 
         loop_lag.start()
 
+        from api.services.pipecat.noise_cancellation import prewarm_noise_cancellation
+
+        prewarm_noise_cancellation()
+
         yield  # Run app
 
         # Shutdown sequence - this runs when FastAPI is shutting down

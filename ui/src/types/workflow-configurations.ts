@@ -252,8 +252,14 @@ type WorkflowConfigurationBase = Omit<
     | "asymmetric_speaking_confidence_boost"
 >;
 
+export interface NoiseCancellationConfiguration {
+    enabled: boolean;
+    mode?: "balanced" | "aggressive";
+}
+
 export type WorkflowConfigurations = WorkflowConfigurationBase & {
     ambient_noise_configuration: AmbientNoiseConfiguration;
+    noise_cancellation_configuration?: NoiseCancellationConfiguration;
     max_call_duration: number;  // Maximum call duration in seconds
     max_user_idle_timeout: number;  // Maximum user idle time in seconds
     smart_turn_stop_secs: number;  // Timeout in seconds for incomplete turn detection
@@ -293,6 +299,10 @@ const FALLBACK_WORKFLOW_CONFIGURATIONS: WorkflowConfigurations = {
     ambient_noise_configuration: {
         enabled: false,
         volume: 0.3
+    },
+    noise_cancellation_configuration: {
+        enabled: false,
+        mode: "balanced"
     },
     max_call_duration: 300,
     max_user_idle_timeout: 10,  // 10 seconds
@@ -336,6 +346,16 @@ export function resolveWorkflowConfigurations(
             ...FALLBACK_WORKFLOW_CONFIGURATIONS.ambient_noise_configuration,
             ...defaults?.ambient_noise_configuration,
             ...configurations?.ambient_noise_configuration,
+        },
+        noise_cancellation_configuration: {
+            enabled:
+                configurations?.noise_cancellation_configuration?.enabled
+                ?? (defaults?.noise_cancellation_configuration as Partial<NoiseCancellationConfiguration> | undefined)?.enabled
+                ?? false,
+            mode:
+                configurations?.noise_cancellation_configuration?.mode
+                ?? (defaults?.noise_cancellation_configuration as Partial<NoiseCancellationConfiguration> | undefined)?.mode
+                ?? "balanced",
         },
         max_call_duration:
             configurations?.max_call_duration

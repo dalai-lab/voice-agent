@@ -15,6 +15,7 @@ import { useOrgConfig } from "@/context/OrgConfigContext";
 import { cn } from "@/lib/utils";
 import {
     type AmbientNoiseConfiguration,
+    type NoiseCancellationConfiguration,
     DEFAULT_PROVISIONAL_VAD_PAUSE_SECS,
     DEFAULT_TURN_SILENCE_TIMEOUT_SECS,
     DEFAULT_TURN_START_MIN_WORDS,
@@ -54,6 +55,9 @@ export const ConfigurationsDialog = ({
     const [name, setName] = useState<string>(workflowName);
     const [ambientNoiseConfig, setAmbientNoiseConfig] = useState<AmbientNoiseConfiguration>(
         resolvedWorkflowConfigurations.ambient_noise_configuration
+    );
+    const [noiseCancellationConfig, setNoiseCancellationConfig] = useState<NoiseCancellationConfiguration>(
+        resolvedWorkflowConfigurations.noise_cancellation_configuration ?? { enabled: false, mode: "balanced" }
     );
     const [maxCallDuration, setMaxCallDuration] = useState<number>(
         resolvedWorkflowConfigurations.max_call_duration
@@ -149,6 +153,7 @@ export const ConfigurationsDialog = ({
             await onSave({
                 ...resolvedWorkflowConfigurations,
                 ambient_noise_configuration: ambientNoiseConfig,
+                noise_cancellation_configuration: noiseCancellationConfig,
                 max_call_duration: maxCallDuration,
                 max_user_idle_timeout: maxUserIdleTimeout,
                 smart_turn_stop_secs: smartTurnStopSecs,
@@ -188,6 +193,9 @@ export const ConfigurationsDialog = ({
             const nextWorkflowConfigurations = resolveWorkflowConfigurations(workflowConfigurations);
             setName(workflowName);
             setAmbientNoiseConfig(nextWorkflowConfigurations.ambient_noise_configuration);
+            setNoiseCancellationConfig(
+                nextWorkflowConfigurations.noise_cancellation_configuration ?? { enabled: false, mode: "balanced" }
+            );
             setMaxCallDuration(nextWorkflowConfigurations.max_call_duration);
             setMaxUserIdleTimeout(nextWorkflowConfigurations.max_user_idle_timeout);
             setSmartTurnStopSecs(nextWorkflowConfigurations.smart_turn_stop_secs);
@@ -271,6 +279,24 @@ export const ConfigurationsDialog = ({
                                     checked={ambientNoiseConfig.enabled}
                                     onCheckedChange={(checked) =>
                                         setAmbientNoiseConfig(prev => ({ ...prev, enabled: checked }))
+                                    }
+                                />
+                            </div>
+
+                            <div className="flex items-center justify-between pt-2 border-t">
+                                <div>
+                                    <Label htmlFor="dialog-noise-cancellation-enabled" className="text-sm">
+                                        Background Noise Cancellation
+                                    </Label>
+                                    <p className="text-xs text-muted-foreground">
+                                        Clean caller background chatter and traffic before STT.
+                                    </p>
+                                </div>
+                                <Switch
+                                    id="dialog-noise-cancellation-enabled"
+                                    checked={noiseCancellationConfig.enabled}
+                                    onCheckedChange={(checked) =>
+                                        setNoiseCancellationConfig(prev => ({ ...prev, enabled: checked }))
                                     }
                                 />
                             </div>

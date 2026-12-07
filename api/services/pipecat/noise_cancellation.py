@@ -37,8 +37,13 @@ CIRCUIT_COOLDOWN_SECS = 5.0
 SILENCE_RMS_THRESHOLD = 1e-5
 
 _MODE_WET_MIX = {
-    "balanced": 1.0,
+    "balanced": 0.50,
     "aggressive": 1.0,
+}
+
+_DRY_ALIGN_LAG_SAMPLES = {
+    8000: 96,   # 10ms STFT hop (80) + 2ms HalfBand2xResampler group delay (16)
+    16000: 160, # 10ms STFT hop (160)
 }
 
 _model_lock = threading.Lock()
@@ -262,6 +267,7 @@ class FastDPDFNetAudioFilter(BaseAudioFilter):
         self._chunk_bytes = 0
         self._state: Any = None
         self._in_buf = bytearray()
+        self._dry_delay_buf = np.zeros(0, dtype=np.float32)
         self._slow_streak = 0
         self._circuit_open_until = 0.0
 
@@ -294,10 +300,13 @@ class FastDPDFNetAudioFilter(BaseAudioFilter):
         step_t = fixed_t if fixed_t else (CHUNK_MS // 10)
         self._chunk_bytes = samples_per_10ms * step_t * 2
         self._state = self._model.create_stream()
+        lag = _DRY_ALIGN_LAG_SAMPLES.get(self._sample_rate, 0)
+        self._dry_delay_buf = np.zeros(lag, dtype=np.float32)
 
     async def stop(self) -> None:
         """Idempotently release per-call buffers and stream state."""
         self._in_buf.clear()
+        self._dry_delay_buf = np.zeros(0, dtype=np.float32)
         self._state = None
         self._chunk_bytes = 0
 
@@ -329,7 +338,14 @@ class FastDPDFNetAudioFilter(BaseAudioFilter):
             dry, self._state, sample_rate=self._sample_rate
         )
         if self._wet_mix < 1.0:
-            mixed = self._wet_mix * enhanced + (1.0 - self._wet_mix) * dry
+            lag = len(self._dry_delay_buf)
+            if lag > 0:
+                padded_dry = np.concatenate([self._dry_delay_buf, dry])
+                aligned_dry = padded_dry[: len(dry)]
+                self._dry_delay_buf = padded_dry[-lag:].copy()
+            else:
+                aligned_dry = dry
+            mixed = self._wet_mix * enhanced + (1.0 - self._wet_mix) * aligned_dry
         else:
             mixed = enhanced
 

@@ -1009,9 +1009,19 @@ class PipecatEngine:
                             text = text[:500] + "..."
                         parsed_turns.append({"role": role, "content": text})
                     if parsed_turns:
+                        logger.info(
+                            f"[Layer 2 DEBUG] run={self._workflow_run_id} source=live_buffer turns={len(parsed_turns)}"
+                        )
                         return parsed_turns[-limit:]
+                    logger.info(
+                        f"[Layer 2 DEBUG] run={self._workflow_run_id} live_buffer had 0 parsed turns (raw_len={len(transcript_text)})"
+                    )
+                else:
+                    logger.info(
+                        f"[Layer 2 DEBUG] run={self._workflow_run_id} live_buffer missing or empty (buf={live_buf is not None})"
+                    )
             except Exception as exc:
-                logger.debug(f"Live transcript lookup fallback to context.messages: {exc}")
+                logger.info(f"[Layer 2 DEBUG] run={self._workflow_run_id} live_buffer error: {exc}")
 
         raw_messages = list(getattr(self.context, "messages", []) or [])
         turns: list[dict[str, str]] = []
@@ -1087,6 +1097,7 @@ class PipecatEngine:
             for t in turns
         ]
         user_prompt = "Final conversation turns:\n" + "\n".join(formatted_lines)
+        logger.info(f"[Layer 2 DEBUG] run={self._workflow_run_id} prompt_turns:\n{user_prompt}")
 
         classification_ctx = LLMContext()
         classification_ctx.set_messages([{"role": "user", "content": user_prompt}])

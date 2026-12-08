@@ -67,39 +67,21 @@ class DailyReportService:
                     disposition_counts.get(disposition, 0) + 1
                 )
 
-        # Sort dispositions by count and get top 5
+        # Sort dispositions by count
         sorted_dispositions = sorted(
             disposition_counts.items(), key=lambda x: x[1], reverse=True
         )
 
-        disposition_distribution = []
-        other_count = 0
-
-        for i, (disposition, count) in enumerate(sorted_dispositions):
-            if i < 5:
-                disposition_distribution.append(
-                    {
-                        "disposition": disposition,
-                        "count": count,
-                        "percentage": round(
-                            (count / total_runs * 100) if total_runs > 0 else 0, 2
-                        ),
-                    }
-                )
-            else:
-                other_count += count
-
-        # Add "Other" category if there are more than 5 dispositions
-        if other_count > 0:
-            disposition_distribution.append(
-                {
-                    "disposition": "Other",
-                    "count": other_count,
-                    "percentage": round(
-                        (other_count / total_runs * 100) if total_runs > 0 else 0, 2
-                    ),
-                }
-            )
+        disposition_distribution = [
+            {
+                "disposition": disposition,
+                "count": count,
+                "percentage": round(
+                    (count / total_runs * 100) if total_runs > 0 else 0, 2
+                ),
+            }
+            for disposition, count in sorted_dispositions
+        ]
 
         # Calculate call duration distribution
         duration_buckets = {

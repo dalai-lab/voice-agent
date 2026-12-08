@@ -154,7 +154,7 @@ export const filterTemplates: FilterTemplate[] = [
       {
         attributeId: "dispositionCode",
         value: {
-          codes: ["Failed", "No Answer", "Busy"],
+          codes: ["failed", "no_answer", "busy"],
         } as MultiSelectValue,
       },
     ],
@@ -200,7 +200,7 @@ export const filterTemplates: FilterTemplate[] = [
       {
         attributeId: "dispositionCode",
         value: {
-          codes: ["XFER"],
+          codes: ["transferred"],
         } as MultiSelectValue,
       },
     ],

@@ -135,7 +135,7 @@ export function OverviewAnalytics() {
                             const cnt = Number(item.count || 0);
                             rawItems.push({ disposition: key, count: cnt });
                             totalDispCount += cnt;
-                            if (isMissedDisposition(key, 0)) {
+                            if (isMissedDisposition(key)) {
                                 missedCount += cnt;
                             }
                         }

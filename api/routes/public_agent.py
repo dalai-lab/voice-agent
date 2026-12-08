@@ -524,7 +524,12 @@ async def get_run_extraction(
 
     call_disposition = None
     if run.gathered_context and isinstance(run.gathered_context, dict):
-        call_disposition = run.gathered_context.get("call_disposition")
+        from api.services.workflow.call_outcome import resolve_canonical_outcome
+
+        call_disposition = (
+            resolve_canonical_outcome(run.gathered_context)
+            or run.gathered_context.get("call_disposition")
+        )
 
     return RunExtractionResponse(
         run_id=run.id,

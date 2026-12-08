@@ -278,7 +278,10 @@ export function isMissedDisposition(
     ) {
         return true;
     }
-    return (durationSeconds ?? 0) <= 0 && !d.includes('complete');
+    if (durationSeconds == null) {
+        return false;
+    }
+    return durationSeconds <= 0 && !d.includes('complete') && !d.includes('transferred');
 }
 
 /**

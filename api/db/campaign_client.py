@@ -27,6 +27,7 @@ UNANSWERED_CALL_DISPOSITIONS = (
     "no_answer",
     "unanswered",
     "voicemail",
+    "voicemail_detected",
     "rejected",
     "timeout",
 )
@@ -290,6 +291,7 @@ class CampaignClient(BaseDBClient):
                     WorkflowRunModel.gathered_context.op("->>")(
                         "mapped_call_disposition"
                     ),
+                    WorkflowRunModel.gathered_context.op("->>")("call_outcome"),
                     WorkflowRunModel.gathered_context.op("->>")("call_disposition"),
                 )
                 is_connected_expr = case(
@@ -936,6 +938,7 @@ class CampaignClient(BaseDBClient):
                     WorkflowRunModel.gathered_context.op("->>")(
                         "mapped_call_disposition"
                     ),
+                    WorkflowRunModel.gathered_context.op("->>")("call_outcome"),
                     WorkflowRunModel.gathered_context.op("->>")("call_disposition"),
                 )
                 wf_query = (
@@ -1008,6 +1011,7 @@ class CampaignClient(BaseDBClient):
                     WorkflowRunModel.gathered_context.op("->>")(
                         "mapped_call_disposition"
                     ),
+                    WorkflowRunModel.gathered_context.op("->>")("call_outcome"),
                     WorkflowRunModel.gathered_context.op("->>")("call_disposition"),
                 )
                 subq_wf_qids = select(WorkflowRunModel.queued_run_id).where(

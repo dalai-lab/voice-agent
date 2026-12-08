@@ -629,6 +629,7 @@ class CampaignCallDispatcher:
                 gathered_context={
                     "error": str(e),
                     "mapped_call_disposition": "failed",
+                    "termination_reason": "network_error",
                     "call_tags": ["not_connected", "telephony_failed", "initiation_failed"],
                 },
                 logs={

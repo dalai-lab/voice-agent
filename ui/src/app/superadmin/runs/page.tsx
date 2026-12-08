@@ -22,6 +22,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAuth } from '@/lib/auth';
 import { formatDateTime } from '@/lib/dateTime';
+import { getDispositionBadge, resolveCanonicalOutcome } from '@/lib/dispositionLabels';
 import{ superadminFilterAttributes } from "@/lib/filterAttributes";
 import { decodeFiltersFromURL, encodeFiltersToURL } from '@/lib/filters';
 import { impersonateAsSuperadmin } from '@/lib/utils';
@@ -411,13 +412,16 @@ export default function RunsPage() {
                                                         )}
                                                     </TableCell>
                                                     <TableCell>
-                                                        {run.gathered_context?.mapped_call_disposition ? (
-                                                            <Badge variant="default">
-                                                                {run.gathered_context.mapped_call_disposition as string}
-                                                            </Badge>
-                                                        ) : (
-                                                            <span className="text-sm text-muted-foreground">-</span>
-                                                        )}
+                                                        {(() => {
+                                                            const disp = resolveCanonicalOutcome(run.gathered_context as any) || undefined;
+                                                            if (!disp) return <span className="text-sm text-muted-foreground">-</span>;
+                                                            const badge = getDispositionBadge(disp);
+                                                            return (
+                                                                <Badge variant="outline" className={badge.className}>
+                                                                    {badge.label}
+                                                                </Badge>
+                                                            );
+                                                        })()}
                                                     </TableCell>
                                                     <TableCell>
                                                         {Array.isArray(run.gathered_context?.call_tags) && run.gathered_context.call_tags.length > 0 ? (

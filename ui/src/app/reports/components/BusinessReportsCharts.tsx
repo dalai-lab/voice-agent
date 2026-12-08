@@ -10,6 +10,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { isMissedDisposition } from '@/lib/dispositionLabels';
 
 export interface ReportRunItem {
   run_id: number;
@@ -18,21 +19,6 @@ export interface ReportRunItem {
   disposition?: string | null;
   duration_seconds?: number | null;
   created_at?: string | null;
-}
-
-function isMissedDisposition(disposition?: string | null, durationSeconds?: number | null): boolean {
-  const d = (disposition || '').toLowerCase();
-  if (
-    d.includes('no_answer') ||
-    d.includes('no answer') ||
-    d.includes('unanswered') ||
-    d.includes('busy') ||
-    d.includes('failed') ||
-    d.includes('voicemail')
-  ) {
-    return true;
-  }
-  return (durationSeconds ?? 0) <= 0 && !d.includes('complete');
 }
 
 function formatDurationShort(secs: number): string {

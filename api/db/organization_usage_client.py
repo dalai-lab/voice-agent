@@ -16,6 +16,7 @@ from api.db.models import (
     WorkflowRunModel,
 )
 from api.enums import OrganizationConfigurationKey
+from api.services.workflow.call_outcome import resolve_canonical_outcome
 from api.utils.recording_artifacts import get_recording_storage_key
 
 
@@ -210,7 +211,7 @@ class OrganizationUsageClient(BaseDBClient):
                 # Extract disposition from gathered_context
                 disposition = None
                 if run.gathered_context:
-                    disposition = run.gathered_context.get("mapped_call_disposition")
+                    disposition = resolve_canonical_outcome(run.gathered_context) or None
 
                 run_data = {
                     "id": run.id,

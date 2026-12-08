@@ -48,6 +48,7 @@ async def mark_workflow_run_failed(workflow_run_id: int, error_message: str) -> 
                 "error": error_message,
                 "call_disposition": error_disposition,
                 "mapped_call_disposition": error_disposition,
+                "termination_reason": "network_error",
             },
             logs={"realtime_feedback_events": [failure_event]},
         )

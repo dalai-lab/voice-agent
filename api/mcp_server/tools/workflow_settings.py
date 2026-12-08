@@ -22,6 +22,7 @@ from api.services.configuration.ai_model_configuration import (
 )
 from api.services.configuration.masking import mask_workflow_configurations
 from api.services.configuration.merge import merge_workflow_configuration_secrets
+from api.services.workflow.call_outcome import resolve_canonical_outcome
 from api.services.workflow.run_usage_response import resolve_call_duration_seconds
 
 _IDENTIFIER_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
@@ -471,10 +472,9 @@ async def get_workflow_report(
     pci_extractions_count = 0
     for r in runs:
         g = r.gathered_context if isinstance(r.gathered_context, dict) else {}
-        disp = g.get("mapped_call_disposition") or g.get("call_disposition")
+        disp = resolve_canonical_outcome(g)
         if disp:
-            disp_str = str(disp)
-            dispositions[disp_str] = dispositions.get(disp_str, 0) + 1
+            dispositions[disp] = dispositions.get(disp, 0) + 1
         if r.extracted_data:
             pci_extractions_count += 1
 

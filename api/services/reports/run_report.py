@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from api.db import db_client
+from api.services.workflow.call_outcome import resolve_canonical_outcome
 from api.services.workflow.run_usage_response import resolve_call_duration_seconds
 from api.utils.artifacts import artifact_url
 
@@ -71,7 +72,7 @@ def build_run_report_csv(runs: list[Any]) -> io.StringIO:
             run.definition_id if run.definition_id is not None else "",
             run.created_at.isoformat() if run.created_at else "",
             initial.get("phone_number", ""),
-            gathered.get("call_outcome") or gathered.get("mapped_call_disposition", ""),
+            resolve_canonical_outcome(gathered),
             resolved_duration if resolved_duration is not None else "",
         ]
 

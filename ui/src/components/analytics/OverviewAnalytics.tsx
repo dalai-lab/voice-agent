@@ -33,7 +33,11 @@ import {
 import { useAuth } from "@/lib/auth";
 import {
     formatContactOrigin,
+    canonicalizeDisposition,
     getDispositionBadge,
+    isMissedDisposition,
+    mergeDispositionSlices,
+    resolveCanonicalOutcome,
 } from "@/lib/dispositionLabels";
 
 function VolumeTooltip({ active, payload, label }: any) {
@@ -121,39 +125,24 @@ export function OverviewAnalytics() {
                     setDailyData(nextDailyData);
                 }
 
-                const dispAgg = new Map<string, number>();
+                const rawItems: Array<{ disposition: string; count: number }> = [];
                 let totalDispCount = 0;
                 let missedCount = 0;
                 for (const rs of reportSettleds) {
                     if (rs.status === "fulfilled" && rs.value.data?.disposition_distribution) {
                         for (const item of rs.value.data.disposition_distribution as Array<{ disposition?: string; count?: number }>) {
-                            const key = String(item.disposition || "unknown");
+                            const key = canonicalizeDisposition(item.disposition || "unknown") || "unknown";
                             const cnt = Number(item.count || 0);
-                            dispAgg.set(key, (dispAgg.get(key) ?? 0) + cnt);
+                            rawItems.push({ disposition: key, count: cnt });
                             totalDispCount += cnt;
-                            const dLower = key.toLowerCase();
-                            if (
-                                dLower.includes("no_answer") ||
-                                dLower.includes("no answer") ||
-                                dLower.includes("unanswered") ||
-                                dLower.includes("busy") ||
-                                dLower.includes("failed") ||
-                                dLower.includes("voicemail")
-                            ) {
+                            if (isMissedDisposition(key, 0)) {
                                 missedCount += cnt;
                             }
                         }
                     }
                 }
 
-                const nextDisp = Array.from(dispAgg.entries())
-                    .map(([disposition, count]) => ({
-                        disposition,
-                        count,
-                        percentage: totalDispCount > 0 ? (count / totalDispCount) * 100 : 0,
-                    }))
-                    .sort((a, b) => b.count - a.count);
-                setDispositionData(nextDisp);
+                setDispositionData(mergeDispositionSlices(rawItems));
 
                 const usageRes = usageSettled.status === "fulfilled" ? usageSettled.value : null;
                 if (usageRes?.data) {
@@ -368,7 +357,7 @@ export function OverviewAnalytics() {
                                             "Direct Web";
                                         const phone = formatContactOrigin(rawPhone);
                                         const rawDisp =
-                                            (run.gathered_context as any)?.mapped_call_disposition || "completed";
+                                            resolveCanonicalOutcome(run.gathered_context as any) || "completed";
                                         const { label: dispLabel, dotClass } = getDispositionBadge(rawDisp);
                                         const duration = run.call_duration_seconds
                                             ? `${Math.floor(run.call_duration_seconds)}s`

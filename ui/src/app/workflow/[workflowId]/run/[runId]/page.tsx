@@ -42,7 +42,7 @@ import { PostHogEvent } from '@/constants/posthog-events';
 import { WORKFLOW_RUN_MODES } from '@/constants/workflowRunModes';
 import { useOrgConfig } from '@/context/OrgConfigContext';
 import { useOrganizationTimezone } from '@/hooks/useOrganizationTimezone';
-import { formatDispositionLabel, getDispositionBadge } from '@/lib/dispositionLabels';
+import { formatDispositionLabel, getDispositionBadge, resolveCanonicalOutcome } from '@/lib/dispositionLabels';
 import { useAuth } from '@/lib/auth';
 import { fetchUsageByRuns, formatInrFromPaise } from '@/lib/usageCost';
 import { copyTextToClipboard } from '@/lib/clipboard';
@@ -1396,12 +1396,12 @@ export default function WorkflowRunPage() {
         })();
         const hasExtractionVariables = Boolean(inCallVariables && Object.keys(inCallVariables).length > 0);
 
-        // 3. Executive Summary (prioritize PCI summary, then in-call summary)
+        // 3. Executive Summary (strictly explicit summary keys, not random *_notes fields)
         const summarySource = (hasPostCallIntelligence ? postCallData : null) || inCallVariables || workflowRun?.extracted_data;
         const summaryKey = summarySource
             ? Object.keys(summarySource).find((k) => {
-                const lower = k.toLowerCase();
-                return lower.includes('summary') || lower.includes('overview') || lower.includes('notes');
+                const clean = k.toLowerCase().replace(/[\s_-]/g, "");
+                return clean === "callsummary" || clean === "summary" || clean === "conversationsummary";
             })
             : undefined;
         const summaryText =
@@ -1409,14 +1409,15 @@ export default function WorkflowRunPage() {
                 ? String(summarySource[summaryKey])
                 : null;
 
-        const callDisp =
-            (workflowRun?.gathered_context?.call_outcome as string | undefined) ||
-            (workflowRun?.gathered_context?.mapped_call_disposition as string | undefined) ||
-            (workflowRun?.gathered_context?.call_disposition as string | undefined);
+        const callDisp = resolveCanonicalOutcome(workflowRun?.gathered_context) || undefined;
         const terminationReason =
             workflowRun?.gathered_context?.termination_reason as string | undefined;
         const outcomeReason =
             workflowRun?.gathered_context?.outcome_reason as string | undefined;
+        const goalAchieved =
+            typeof workflowRun?.gathered_context?.goal_achieved === "boolean"
+                ? (workflowRun.gathered_context.goal_achieved as boolean)
+                : undefined;
         const metrics = getTranscriptMetrics(workflowRun?.logs ?? null, workflowRun?.gathered_context ?? null);
 
         const formatDetailLabel = (raw: string) =>
@@ -1425,21 +1426,26 @@ export default function WorkflowRunPage() {
                 .replace(/([a-z])([A-Z])/g, "$1 $2")
                 .replace(/\b\w/g, (c) => c.toUpperCase());
 
-        const detailEntries: Array<[string, unknown]> = [];
-        const seenKeys = new Set<string>();
-        const addEntries = (obj: Record<string, unknown> | null | undefined) => {
-            if (!obj) return;
+        const collectEntries = (
+            obj: Record<string, unknown> | null | undefined,
+            seen: Set<string>
+        ): Array<[string, unknown]> => {
+            const entries: Array<[string, unknown]> = [];
+            if (!obj) return entries;
             for (const [k, v] of Object.entries(obj)) {
                 if (v === null || v === undefined || v === "") continue;
                 const clean = k.toLowerCase().replace(/[\s_-]/g, "");
                 if (summaryText && (clean === "callsummary" || clean === "summary" || clean === "conversationsummary")) continue;
-                if (seenKeys.has(clean)) continue;
-                seenKeys.add(clean);
-                detailEntries.push([k, v]);
+                if (seen.has(clean)) continue;
+                seen.add(clean);
+                entries.push([k, v]);
             }
+            return entries;
         };
-        if (hasPostCallIntelligence) addEntries(postCallData);
-        if (hasExtractionVariables) addEntries(inCallVariables);
+        const seenKeys = new Set<string>();
+        const postCallEntries = hasPostCallIntelligence ? collectEntries(postCallData, seenKeys) : [];
+        const inCallEntries = hasExtractionVariables ? collectEntries(inCallVariables, seenKeys) : [];
+        const totalCapturedCount = postCallEntries.length + inCallEntries.length;
 
         const INTERNAL_CONTEXT_KEY_RE = /^(uuid|call_uuid|request_uuid|plivo|provider|runtime_configuration|trigger_mode|telephony_|agent_identifier|workflow_uuid|call_sid|stream_sid|account_sid|workflow_run_id|workflow_id|organization_id|trace_url|token|auth|api_key|caller_number|called_number|is_outbound|campaign_id)/i;
         const initialContextEntries: Array<[string, unknown]> = [];
@@ -1473,9 +1479,17 @@ export default function WorkflowRunPage() {
                                     <span className="tabular-nums text-foreground font-medium">#{runId}</span>
                                     <span className="text-border">·</span>
                                     <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                                        <span className={`h-1.5 w-1.5 rounded-full ${isTextChatRun ? 'bg-sky-500' : 'bg-emerald-500'}`} />
-                                        {isTextChatRun ? 'Text Chat' : 'Completed'}
+                                        <span className={`h-1.5 w-1.5 rounded-full ${isTextChatRun ? 'bg-sky-500' : getDispositionBadge(callDisp).dotClass}`} />
+                                        {isTextChatRun ? 'Text Chat' : getDispositionBadge(callDisp).label}
                                     </span>
+                                    {!isTextChatRun && terminationReason && (
+                                        <>
+                                            <span className="text-border">·</span>
+                                            <span className="text-xs text-muted-foreground">
+                                                Ended: {formatDispositionLabel(terminationReason)}
+                                            </span>
+                                        </>
+                                    )}
                                     {runCostPaise != null && runCostPaise > 0 && (
                                         <>
                                             <span className="text-border">·</span>
@@ -1537,13 +1551,6 @@ export default function WorkflowRunPage() {
                                         <p className="text-sm font-semibold tracking-tight text-foreground tabular-nums select-all">
                                             {isTextChatRun ? "Web Agent" : (calledNumber || "—")}
                                         </p>
-                                        {(terminationReason || outcomeReason) && (
-                                            <p className="text-[11px] text-muted-foreground truncate" title={outcomeReason || undefined}>
-                                                {terminationReason ? `Ended: ${formatDispositionLabel(terminationReason)}` : ""}
-                                                {terminationReason && outcomeReason ? " · " : ""}
-                                                {outcomeReason || ""}
-                                            </p>
-                                        )}
                                     </div>
                                 </div>
 
@@ -1580,13 +1587,70 @@ export default function WorkflowRunPage() {
                                 </div>
                             </div>
 
+                            {/* Call Outcome & Termination Card */}
+                            {!isTextChatRun && (callDisp || terminationReason) && (
+                                <div className="rounded-lg border border-border bg-card overflow-hidden">
+                                    <div className={`grid grid-cols-1 ${terminationReason ? "sm:grid-cols-2" : ""} divide-y sm:divide-y-0 sm:divide-x divide-border`}>
+                                        <div className="px-4 py-3.5 space-y-1.5">
+                                            <span className="text-[11px] font-medium text-muted-foreground">Call Outcome</span>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                {(() => {
+                                                    const badge = getDispositionBadge(callDisp || "completed");
+                                                    return (
+                                                        <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs", badge.className)}>
+                                                            <span className={cn("h-1.5 w-1.5 rounded-full", badge.dotClass)} />
+                                                            {badge.label}
+                                                        </span>
+                                                    );
+                                                })()}
+                                                {typeof goalAchieved === "boolean" && (
+                                                    <span className={cn(
+                                                        "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
+                                                        goalAchieved
+                                                            ? "bg-emerald-50/70 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70"
+                                                            : "bg-muted text-muted-foreground border-border"
+                                                    )}>
+                                                        {goalAchieved ? "Goal Achieved" : "Goal Not Met"}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+                                        {terminationReason && (
+                                            <div className="px-4 py-3.5 space-y-1.5">
+                                                <span className="text-[11px] font-medium text-muted-foreground">Termination</span>
+                                                <div>
+                                                    {(() => {
+                                                        const termBadge = getDispositionBadge(terminationReason);
+                                                        return (
+                                                            <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs", termBadge.className)}>
+                                                                <span className={cn("h-1.5 w-1.5 rounded-full", termBadge.dotClass)} />
+                                                                {termBadge.label}
+                                                            </span>
+                                                        );
+                                                    })()}
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
                             {/* Editorial Call Summary */}
-                            {summaryText && (
+                            {(summaryText || outcomeReason) && (
                                 <div className="space-y-2">
                                     <h2 className="text-xs font-semibold text-muted-foreground">Summary</h2>
-                                    <p className="border-l-2 border-border pl-4 text-sm text-foreground/90 leading-relaxed">
-                                        {summaryText}
-                                    </p>
+                                    <div className="border-l-2 border-border pl-4 space-y-1.5">
+                                        {summaryText && (
+                                            <p className="text-sm text-foreground/90 leading-relaxed">
+                                                {summaryText}
+                                            </p>
+                                        )}
+                                        {outcomeReason && outcomeReason !== summaryText && (
+                                            <p className={summaryText ? "text-xs text-muted-foreground" : "text-sm text-foreground/90 leading-relaxed"}>
+                                                {summaryText ? `Outcome: ${outcomeReason}` : outcomeReason}
+                                            </p>
+                                        )}
+                                    </div>
                                 </div>
                             )}
 
@@ -1674,30 +1738,64 @@ export default function WorkflowRunPage() {
                             )}
 
                             {/* Captured Information Property Grid */}
-                            {detailEntries.length > 0 && (
+                            {totalCapturedCount > 0 && (
                                 <div className="rounded-lg border border-border bg-card overflow-hidden">
                                     <div className="flex items-center justify-between px-4 py-3 border-b border-border">
                                         <h2 className="text-sm font-medium text-foreground">Captured Details</h2>
                                         <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
-                                            {detailEntries.length} {detailEntries.length === 1 ? "field" : "fields"}
+                                            {totalCapturedCount} {totalCapturedCount === 1 ? "field" : "fields"}
                                         </span>
                                     </div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-border">
-                                        {detailEntries.map(([key, val]) => {
-                                            const displayVal = typeof val === "object" ? JSON.stringify(val) : String(val);
-                                            const isMono = /id|ref|phone|number/i.test(key);
-                                            return (
-                                                <div key={key} className="bg-card px-4 py-3 space-y-1">
-                                                    <div className="text-[11px] font-medium text-muted-foreground">
-                                                        {formatDetailLabel(key)}
-                                                    </div>
-                                                    <div className={cn("text-xs font-medium text-foreground break-words", isMono && "font-mono tabular-nums")}>
-                                                        {displayVal}
-                                                    </div>
+                                    {postCallEntries.length > 0 && (
+                                        <div>
+                                            {inCallEntries.length > 0 && (
+                                                <div className="px-4 py-2 bg-muted/30 border-b border-border text-[11px] font-medium text-muted-foreground">
+                                                    Post-Call Intelligence
                                                 </div>
-                                            );
-                                        })}
-                                    </div>
+                                            )}
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-border">
+                                                {postCallEntries.map(([key, val]) => {
+                                                    const displayVal = typeof val === "object" ? JSON.stringify(val) : String(val);
+                                                    const isMono = /id|ref|phone|number/i.test(key);
+                                                    return (
+                                                        <div key={`pci-${key}`} className="bg-card px-4 py-3 space-y-1">
+                                                            <div className="text-[11px] font-medium text-muted-foreground">
+                                                                {formatDetailLabel(key)}
+                                                            </div>
+                                                            <div className={cn("text-xs font-medium text-foreground break-words", isMono && "font-mono tabular-nums")}>
+                                                                {displayVal}
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    )}
+                                    {inCallEntries.length > 0 && (
+                                        <div className={postCallEntries.length > 0 ? "border-t border-border" : ""}>
+                                            {postCallEntries.length > 0 && (
+                                                <div className="px-4 py-2 bg-muted/30 border-b border-border text-[11px] font-medium text-muted-foreground">
+                                                    In-Call Variables
+                                                </div>
+                                            )}
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-border">
+                                                {inCallEntries.map(([key, val]) => {
+                                                    const displayVal = typeof val === "object" ? JSON.stringify(val) : String(val);
+                                                    const isMono = /id|ref|phone|number/i.test(key);
+                                                    return (
+                                                        <div key={`incall-${key}`} className="bg-card px-4 py-3 space-y-1">
+                                                            <div className="text-[11px] font-medium text-muted-foreground">
+                                                                {formatDetailLabel(key)}
+                                                            </div>
+                                                            <div className={cn("text-xs font-medium text-foreground break-words", isMono && "font-mono tabular-nums")}>
+                                                                {displayVal}
+                                                            </div>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    )}
                                 </div>
                             )}
 

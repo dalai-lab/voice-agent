@@ -18,9 +18,8 @@ import {
 
 import { getWorkflowRunsApiV1WorkflowWorkflowIdRunsGet } from "@/client/sdk.gen";
 import { useAuth } from "@/lib/auth";
+import { formatDispositionLabel, getDispositionColor, resolveCanonicalOutcome } from "@/lib/dispositionLabels";
 import { Button } from "@/components/ui/button";
-
-const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8'];
 
 export default function AgentAnalyticsPage() {
     const params = useParams();
@@ -64,12 +63,8 @@ export default function AgentAnalyticsPage() {
         runs.forEach(run => {
             totalDuration += run.call_duration_seconds || 0;
             
-            // Map disposition from gathered_context or fallback to disposition
-            let disp = (run.gathered_context as any)?.mapped_call_disposition;
-            if (!disp && run.disposition) {
-                disp = run.disposition;
-            }
-            if (!disp) disp = "Unknown";
+            // Map disposition using canonical outcome resolver (preserves XFER/DNC/voicemail)
+            const disp = resolveCanonicalOutcome(run.gathered_context as any, run.disposition) || "Unknown";
             
             dispMap[disp] = (dispMap[disp] || 0) + 1;
             
@@ -86,7 +81,12 @@ export default function AgentAnalyticsPage() {
         });
 
         const sortedDispositions = Object.entries(dispMap)
-            .map(([name, value]) => ({ name, value }))
+            .map(([rawName, value]) => ({
+                rawName,
+                name: formatDispositionLabel(rawName),
+                value,
+                color: getDispositionColor(rawName),
+            }))
             .sort((a, b) => b.value - a.value);
 
         const sortedTimeline = Object.entries(timelineMap)
@@ -187,7 +187,7 @@ export default function AgentAnalyticsPage() {
                                                 />
                                                 <Bar dataKey="value" name="Calls" radius={[0, 4, 4, 0]} maxBarSize={40}>
                                                     {dispositionData.map((entry, index) => (
-                                                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                                                        <Cell key={`cell-${index}`} fill={entry.color} />
                                                     ))}
                                                 </Bar>
                                             </BarChart>

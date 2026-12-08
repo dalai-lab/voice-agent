@@ -13,7 +13,13 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { formatDispositionLabel, getDispositionColor } from '@/lib/dispositionLabels';
+import {
+  formatDispositionLabel,
+  getDispositionColor,
+  isMissedDisposition,
+  mergeDispositionSlices,
+  resolveCanonicalOutcome,
+} from '@/lib/dispositionLabels';
 
 export interface ReportRunItem {
   run_id?: number;
@@ -47,27 +53,7 @@ function getRunDuration(r: ReportRunItem): number {
 }
 
 function getRunDisposition(r: ReportRunItem): string | null {
-  return (
-    r.disposition ??
-    (r.gathered_context?.mapped_call_disposition as string | undefined) ??
-    (r.gathered_context?.disposition as string | undefined) ??
-    null
-  );
-}
-
-function isMissedDisposition(disposition?: string | null, durationSeconds?: number | null): boolean {
-  const d = (disposition || '').toLowerCase();
-  if (
-    d.includes('no_answer') ||
-    d.includes('no answer') ||
-    d.includes('unanswered') ||
-    d.includes('busy') ||
-    d.includes('failed') ||
-    d.includes('voicemail')
-  ) {
-    return true;
-  }
-  return (durationSeconds ?? 0) <= 0 && !d.includes('complete');
+  return resolveCanonicalOutcome(r.gathered_context, r.disposition) || null;
 }
 
 function formatDurationShort(secs: number): string {
@@ -543,9 +529,10 @@ const DISTINCT_SLICE_COLORS = [
 ];
 
 export function DispositionChart({ data }: { data: DispositionData[] }) {
-  const total = data.reduce((acc, d) => acc + d.count, 0);
+  const merged = mergeDispositionSlices(data);
+  const total = merged.reduce((acc, d) => acc + d.count, 0);
   const usedColors = new Set<string>();
-  const chartData = data.map((d) => {
+  const chartData = merged.map((d) => {
     const preferred = getDispositionColor(d.disposition);
     let color = preferred;
     if (usedColors.has(color.toLowerCase())) {

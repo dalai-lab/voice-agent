@@ -15,6 +15,7 @@ from api.db.models import WorkflowModel, WorkflowRunModel
 from api.mcp_server.auth import authenticate_mcp_request
 from api.mcp_server.tracing import traced_tool
 from api.services.storage import get_storage_for_backend, storage_fs
+from api.services.workflow.call_outcome import resolve_canonical_outcome
 from api.services.workflow.run_usage_response import (
     artifact_url,
     extract_public_extracted_data,
@@ -98,11 +99,7 @@ async def list_call_logs(
         )
         called = initial.get("called_number") or initial.get("to_number")
         duration = resolve_call_duration_seconds(run.usage_info, run.cost_info)
-        disposition = (
-            gathered.get("call_outcome")
-            or gathered.get("mapped_call_disposition")
-            or gathered.get("call_disposition")
-        )
+        disposition = resolve_canonical_outcome(gathered) or None
 
         has_rec = bool(
             run.recording_url
@@ -178,11 +175,7 @@ async def get_call_details(
     )
     called = initial.get("called_number") or initial.get("to_number")
     duration = resolve_call_duration_seconds(run.usage_info, run.cost_info)
-    disposition = (
-        gathered.get("call_outcome")
-        or gathered.get("mapped_call_disposition")
-        or gathered.get("call_disposition")
-    )
+    disposition = resolve_canonical_outcome(gathered) or None
 
     # Audio Recording URL resolution
     recording_url = None

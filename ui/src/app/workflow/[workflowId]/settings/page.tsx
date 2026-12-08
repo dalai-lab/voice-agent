@@ -1,7 +1,7 @@
 "use client";
 
 import { format } from "date-fns";
-import { AlertTriangle, ArrowLeft, BookA, Brain, CalendarIcon, ChevronRight, Clipboard, Cpu, Download, ExternalLink, FileDown, Fingerprint, HelpCircle, Loader2, Mic, Pause, PhoneOff, Play, Plus, Rocket, Settings, SlidersHorizontal, Trash2Icon, Upload, Variable, Volume2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookA, Brain, CalendarIcon, CheckCircle2, ChevronRight, Clipboard, Cpu, Download, ExternalLink, FileDown, Fingerprint, HelpCircle, Loader2, Mic, Pause, PhoneOff, Play, Plus, Rocket, Settings, SlidersHorizontal, Trash2Icon, Upload, Variable, Volume2, X } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -118,6 +118,7 @@ const NAV_ITEMS = [
     { id: "ai_context", label: "Context & Memory", icon: Cpu, group: "Data & AI" },
     { id: "variables", label: "Template Variables", icon: Variable, group: "Data & AI" },
     { id: "pci", label: "Intelligence", icon: Brain, group: "Data & AI" },
+    { id: "call_outcome", label: "Call Outcome", icon: CheckCircle2, group: "Data & AI" },
     { id: "deployment", label: "Add to Website", icon: Rocket, group: "Distribution" },
     { id: "report", label: "Report", icon: FileDown, group: "Distribution" },
     { id: "identity", label: "Agent UUID", icon: Fingerprint, group: "Distribution" },
@@ -368,12 +369,6 @@ function GeneralSection({
     const [asymmetricConfidenceBoost, setAsymmetricConfidenceBoost] = useState<number>(
         workflowConfigurations.asymmetric_speaking_confidence_boost ?? 0.12
     );
-    const [callOutcomeMode, setCallOutcomeMode] = useState<'auto' | 'custom'>(
-        workflowConfigurations.call_outcome_mode ?? 'auto'
-    );
-    const [callOutcomePrompt, setCallOutcomePrompt] = useState<string>(
-        workflowConfigurations.call_outcome_prompt ?? ''
-    );
     const [advancedAcousticsOpen, setAdvancedAcousticsOpen] = useState(false);
     const [contextCompactionEnabled, setContextCompactionEnabled] = useState(
         workflowConfigurations.context_compaction_enabled,
@@ -434,8 +429,6 @@ function GeneralSection({
             asymmetricVolumeBoost !== (workflowConfigurations.asymmetric_speaking_volume_boost ?? 0.15) ||
             asymmetricStartSecs !== (workflowConfigurations.asymmetric_speaking_start_secs ?? 0.28) ||
             asymmetricConfidenceBoost !== (workflowConfigurations.asymmetric_speaking_confidence_boost ?? 0.12) ||
-            callOutcomeMode !== (workflowConfigurations.call_outcome_mode ?? 'auto') ||
-            callOutcomePrompt !== (workflowConfigurations.call_outcome_prompt ?? '') ||
             contextCompactionEnabled !== workflowConfigurations.context_compaction_enabled ||
             crossNodeVariableInjectionEnabled !== workflowConfigurations.cross_node_variable_injection_enabled ||
             llmConnectionWarmupEnabled !== workflowConfigurations.llm_connection_warmup_enabled ||
@@ -567,8 +560,6 @@ function GeneralSection({
                     asymmetric_speaking_volume_boost: asymmetricVolumeBoost,
                     asymmetric_speaking_start_secs: asymmetricStartSecs,
                     asymmetric_speaking_confidence_boost: asymmetricConfidenceBoost,
-                    call_outcome_mode: callOutcomeMode,
-                    call_outcome_prompt: callOutcomePrompt,
                     context_compaction_enabled: contextCompactionEnabled,
                     cross_node_variable_injection_enabled: crossNodeVariableInjectionEnabled,
                     llm_connection_warmup_enabled: llmConnectionWarmupEnabled,
@@ -1428,52 +1419,6 @@ function GeneralSection({
                                             checked={allowTranscriptionFallback}
                                             onCheckedChange={(checked) => setAllowTranscriptionFallback(checked)}
                                         />
-                                    </div>
-
-                                    <div className="pt-3 border-t space-y-2">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <div>
-                                                <Label className="text-xs font-medium">Call Outcome Evaluation</Label>
-                                                <p className="text-[11px] text-muted-foreground">
-                                                    Post-call LLM classifies connected calls as Completed, Partial, or Failed.
-                                                </p>
-                                            </div>
-                                            <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-xs shrink-0">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setCallOutcomeMode('auto')}
-                                                    className={`px-2.5 py-1 rounded-sm font-medium transition-colors ${
-                                                        callOutcomeMode === 'auto'
-                                                            ? 'bg-background text-foreground shadow-xs'
-                                                            : 'text-muted-foreground hover:text-foreground'
-                                                    }`}
-                                                >
-                                                    Auto
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setCallOutcomeMode('custom')}
-                                                    className={`px-2.5 py-1 rounded-sm font-medium transition-colors ${
-                                                        callOutcomeMode === 'custom'
-                                                            ? 'bg-background text-foreground shadow-xs'
-                                                            : 'text-muted-foreground hover:text-foreground'
-                                                    }`}
-                                                >
-                                                    Custom
-                                                </button>
-                                            </div>
-                                        </div>
-                                        {callOutcomeMode === 'custom' && (
-                                            <textarea
-                                                id="call_outcome_prompt"
-                                                rows={3}
-                                                maxLength={2000}
-                                                placeholder="Define criteria for Completed vs Partial vs Failed (e.g. Mark completed only if caller confirmed delivery or rescheduled)..."
-                                                value={callOutcomePrompt}
-                                                onChange={(e) => setCallOutcomePrompt(e.target.value)}
-                                                className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                                            />
-                                        )}
                                     </div>
 
                                     <div className="pt-3 border-t space-y-1.5">
@@ -2553,6 +2498,133 @@ function WorkflowModelOverridesSection({
 }
 
 // ---------------------------------------------------------------------------
+// Section: Call Outcome
+// ---------------------------------------------------------------------------
+
+function CallOutcomeSection({
+    workflowConfigurations,
+    workflowName,
+    onSave,
+}: {
+    workflowConfigurations: WorkflowConfigurations;
+    workflowName: string;
+    onSave: (configurations: WorkflowConfigurations, newWorkflowName: string) => Promise<void>;
+}) {
+    const [mode, setMode] = useState<'auto' | 'custom'>(
+        workflowConfigurations.call_outcome_mode ?? 'auto'
+    );
+    const [prompt, setPrompt] = useState<string>(
+        workflowConfigurations.call_outcome_prompt ?? ''
+    );
+    const [isSaving, setIsSaving] = useState(false);
+
+    useEffect(() => {
+        setMode(workflowConfigurations.call_outcome_mode ?? 'auto');
+        setPrompt(workflowConfigurations.call_outcome_prompt ?? '');
+    }, [workflowConfigurations.call_outcome_mode, workflowConfigurations.call_outcome_prompt]);
+
+    const hasChanges =
+        mode !== (workflowConfigurations.call_outcome_mode ?? 'auto') ||
+        prompt !== (workflowConfigurations.call_outcome_prompt ?? '');
+
+    const handleSave = async () => {
+        setIsSaving(true);
+        try {
+            await onSave(
+                {
+                    ...workflowConfigurations,
+                    call_outcome_mode: mode,
+                    call_outcome_prompt: prompt,
+                },
+                workflowName
+            );
+            toast.success("Call outcome settings saved", { description: PUBLISH_WORKFLOW_REMINDER });
+        } catch (err) {
+            console.error("Failed to save call outcome settings:", err);
+            toast.error("Failed to save call outcome settings");
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    return (
+        <div id="call_outcome" className="rounded-xl border border-border bg-card text-card-foreground">
+            <CardHeader className="border-b border-border/60 px-6 py-4">
+                <div className="space-y-1">
+                    <CardTitle className="flex items-center gap-2 text-base font-semibold tracking-tight">
+                        <CheckCircle2 className="h-4 w-4 text-orange-500" />
+                        Call Outcome Evaluation
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                        Post-call LLM evaluates the full transcript and classifies connected calls as Completed, Partial, or Failed.
+                    </CardDescription>
+                </div>
+            </CardHeader>
+            <CardContent className="p-6 space-y-5">
+                <div className="flex items-center justify-between gap-4">
+                    <div className="space-y-0.5">
+                        <Label className="text-sm font-medium">Evaluation Mode</Label>
+                        <p className="text-xs text-muted-foreground">
+                            Auto uses this agent&apos;s workflow node goals. Custom lets you write your own criteria.
+                        </p>
+                    </div>
+                    <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-xs shrink-0">
+                        <button
+                            type="button"
+                            onClick={() => setMode('auto')}
+                            className={`px-3 py-1.5 rounded-sm font-medium transition-colors ${
+                                mode === 'auto'
+                                    ? 'bg-background text-foreground shadow-xs'
+                                    : 'text-muted-foreground hover:text-foreground'
+                            }`}
+                        >
+                            Auto
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setMode('custom')}
+                            className={`px-3 py-1.5 rounded-sm font-medium transition-colors ${
+                                mode === 'custom'
+                                    ? 'bg-background text-foreground shadow-xs'
+                                    : 'text-muted-foreground hover:text-foreground'
+                            }`}
+                        >
+                            Custom
+                        </button>
+                    </div>
+                </div>
+
+                {mode === 'custom' && (
+                    <div className="space-y-2">
+                        <Label htmlFor="call_outcome_prompt" className="text-xs font-medium">
+                            Custom Evaluation Criteria
+                        </Label>
+                        <textarea
+                            id="call_outcome_prompt"
+                            rows={4}
+                            maxLength={2000}
+                            placeholder="Define criteria for Completed vs Partial vs Failed (e.g. Mark completed only if caller confirmed delivery or rescheduled)..."
+                            value={prompt}
+                            onChange={(e) => setPrompt(e.target.value)}
+                            className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                        />
+                        <p className="text-[11px] text-muted-foreground">
+                            Always outputs one of: <code className="text-foreground">completed</code>, <code className="text-foreground">partial</code>, or <code className="text-foreground">failed</code>.
+                        </p>
+                    </div>
+                )}
+            </CardContent>
+            <CardFooter className="border-t border-border/60 px-6 py-4 flex justify-end">
+                <Button size="sm" onClick={handleSave} disabled={isSaving || !hasChanges}>
+                    {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}
+                    Save Call Outcome Settings
+                </Button>
+            </CardFooter>
+        </div>
+    );
+}
+
+// ---------------------------------------------------------------------------
 // Main Page
 // ---------------------------------------------------------------------------
 
@@ -2934,6 +3006,15 @@ function WorkflowSettingsInner({
                                 <PostCallIntelligenceSection
                                     postCallSchema={postCallSchema}
                                     onSave={savePostCallSchema}
+                                />
+                            )}
+
+                            {/* Call Outcome Section */}
+                            {activeSection === "call_outcome" && (
+                                <CallOutcomeSection
+                                    workflowConfigurations={resolvedWorkflowConfigurationsForRender}
+                                    workflowName={workflowName}
+                                    onSave={saveWorkflowConfigurations}
                                 />
                             )}
 

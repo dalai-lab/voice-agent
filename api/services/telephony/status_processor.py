@@ -272,10 +272,16 @@ async def _process_status_update(workflow_run_id: int, status: StatusCallbackReq
             ["not_connected", f"telephony_{normalized_status.value}"],
         )
 
+        term_reason = (
+            "no_answer"
+            if normalized_status.value == "no-answer"
+            else ("network_error" if normalized_status.value == "failed" else normalized_status.value)
+        )
         gathered_context = {
             "call_tags": call_tags,
             "call_disposition": normalized_status.value,
             "mapped_call_disposition": normalized_status.value,
+            "termination_reason": term_reason,
         }
         if status.call_id:
             gathered_context["call_id"] = status.call_id

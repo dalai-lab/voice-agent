@@ -3,6 +3,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from api.db import db_client
+from api.services.workflow.call_outcome import resolve_canonical_outcome
 
 
 class DailyReportService:
@@ -59,8 +60,8 @@ class DailyReportService:
         for run in runs:
             if run["gathered_context"]:
                 disposition = (
-                    run["gathered_context"].get("call_outcome")
-                    or run["gathered_context"].get("mapped_call_disposition", "UNKNOWN")
+                    resolve_canonical_outcome(run["gathered_context"])
+                    or "UNKNOWN"
                 )
                 disposition_counts[disposition] = (
                     disposition_counts.get(disposition, 0) + 1
@@ -216,7 +217,7 @@ class DailyReportService:
             ) or run["initial_context"].get("phone_number", "")
 
             # Disposition is already extracted at the database level
-            disposition = run["gathered_context"].get("mapped_call_disposition", "")
+            disposition = resolve_canonical_outcome(run["gathered_context"])
 
             # Duration is already extracted at the database level
             duration_seconds = 0

@@ -149,12 +149,17 @@ def apply_workflow_run_filters(
             ):
                 codes = value.get("codes", [])
                 if codes:
+                    from api.services.workflow.call_outcome import expand_disposition_filter_codes
+
+                    expanded_codes = expand_disposition_filter_codes(codes)
+                    gc_jsonb = cast(WorkflowRunModel.gathered_context, JSONB)
                     # Use ->> operator for compatibility with all PostgreSQL versions
                     # (subscript [] only works in PostgreSQL 14+)
                     filter_conditions.append(
-                        cast(WorkflowRunModel.gathered_context, JSONB)
-                        .op("->>")("mapped_call_disposition")
-                        .in_(codes)
+                        or_(
+                            gc_jsonb.op("->>")("mapped_call_disposition").in_(expanded_codes),
+                            gc_jsonb.op("->>")("call_outcome").in_(expanded_codes),
+                        )
                     )
 
             elif filter_type == "multiSelect" and field == "workflow_id":

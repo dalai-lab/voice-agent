@@ -55,6 +55,18 @@ class ReportsClient(BaseDBClient):
                         ),
                         "UNKNOWN",
                     ).label("disposition"),
+                    func.replace(
+                        func.replace(
+                            func.cast(
+                                WorkflowRunModel.gathered_context["call_outcome"],
+                                String,
+                            ),
+                            '"',
+                            "",
+                        ),
+                        "'",
+                        "",
+                    ).label("call_outcome"),
                     func.coalesce(
                         func.replace(
                             func.replace(
@@ -128,6 +140,7 @@ class ReportsClient(BaseDBClient):
                     "created_at": row.created_at,
                     "gathered_context": {
                         "mapped_call_disposition": row.disposition,
+                        "call_outcome": row.call_outcome,
                         "customer_phone_number": row.phone_number,  # Also provide it here for compatibility
                     },
                     "usage_info": {"call_duration_seconds": row.call_duration_seconds},

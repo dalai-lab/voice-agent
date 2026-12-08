@@ -26,6 +26,7 @@ import { useUserConfig } from '@/context/UserConfigContext';
 import { detailFromError } from '@/lib/apiError';
 import { useAuth } from '@/lib/auth';
 import { formatDateTime, getLocalTimezone } from '@/lib/dateTime';
+import { resolveCanonicalOutcome } from '@/lib/dispositionLabels';
 import { usageFilterAttributes } from '@/lib/filterAttributes';
 import { decodeFiltersFromURL, encodeFiltersToURL } from '@/lib/filters';
 import type { ActiveFilter, DateRangeValue, FilterAttribute, NumberFilterOption } from '@/types/filters';
@@ -408,7 +409,7 @@ export default function UsagePage() {
         if (!usageHistory?.runs) return [];
         const counts: Record<string, number> = {};
         usageHistory.runs.forEach(run => {
-            const disp = (run as any).gathered_context?.mapped_call_disposition || run.disposition || 'Unknown';
+            const disp = resolveCanonicalOutcome((run as any).gathered_context, run.disposition) || 'Unknown';
             counts[disp] = (counts[disp] || 0) + 1;
         });
         return Object.entries(counts).sort((a, b) => b[1] - a[1]);

@@ -312,6 +312,15 @@ async def run_integrations_post_workflow_run(_ctx, workflow_run_id: int):
                 await db_client.update_workflow_run(
                     workflow_run_id, gathered_context=gc_updates
                 )
+                if gc_updates.get("mapped_call_disposition"):
+                    try:
+                        await db_client.add_call_disposition_code(
+                            workflow_run.workflow_id, gc_updates["mapped_call_disposition"]
+                        )
+                    except Exception as disp_err:
+                        logger.warning(
+                            f"Could not register disposition code for workflow {workflow_run.workflow_id}: {disp_err}"
+                        )
                 workflow_run, _ = await db_client.get_workflow_run_with_context(
                     workflow_run_id
                 )

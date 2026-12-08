@@ -17,6 +17,11 @@ const SEMANTIC_STYLES = {
         dotClass: 'bg-emerald-500',
         hex: '#10b981',
     },
+    info: {
+        className: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/80 dark:text-indigo-300 dark:border-indigo-800/80 font-semibold',
+        dotClass: 'bg-indigo-500',
+        hex: '#6366f1',
+    },
     warning: {
         className: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/80 dark:text-amber-300 dark:border-amber-800/80 font-semibold',
         dotClass: 'bg-amber-500',
@@ -41,6 +46,7 @@ const SEMANTIC_STYLES = {
 
 const DISPOSITION_MAP: Record<string, DispositionBadgeConfig> = {
     // Successful / Connected
+    'transferred': { label: 'Call Transferred', ...SEMANTIC_STYLES.success },
     'transfer_call': { label: 'Call Transferred', ...SEMANTIC_STYLES.success },
     'xfer': { label: 'Call Transferred', ...SEMANTIC_STYLES.success },
     'call_transferred': { label: 'Call Transferred', ...SEMANTIC_STYLES.success },
@@ -49,7 +55,8 @@ const DISPOSITION_MAP: Record<string, DispositionBadgeConfig> = {
     'lead_qualified': { label: 'Call Completed', ...SEMANTIC_STYLES.success },
     'qualified': { label: 'Call Completed', ...SEMANTIC_STYLES.success },
     'completed': { label: 'Call Completed', ...SEMANTIC_STYLES.success },
-    'partial': { label: 'Partial / Incomplete', ...SEMANTIC_STYLES.warning },
+    'partial': { label: 'Partial / Incomplete', ...SEMANTIC_STYLES.info },
+    'no_speech': { label: 'No Caller Speech', ...SEMANTIC_STYLES.neutral },
     'answered': { label: 'Call Answered', ...SEMANTIC_STYLES.success },
 
     // Unanswered / Voicemail / Busy / Timeout
@@ -141,4 +148,156 @@ export function formatContactOrigin(phoneOrSource: string | null | undefined): s
         return 'Web Testing Suite';
     }
     return phoneOrSource;
+}
+
+export const PROTECTED_DISPOSITIONS = new Set([
+    'xfer',
+    'transfer_call',
+    'call_transferred',
+    'transferred',
+    'voicemail',
+    'voicemail_detected',
+    'carrier_loopback',
+    'dnc',
+    'busy',
+    'no-answer',
+    'no_answer',
+    'failed',
+]);
+
+export const CANONICAL_DISPOSITION_ALIASES: Record<string, string> = {
+    voicemail_detected: 'voicemail',
+    voicemail: 'voicemail',
+    'no-answer': 'no_answer',
+    no_answer: 'no_answer',
+    xfer: 'transferred',
+    transfer_call: 'transferred',
+    call_transferred: 'transferred',
+    transferred: 'transferred',
+    dnc: 'dnc',
+    completed: 'completed',
+    partial: 'partial',
+    no_speech: 'no_speech',
+    busy: 'busy',
+    failed: 'failed',
+    carrier_loopback: 'carrier_loopback',
+    user_hangup: 'user_hangup',
+};
+
+export const DISPOSITION_METADATA_KEYS = new Set([
+    'call_outcome',
+    'goal_achieved',
+    'outcome_reason',
+    'termination_reason',
+    'mapped_call_disposition',
+    'call_disposition',
+    'disposition',
+]);
+
+const CONNECTED_DISPOSITIONS = new Set([
+    'completed',
+    'end_call_tool',
+    'user_qualified',
+    'lead_qualified',
+    'qualified',
+    'answered',
+    'transferred',
+    'xfer',
+    'transfer_call',
+    'call_transferred',
+]);
+
+/**
+ * Normalizes legacy/provider disposition aliases into canonical keys.
+ */
+export function canonicalizeDisposition(raw: string | null | undefined): string {
+    if (!raw) return '';
+    const norm = String(raw).trim().toLowerCase();
+    return CANONICAL_DISPOSITION_ALIASES[norm] ?? norm;
+}
+
+/**
+ * Resolves the canonical call outcome from gathered_context + optional fallback,
+ * preserving protected terminal/telephony codes (e.g., XFER, DNC, voicemail).
+ */
+export function resolveCanonicalOutcome(
+    gatheredContext: Record<string, unknown> | null | undefined,
+    fallbackDisposition?: string | null,
+): string {
+    const gc = gatheredContext ?? {};
+    const mapped = String(gc.mapped_call_disposition ?? '').trim();
+    const callDisp = String(gc.call_disposition ?? '').trim();
+
+    for (const candidate of [mapped, callDisp]) {
+        if (candidate && PROTECTED_DISPOSITIONS.has(candidate.toLowerCase())) {
+            return canonicalizeDisposition(candidate);
+        }
+    }
+
+    const raw =
+        (gc.call_outcome as string | undefined) ||
+        mapped ||
+        fallbackDisposition ||
+        callDisp ||
+        (gc.disposition as string | undefined) ||
+        '';
+
+    return raw ? canonicalizeDisposition(String(raw)) : '';
+}
+
+export function isConnectedDisposition(disp: string | null | undefined): boolean {
+    if (!disp) return false;
+    return CONNECTED_DISPOSITIONS.has(String(disp).trim().toLowerCase());
+}
+
+/**
+ * Priority tier for unique-contact outcome deduplication (higher wins).
+ */
+export function getDispositionPriority(disp: string | null | undefined): number {
+    const norm = canonicalizeDisposition(disp);
+    if (!norm || norm === 'unknown') return 0;
+    if (isConnectedDisposition(norm)) return 3;
+    if (norm === 'partial' || norm === 'no_speech' || norm === 'user_hangup') return 2;
+    return 1;
+}
+
+/**
+ * Classifies whether a call outcome + duration represents a missed/unconnected call.
+ */
+export function isMissedDisposition(
+    disposition?: string | null,
+    durationSeconds?: number | null,
+): boolean {
+    const d = canonicalizeDisposition(disposition);
+    if (
+        d.includes('no_answer') ||
+        d.includes('unanswered') ||
+        d.includes('busy') ||
+        d.includes('failed') ||
+        d.includes('voicemail')
+    ) {
+        return true;
+    }
+    return (durationSeconds ?? 0) <= 0 && !d.includes('complete');
+}
+
+/**
+ * Merges chart slices that map to the same canonical disposition key and recalculates percentages.
+ */
+export function mergeDispositionSlices<T extends { disposition: string; count: number; percentage?: number }>(
+    items: T[],
+): Array<{ disposition: string; count: number; percentage: number }> {
+    const counts = new Map<string, number>();
+    for (const item of items) {
+        const key = canonicalizeDisposition(item.disposition) || 'unknown';
+        counts.set(key, (counts.get(key) ?? 0) + (item.count || 0));
+    }
+    const total = Array.from(counts.values()).reduce((sum, c) => sum + c, 0);
+    return Array.from(counts.entries())
+        .map(([disposition, count]) => ({
+            disposition,
+            count,
+            percentage: total > 0 ? Math.round((count / total) * 10000) / 100 : 0,
+        }))
+        .sort((a, b) => b.count - a.count);
 }

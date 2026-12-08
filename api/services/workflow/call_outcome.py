@@ -7,12 +7,6 @@ from loguru import logger
 from pipecat.processors.aggregators.llm_context import LLMContext
 
 from api.db.models import WorkflowRunModel
-from api.services.gen_ai.json_parser import parse_llm_json
-from api.services.workflow.qa.conversation import (
-    build_conversation_structure,
-    format_transcript,
-)
-from api.services.workflow.qa.llm_config import create_qa_llm_service
 
 VALID_CALL_OUTCOMES = frozenset({"completed", "partial", "failed"})
 
@@ -20,12 +14,15 @@ PROTECTED_DISPOSITIONS = frozenset(
     {
         "xfer",
         "transfer_call",
+        "call_transferred",
+        "transferred",
         "voicemail",
         "voicemail_detected",
         "carrier_loopback",
         "dnc",
         "busy",
         "no-answer",
+        "no_answer",
         "failed",
     }
 )
@@ -34,12 +31,95 @@ NON_CONNECTED_DISPOSITIONS = frozenset(
     {
         "busy",
         "no-answer",
+        "no_answer",
         "failed",
         "voicemail",
         "voicemail_detected",
         "carrier_loopback",
     }
 )
+
+CANONICAL_DISPOSITION_ALIASES: dict[str, str] = {
+    "voicemail_detected": "voicemail",
+    "voicemail": "voicemail",
+    "no-answer": "no_answer",
+    "no_answer": "no_answer",
+    "xfer": "transferred",
+    "transfer_call": "transferred",
+    "call_transferred": "transferred",
+    "transferred": "transferred",
+    "dnc": "dnc",
+    "completed": "completed",
+    "partial": "partial",
+    "no_speech": "no_speech",
+    "busy": "busy",
+    "failed": "failed",
+    "carrier_loopback": "carrier_loopback",
+    "user_hangup": "user_hangup",
+}
+
+DISPOSITION_FILTER_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "voicemail": ("voicemail", "voicemail_detected"),
+    "voicemail_detected": ("voicemail", "voicemail_detected"),
+    "no_answer": ("no_answer", "no-answer"),
+    "no-answer": ("no_answer", "no-answer"),
+    "transferred": ("transferred", "XFER", "xfer", "transfer_call", "call_transferred"),
+    "xfer": ("transferred", "XFER", "xfer", "transfer_call", "call_transferred"),
+    "transfer_call": ("transferred", "XFER", "xfer", "transfer_call", "call_transferred"),
+    "dnc": ("dnc", "DNC"),
+}
+
+# Lazily loaded inside evaluate_call_outcome to avoid circular imports with api.db;
+# kept at module level so tests can patch `api.services.workflow.call_outcome.create_qa_llm_service`.
+create_qa_llm_service: Any = None
+
+
+def canonicalize_disposition(raw: str | None) -> str:
+    """Normalize legacy/provider disposition aliases into canonical keys."""
+    if not raw:
+        return ""
+    norm = str(raw).strip().lower()
+    return CANONICAL_DISPOSITION_ALIASES.get(norm, norm)
+
+
+def resolve_canonical_outcome(
+    gathered_context: dict[str, Any] | None,
+    fallback: str | None = None,
+) -> str:
+    """Resolve the canonical outcome, preserving protected terminal codes (e.g. XFER, DNC)."""
+    gc = gathered_context if isinstance(gathered_context, dict) else {}
+    mapped = str(gc.get("mapped_call_disposition") or "").strip()
+    call_disp = str(gc.get("call_disposition") or "").strip()
+
+    for candidate in (mapped, call_disp):
+        if candidate and candidate.lower() in PROTECTED_DISPOSITIONS:
+            return canonicalize_disposition(candidate)
+
+    raw = (
+        gc.get("call_outcome")
+        or mapped
+        or fallback
+        or call_disp
+        or gc.get("disposition")
+        or ""
+    )
+    return canonicalize_disposition(str(raw)) if raw else ""
+
+
+def expand_disposition_filter_codes(codes: list[str]) -> list[str]:
+    """Expand canonical or legacy filter codes to include all DB synonym variants."""
+    expanded: list[str] = []
+    seen: set[str] = set()
+    for code in codes:
+        if not code:
+            continue
+        raw = str(code).strip()
+        variants = DISPOSITION_FILTER_SYNONYMS.get(raw.lower(), (raw,))
+        for v in (raw, *variants):
+            if v not in seen:
+                seen.add(v)
+                expanded.append(v)
+    return expanded
 
 _FLOW_NODE_TYPES = frozenset({"startCall", "agentNode", "endCall"})
 
@@ -117,6 +197,16 @@ async def evaluate_call_outcome(
     workflow_definition: dict[str, Any] | None,
 ) -> dict[str, Any]:
     """Evaluate post-call Call Outcome using full transcript and workflow goals."""
+    from api.services.gen_ai.json_parser import parse_llm_json
+    from api.services.workflow.qa.conversation import (
+        build_conversation_structure,
+        format_transcript,
+    )
+    qa_llm_loader = create_qa_llm_service
+    if qa_llm_loader is None:
+        from api.services.workflow.qa.llm_config import create_qa_llm_service as _loader
+
+        qa_llm_loader = _loader
     gathered = workflow_run.gathered_context or {}
     raw_disp = str(
         gathered.get("mapped_call_disposition")
@@ -150,7 +240,7 @@ async def evaluate_call_outcome(
 
     if not transcript or not has_user_speech:
         return {
-            "call_outcome": "failed",
+            "call_outcome": "no_speech",
             "goal_achieved": False,
             "outcome_reason": "No caller speech detected",
         }
@@ -201,7 +291,7 @@ async def evaluate_call_outcome(
     )
 
     try:
-        resolved_llm = await create_qa_llm_service(None, workflow_run)
+        resolved_llm = await qa_llm_loader(None, workflow_run)
         if not resolved_llm:
             return _fallback_outcome(termination_reason, "no_api_key")
 

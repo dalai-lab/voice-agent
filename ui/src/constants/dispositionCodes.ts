@@ -5,16 +5,17 @@
 export const DISPOSITION_CODES = [
   'completed',
   'partial',
+  'no_speech',
   'failed',
   'busy',
-  'no-answer',
-  'end_call_tool',
+  'no_answer',
+  'voicemail',
+  'transferred',
   'user_hangup',
   'call_duration_exceeded',
   'user_idle_max_duration_exceeded',
   'system_connect_error',
   'unknown',
-  'voicemail_detected'
 ] as const;
 
 export type DispositionCode = typeof DISPOSITION_CODES[number];

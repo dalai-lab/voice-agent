@@ -3,6 +3,7 @@
 import json
 from typing import Any
 
+from api.services.workflow.call_outcome import resolve_canonical_outcome
 from api.utils.artifacts import artifact_url
 from api.utils.recording_artifacts import get_recording_storage_key, has_recording_track
 
@@ -203,12 +204,7 @@ def build_workflow_run_payload(
     usage_payload = format_public_usage_info(raw_usage, raw_cost)
     cost_payload = format_public_cost_info(raw_cost, raw_usage)
     duration_seconds = resolve_call_duration_seconds(raw_usage, raw_cost)
-    disposition = (
-        gathered.get("call_outcome")
-        or gathered.get("mapped_call_disposition")
-        or gathered.get("call_disposition")
-        or None
-    )
+    disposition = resolve_canonical_outcome(gathered) or None
     phone_number = (
         initial.get("phone_number")
         or initial.get("called_number")

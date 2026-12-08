@@ -32,7 +32,7 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table";
-import { getDispositionBadge, formatContactOrigin } from "@/lib/dispositionLabels";
+import { getDispositionBadge, formatContactOrigin, resolveCanonicalOutcome } from "@/lib/dispositionLabels";
 import { useOrganizationTimezone } from "@/hooks/useOrganizationTimezone";
 import { formatDateTime } from "@/lib/dateTime";
 import { ActiveFilter, FilterAttribute } from "@/types/filters";
@@ -755,11 +755,10 @@ export function WorkflowRunsTable({
                                                                 {/* Outcome (Status dot + Disposition) */}
                                                                 <TableCell className="py-2.5 px-3.5 whitespace-nowrap">
                                                                     {(() => {
-                                                                        const rawDisp =
-                                                                            (run.gathered_context?.mapped_call_disposition as string | undefined) ||
-                                                                            ((run as any).disposition as string | undefined) ||
-                                                                            (run.gathered_context?.call_disposition as string | undefined) ||
-                                                                            (run.gathered_context?.disposition as string | undefined);
+                                                                        const rawDisp = resolveCanonicalOutcome(
+                                                                            run.gathered_context,
+                                                                            (run as any).disposition as string | undefined,
+                                                                        );
                                                                         const badge = rawDisp
                                                                             ? getDispositionBadge(rawDisp)
                                                                             : run.is_completed

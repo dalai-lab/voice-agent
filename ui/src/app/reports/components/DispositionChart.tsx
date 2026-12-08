@@ -7,7 +7,7 @@ import {
   ResponsiveContainer,
   Tooltip,
 } from 'recharts';
-import { formatDispositionLabel, getDispositionColor } from '@/lib/dispositionLabels';
+import { formatDispositionLabel, getDispositionColor, mergeDispositionSlices } from '@/lib/dispositionLabels';
 
 interface DispositionData {
   disposition: string;
@@ -42,8 +42,9 @@ function CustomTooltip({ active, payload }: any) {
 }
 
 export function DispositionChart({ data }: DispositionChartProps) {
-  const total = data.reduce((acc, d) => acc + d.count, 0);
-  const chartData = data.map((d) => ({
+  const merged = mergeDispositionSlices(data);
+  const total = merged.reduce((acc, d) => acc + d.count, 0);
+  const chartData = merged.map((d) => ({
     ...d,
     label: formatDispositionLabel(d.disposition),
     color: getDispositionColor(d.disposition),

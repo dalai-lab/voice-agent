@@ -44,7 +44,7 @@ import {
 import { useOrgConfig } from '@/context/OrgConfigContext';
 import { useAuth } from '@/lib/auth';
 import { fetchUsageByRuns, type UsageByRunsResult } from '@/lib/usageCost';
-import { formatContactOrigin, getDispositionBadge } from '@/lib/dispositionLabels';
+import { canonicalizeDisposition, formatContactOrigin, getDispositionBadge } from '@/lib/dispositionLabels';
 
 import {
   AgentPerformanceCard,
@@ -246,7 +246,8 @@ export default function ReportsPage() {
             totalRuns += item.report.metrics.total_runs;
             xferCount += item.report.metrics.xfer_count;
             for (const d of item.report.disposition_distribution) {
-              dispCounts.set(d.disposition, (dispCounts.get(d.disposition) ?? 0) + d.count);
+              const key = canonicalizeDisposition(d.disposition) || d.disposition;
+              dispCounts.set(key, (dispCounts.get(key) ?? 0) + d.count);
             }
             for (const b of item.report.call_duration_distribution) {
               const existing = bucketMap.get(b.bucket);
@@ -331,7 +332,7 @@ export default function ReportsPage() {
       r.run_id,
       r.workflow_name || `Agent #${r.workflow_id}`,
       r.phone_number || '',
-      r.disposition || '',
+      canonicalizeDisposition(r.disposition) || '',
       r.duration_seconds ?? 0,
       r.created_at || '',
     ]);

@@ -7,7 +7,10 @@ import pytest
 from api.services.reports.run_report import build_run_report_csv
 from api.services.workflow.call_outcome import (
     apply_call_outcome_to_gathered_context,
+    canonicalize_disposition,
     evaluate_call_outcome,
+    expand_disposition_filter_codes,
+    resolve_canonical_outcome,
 )
 
 
@@ -61,7 +64,7 @@ async def test_evaluate_call_outcome_zero_user_speech_returns_failed():
     with patch("api.services.workflow.call_outcome.create_qa_llm_service") as mock_llm:
         res = await evaluate_call_outcome(run, {})
     mock_llm.assert_not_called()
-    assert res["call_outcome"] == "failed"
+    assert res["call_outcome"] == "no_speech"
     assert res["goal_achieved"] is False
 
 
@@ -159,3 +162,53 @@ def test_build_run_report_csv_supports_new_and_old_calls():
     assert "Goal Achieved" in csv_text
     assert "customer_hung_up" in csv_text
     assert "user_hangup" in csv_text
+
+
+def test_canonicalize_and_resolve_canonical_outcome():
+    assert canonicalize_disposition("voicemail_detected") == "voicemail"
+    assert canonicalize_disposition("no-answer") == "no_answer"
+    assert canonicalize_disposition("XFER") == "transferred"
+    assert canonicalize_disposition("transfer_call") == "transferred"
+    assert canonicalize_disposition("user_qualified") == "user_qualified"
+
+    # Protected XFER must not be masked by call_outcome="completed"
+    assert (
+        resolve_canonical_outcome(
+            {"mapped_call_disposition": "XFER", "call_outcome": "completed"}
+        )
+        == "transferred"
+    )
+    # Protected DNC must not be masked
+    assert (
+        resolve_canonical_outcome(
+            {"mapped_call_disposition": "DNC", "call_outcome": "completed"}
+        )
+        == "dnc"
+    )
+    # Legacy voicemail_detected resolves to canonical voicemail
+    assert (
+        resolve_canonical_outcome({"mapped_call_disposition": "voicemail_detected"})
+        == "voicemail"
+    )
+    # Normal call resolves call_outcome
+    assert (
+        resolve_canonical_outcome(
+            {"mapped_call_disposition": "partial", "call_outcome": "partial"}
+        )
+        == "partial"
+    )
+
+
+def test_expand_disposition_filter_codes_includes_legacy_synonyms():
+    voicemail_codes = expand_disposition_filter_codes(["voicemail"])
+    assert "voicemail" in voicemail_codes
+    assert "voicemail_detected" in voicemail_codes
+
+    no_answer_codes = expand_disposition_filter_codes(["no_answer"])
+    assert "no_answer" in no_answer_codes
+    assert "no-answer" in no_answer_codes
+
+    xfer_codes = expand_disposition_filter_codes(["transferred"])
+    assert "transferred" in xfer_codes
+    assert "XFER" in xfer_codes
+    assert "transfer_call" in xfer_codes

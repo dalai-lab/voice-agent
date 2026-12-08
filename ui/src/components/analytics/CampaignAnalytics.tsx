@@ -6,7 +6,12 @@ import { getCampaignRunsApiV1CampaignCampaignIdRunsGet } from "@/client/sdk.gen"
 import type { CampaignResponse } from "@/client/types.gen";
 import { useOrgConfig } from "@/context/OrgConfigContext";
 import { useAuth } from "@/lib/auth";
-import { formatDispositionLabel, getDispositionColor } from "@/lib/dispositionLabels";
+import {
+    formatDispositionLabel,
+    getDispositionColor,
+    getDispositionPriority,
+    resolveCanonicalOutcome,
+} from "@/lib/dispositionLabels";
 import { PeakHoursChart } from "@/components/analytics/BusinessCharts";
 import { ExtractionAndQaAnalytics } from "@/components/analytics/ExtractionAndQaAnalytics";
 
@@ -25,29 +30,8 @@ interface CampaignAnalyticsProps {
     showContactOutcomes?: boolean;
 }
 
-const CONNECTED_DISPOSITIONS = new Set([
-    "completed",
-    "user_qualified",
-    "xfer",
-    "transfer_call",
-]);
-
 function resolveRunDisposition(run: any): string {
-    return (
-        run?.gathered_context?.call_outcome ||
-        run?.disposition ||
-        run?.gathered_context?.mapped_call_disposition ||
-        run?.gathered_context?.call_disposition ||
-        "Unknown"
-    );
-}
-
-function getDispositionPriority(disp: string): number {
-    const norm = disp.trim().toLowerCase();
-    if (CONNECTED_DISPOSITIONS.has(norm)) return 3;
-    if (norm === "user_hangup") return 2;
-    if (norm === "unknown" || norm === "") return 0;
-    return 1;
+    return resolveCanonicalOutcome(run?.gathered_context, run?.disposition) || "Unknown";
 }
 
 function getContactKey(run: any): string {

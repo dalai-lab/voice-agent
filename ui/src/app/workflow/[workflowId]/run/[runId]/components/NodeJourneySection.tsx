@@ -13,7 +13,7 @@ import {
 import React, { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { copyTextToClipboard } from "@/lib/clipboard";
-import { getDispositionBadge } from "@/lib/dispositionLabels";
+import { DISPOSITION_METADATA_KEYS, getDispositionBadge, resolveCanonicalOutcome } from "@/lib/dispositionLabels";
 
 interface NodeJourneySectionProps {
     gatheredContext: Record<string, unknown> | null | undefined;
@@ -40,10 +40,7 @@ export function NodeJourneySection({
         : [];
 
     // Extract dispositions
-    const rawDisp =
-        (gatheredContext.mapped_call_disposition as string | undefined) ||
-        (gatheredContext.call_disposition as string | undefined) ||
-        (gatheredContext.disposition as string | undefined);
+    const rawDisp = resolveCanonicalOutcome(gatheredContext);
     const dispBadge = rawDisp ? getDispositionBadge(rawDisp) : null;
 
     // Extract tags
@@ -54,8 +51,13 @@ export function NodeJourneySection({
     const otherContextEntries = Object.entries(gatheredContext).filter(([key, val]) => {
         const cleanKey = key.toLowerCase().replace(/[^a-z0-9]/g, "");
         if (
+            DISPOSITION_METADATA_KEYS.has(key.toLowerCase()) ||
             cleanKey.includes("nodesvisited") ||
             cleanKey.includes("calldisposition") ||
+            cleanKey === "calloutcome" ||
+            cleanKey === "goalachieved" ||
+            cleanKey === "outcomereason" ||
+            cleanKey === "terminationreason" ||
             cleanKey.includes("mappedcalldisposition") ||
             cleanKey.includes("calltags") ||
             cleanKey.includes("traceurl") ||

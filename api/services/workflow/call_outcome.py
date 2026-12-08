@@ -322,11 +322,29 @@ async def evaluate_call_outcome(
         if outcome not in VALID_CALL_OUTCOMES:
             return _fallback_outcome(termination_reason, "invalid_enum")
 
+        serialized_usage = None
+        if token_usage is not None:
+            if isinstance(token_usage, dict):
+                serialized_usage = token_usage
+            elif hasattr(token_usage, "model_dump"):
+                serialized_usage = token_usage.model_dump()
+            else:
+                serialized_usage = {
+                    k: getattr(token_usage, k, 0) or 0
+                    for k in (
+                        "prompt_tokens",
+                        "completion_tokens",
+                        "total_tokens",
+                        "cache_read_input_tokens",
+                        "cache_creation_input_tokens",
+                    )
+                }
+
         return {
             "call_outcome": outcome,
             "goal_achieved": bool(parsed.get("goal_achieved", False)),
             "outcome_reason": str(parsed.get("outcome_reason") or "").strip()[:240],
-            "_token_usage": token_usage,
+            "_token_usage": serialized_usage,
             "_model": model,
         }
     except asyncio.CancelledError:

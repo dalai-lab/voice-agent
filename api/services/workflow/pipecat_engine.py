@@ -578,7 +578,9 @@ class PipecatEngine:
 
         async def _do_extraction():
             try:
-                logger.debug(f"Starting variable extraction for node: {node.name}")
+                logger.info(
+                    f"Starting variable extraction for node '{node.name}' ({len(extraction_variables)} vars)"
+                )
                 extracted_data = (
                     await self._variable_extraction_manager._perform_extraction(
                         extraction_variables, parent_context, extraction_prompt
@@ -728,9 +730,12 @@ class PipecatEngine:
         end_call_with_reason would otherwise re-extract the same terminal state.
         """
         if self._final_extraction_done:
-            logger.debug("Final variable extraction already performed; skipping")
+            logger.info("Final variable extraction already performed; skipping")
             return
         self._final_extraction_done = True
+        logger.info(
+            f"Running final variable extraction for node '{getattr(self._current_node, 'name', None)}'"
+        )
         await self._await_pending_extractions()
         await self._perform_variable_extraction_if_needed(
             self._current_node, run_in_background=False

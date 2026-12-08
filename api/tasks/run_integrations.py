@@ -36,7 +36,10 @@ from api.services.workflow.call_outcome import (
     apply_call_outcome_to_gathered_context,
     evaluate_call_outcome,
 )
-from api.services.workflow.post_call_intelligence import run_post_call_intelligence
+from api.services.workflow.post_call_intelligence import (
+    extract_missing_terminal_node_variables,
+    run_post_call_intelligence,
+)
 from api.services.workflow.qa import run_per_node_qa_analysis
 from api.tasks.function_names import FunctionNames
 from api.utils.recording_artifacts import get_recording_storage_key
@@ -328,6 +331,46 @@ async def run_integrations_post_workflow_run(_ctx, workflow_run_id: int):
                 logger.warning(
                     f"Non-fatal call outcome evaluation error for run {workflow_run_id}: {outcome_exc}"
                 )
+
+        # Step 3c: Safety fallback for terminal/last-visited node extraction_variables
+        # if in-pipeline extraction raced with EndFrame or abrupt hangup.
+        try:
+            fallback_ext = await extract_missing_terminal_node_variables(
+                workflow_run, workflow_definition
+            )
+            if fallback_ext and fallback_ext.get("extracted"):
+                ext_tokens = fallback_ext.get("_token_usage")
+                ext_model = fallback_ext.get("_model")
+                if ext_tokens and ext_model:
+                    await _update_usage_info_with_pci_tokens(
+                        workflow_run_id, workflow_run, ext_tokens, ext_model
+                    )
+                cur_gc = dict(workflow_run.gathered_context or {})
+                cur_ext_vars = (
+                    dict(cur_gc.get("extracted_variables"))
+                    if isinstance(cur_gc.get("extracted_variables"), dict)
+                    else {}
+                )
+                node_gc_updates: dict[str, Any] = {}
+                for k, v in fallback_ext["extracted"].items():
+                    if k not in cur_gc:
+                        node_gc_updates[k] = v
+                    if k not in cur_ext_vars:
+                        cur_ext_vars[k] = v
+                node_gc_updates["extracted_variables"] = cur_ext_vars
+                await db_client.update_workflow_run(
+                    workflow_run_id, gathered_context=node_gc_updates
+                )
+                workflow_run, _ = await db_client.get_workflow_run_with_context(
+                    workflow_run_id
+                )
+                logger.info(
+                    f"Post-call fallback extracted {len(fallback_ext['extracted'])} missing terminal node variables for run {workflow_run_id}"
+                )
+        except Exception as ext_exc:
+            logger.warning(
+                f"Non-fatal terminal node fallback extraction error for run {workflow_run_id}: {ext_exc}"
+            )
 
         if (
             not webhook_nodes

@@ -273,6 +273,20 @@ def register_event_handlers(
         # Stop recordings
         await audio_buffer.stop_recording()
 
+        # Safety flush: if end_call_with_reason raced or WS closed abruptly, ensure
+        # final node variable extraction still runs before snapshotting gathered_context.
+        if not getattr(engine, "_final_extraction_done", True):
+            try:
+                pre_gc = await engine.get_gathered_context()
+                pre_disp = str(pre_gc.get("call_disposition") or "").lower()
+                if pre_disp not in ("voicemail_detected", "voicemail", "pipeline_error", "carrier_loopback"):
+                    await asyncio.wait_for(
+                        engine.perform_final_variable_extraction(),
+                        timeout=5.0,
+                    )
+            except Exception as ext_exc:
+                logger.warning(f"Pre-snapshot final variable extraction failed: {ext_exc}")
+
         gathered_context = await engine.get_gathered_context()
 
         # Add trace URL if available (must be done before conversation tracing ends)

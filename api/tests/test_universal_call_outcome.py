@@ -12,6 +12,9 @@ from api.services.workflow.call_outcome import (
     expand_disposition_filter_codes,
     resolve_canonical_outcome,
 )
+from api.services.workflow.post_call_intelligence import (
+    extract_missing_terminal_node_variables,
+)
 
 
 def _make_run(
@@ -212,3 +215,76 @@ def test_expand_disposition_filter_codes_includes_legacy_synonyms():
     assert "transferred" in xfer_codes
     assert "XFER" in xfer_codes
     assert "transfer_call" in xfer_codes
+
+
+@pytest.mark.asyncio
+async def test_extract_missing_terminal_node_variables_skips_when_already_present():
+    wf_def = {
+        "nodes": [
+            {
+                "id": "7",
+                "type": "endCall",
+                "data": {
+                    "name": "5. End",
+                    "extraction_enabled": True,
+                    "extraction_variables": [{"name": "city", "type": "string", "prompt": "City"}],
+                },
+            }
+        ]
+    }
+    run = _make_run(
+        gathered_context={
+            "call_outcome": "completed",
+            "nodes_visited": ["5. End"],
+            "extracted_variables": {"city": "Hyderabad"},
+        },
+        rtf_events=[_rtf("user", "I live in Hyderabad")],
+    )
+    with patch("api.services.workflow.post_call_intelligence.create_qa_llm_service") as mock_llm:
+        res = await extract_missing_terminal_node_variables(run, wf_def)
+    mock_llm.assert_not_called()
+    assert res is None
+
+
+@pytest.mark.asyncio
+async def test_extract_missing_terminal_node_variables_extracts_when_missing():
+    wf_def = {
+        "nodes": [
+            {
+                "id": "7",
+                "type": "endCall",
+                "data": {
+                    "name": "5. End",
+                    "extraction_enabled": True,
+                    "extraction_prompt": "Extract details",
+                    "extraction_variables": [
+                        {"name": "city", "type": "string", "prompt": "City"},
+                        {"name": "track", "type": "string", "prompt": "IT or non_it"},
+                    ],
+                },
+            }
+        ]
+    }
+    run = _make_run(
+        gathered_context={
+            "call_outcome": "completed",
+            "nodes_visited": ["1. Open", "5. End"],
+            "extracted_variables": {"triggered_by": "api"},
+        },
+        rtf_events=[
+            _rtf("assistant", "Which city are you in?"),
+            _rtf("user", "Rourkela, non-IT"),
+        ],
+    )
+    fake_llm = MagicMock()
+    fake_llm.run_inference_with_usage = AsyncMock(
+        return_value=('{"city": "Rourkela", "track": "non_it"}', SimpleNamespace(prompt_tokens=10, completion_tokens=5, total_tokens=15))
+    )
+    with patch(
+        "api.services.workflow.post_call_intelligence.create_qa_llm_service",
+        new=AsyncMock(return_value=(fake_llm, "gpt-4.1-mini")),
+    ):
+        res = await extract_missing_terminal_node_variables(run, wf_def)
+    assert res is not None
+    assert res["extracted"] == {"city": "Rourkela", "track": "non_it"}
+    assert res["_token_usage"]["total_tokens"] == 15

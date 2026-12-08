@@ -22,6 +22,71 @@ const PALETTE = [
 interface CampaignAnalyticsProps {
     campaignId: number;
     campaign?: CampaignResponse | null;
+    showContactOutcomes?: boolean;
+}
+
+const CONNECTED_DISPOSITIONS = new Set([
+    "completed",
+    "user_qualified",
+    "xfer",
+    "transfer_call",
+]);
+
+function resolveRunDisposition(run: any): string {
+    return (
+        run?.disposition ||
+        run?.gathered_context?.mapped_call_disposition ||
+        run?.gathered_context?.call_disposition ||
+        "Unknown"
+    );
+}
+
+function getDispositionPriority(disp: string): number {
+    const norm = disp.trim().toLowerCase();
+    if (CONNECTED_DISPOSITIONS.has(norm)) return 3;
+    if (norm === "user_hangup") return 2;
+    if (norm === "unknown" || norm === "") return 0;
+    return 1;
+}
+
+function getContactKey(run: any): string {
+    const rawPhone = String(
+        run?.initial_context?.phone_number ??
+        run?.initial_context?.phone ??
+        run?.phone_number ??
+        ""
+    ).trim();
+    const digits = rawPhone.replace(/\D/g, "");
+    if (digits.length >= 10) return `phone:${digits.slice(-10)}`;
+    if (rawPhone) return `raw:${rawPhone}`;
+    if (run?.queued_run_id != null) return `queued:${run.queued_run_id}`;
+    return `run:${run?.id ?? Math.random()}`;
+}
+
+function deduplicateRunsByContact(runs: any[]): any[] {
+    const bestByContact = new Map<string, any>();
+    for (const run of runs) {
+        const key = getContactKey(run);
+        const existing = bestByContact.get(key);
+        if (!existing) {
+            bestByContact.set(key, run);
+            continue;
+        }
+        const curPrio = getDispositionPriority(resolveRunDisposition(run));
+        const prevPrio = getDispositionPriority(resolveRunDisposition(existing));
+        if (curPrio > prevPrio) {
+            bestByContact.set(key, run);
+            continue;
+        }
+        if (curPrio === prevPrio) {
+            const curTs = run?.created_at ? new Date(run.created_at).getTime() : 0;
+            const prevTs = existing?.created_at ? new Date(existing.created_at).getTime() : 0;
+            if (curTs > prevTs || (curTs === prevTs && Number(run?.id ?? 0) > Number(existing?.id ?? 0))) {
+                bestByContact.set(key, run);
+            }
+        }
+    }
+    return Array.from(bestByContact.values());
 }
 
 function formatDuration(seconds: number): string {
@@ -31,24 +96,29 @@ function formatDuration(seconds: number): string {
     return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
-function CustomTooltip({ active, payload }: any) {
+function CustomTooltip({ active, payload, unitLabel = "calls" }: any) {
     if (!active || !payload?.length) return null;
     const item = payload[0].payload;
     return (
         <div className="rounded-lg border border-border bg-card px-3 py-2 shadow-sm text-xs">
             <p className="font-medium text-foreground">{item.label}</p>
             <p className="text-muted-foreground tabular-nums mt-0.5">
-                {item.value.toLocaleString()} calls ({item.percentage.toFixed(1)}%)
+                {item.value.toLocaleString()} {unitLabel} ({item.percentage.toFixed(1)}%)
             </p>
         </div>
     );
 }
 
-export function CampaignAnalytics({ campaignId, campaign }: CampaignAnalyticsProps) {
+export function CampaignAnalytics({
+    campaignId,
+    campaign,
+    showContactOutcomes = false,
+}: CampaignAnalyticsProps) {
     const { isAuthenticated } = useAuth();
     const { orgContext } = useOrgConfig();
     const [loading, setLoading] = useState(true);
     const [runs, setRuns] = useState<any[]>([]);
+    const [outcomeScope, setOutcomeScope] = useState<"calls" | "contacts">("calls");
     const [costStats, setCostStats] = useState<{
         total_spend_paise: number;
         charged_runs_count: number;
@@ -144,7 +214,7 @@ export function CampaignAnalytics({ campaignId, campaign }: CampaignAnalyticsPro
         return () => clearInterval(interval);
     }, [isAuthenticated, campaignId, campaignState, fetchRuns]);
 
-    const { kpis, dispositionData } = useMemo(() => {
+    const { kpis, dispositionData, contactDispositionData, uniqueContactsCount } = useMemo(() => {
         let totalDuration = 0;
         let sampleCallsWithDuration = 0;
         let sampleCompletedCalls = 0;
@@ -161,12 +231,7 @@ export function CampaignAnalytics({ campaignId, campaign }: CampaignAnalyticsPro
             totalDuration += durNum;
             if (durNum > 0) sampleCallsWithDuration++;
 
-            const disp =
-                (run as any).disposition ||
-                (run.gathered_context as any)?.mapped_call_disposition ||
-                (run.gathered_context as any)?.call_disposition ||
-                "Unknown";
-
+            const disp = resolveRunDisposition(run);
             dispMap[disp] = (dispMap[disp] || 0) + 1;
 
             if (run.state === "completed" || run.is_completed) {
@@ -181,6 +246,23 @@ export function CampaignAnalytics({ campaignId, campaign }: CampaignAnalyticsPro
                 label: formatDispositionLabel(name),
                 value,
                 percentage: (value / totalRunsCount) * 100,
+                color: getDispositionColor(name),
+            }))
+            .sort((a, b) => b.value - a.value);
+
+        const contactRuns = showContactOutcomes ? deduplicateRunsByContact(runs) : [];
+        const contactDispMap: Record<string, number> = {};
+        contactRuns.forEach((run) => {
+            const disp = resolveRunDisposition(run);
+            contactDispMap[disp] = (contactDispMap[disp] || 0) + 1;
+        });
+        const totalContactsDivisor = contactRuns.length || 1;
+        const sortedContactDispositions = Object.entries(contactDispMap)
+            .map(([name, value]) => ({
+                name,
+                label: formatDispositionLabel(name),
+                value,
+                percentage: (value / totalContactsDivisor) * 100,
                 color: getDispositionColor(name),
             }))
             .sort((a, b) => b.value - a.value);
@@ -201,8 +283,16 @@ export function CampaignAnalytics({ campaignId, campaign }: CampaignAnalyticsPro
                 completionRate,
             },
             dispositionData: sortedDispositions,
+            contactDispositionData: sortedContactDispositions,
+            uniqueContactsCount: contactRuns.length,
         };
-    }, [runs, campaign]);
+    }, [runs, campaign, showContactOutcomes]);
+
+    const activeOutcomeScope = showContactOutcomes ? outcomeScope : "calls";
+    const activeDispositionData =
+        activeOutcomeScope === "contacts" ? contactDispositionData : dispositionData;
+    const activeTotalCount =
+        activeOutcomeScope === "contacts" ? uniqueContactsCount : runs.length;
 
     if (loading) {
         return (
@@ -254,16 +344,46 @@ export function CampaignAnalytics({ campaignId, campaign }: CampaignAnalyticsPro
 
             {/* Call Outcomes Donut + Breakdown */}
             <div className="rounded-lg border border-border bg-card p-5 space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                        <h3 className="text-sm font-medium text-foreground">Call Outcomes</h3>
+                        <h3 className="text-sm font-medium text-foreground">
+                            {activeOutcomeScope === "contacts" ? "Contact Outcomes" : "Call Outcomes"}
+                        </h3>
                         <p className="text-xs text-muted-foreground">
-                            Breakdown across {runs.length.toLocaleString()} recorded calls
+                            {activeOutcomeScope === "contacts"
+                                ? `Breakdown across ${uniqueContactsCount.toLocaleString()} unique contacts`
+                                : `Breakdown across ${runs.length.toLocaleString()} recorded calls`}
                         </p>
                     </div>
+                    {showContactOutcomes && (
+                        <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 text-xs">
+                            <button
+                                type="button"
+                                onClick={() => setOutcomeScope("calls")}
+                                className={`px-2.5 py-1 rounded-sm font-medium transition-colors ${
+                                    activeOutcomeScope === "calls"
+                                        ? "bg-background text-foreground shadow-xs"
+                                        : "text-muted-foreground hover:text-foreground"
+                                }`}
+                            >
+                                All Calls
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setOutcomeScope("contacts")}
+                                className={`px-2.5 py-1 rounded-sm font-medium transition-colors ${
+                                    activeOutcomeScope === "contacts"
+                                        ? "bg-background text-foreground shadow-xs"
+                                        : "text-muted-foreground hover:text-foreground"
+                                }`}
+                            >
+                                Unique Contacts
+                            </button>
+                        </div>
+                    )}
                 </div>
 
-                {dispositionData.length === 0 ? (
+                {activeDispositionData.length === 0 ? (
                     <div className="h-48 flex items-center justify-center text-xs text-muted-foreground">
                         No call outcome data recorded yet
                     </div>
@@ -273,7 +393,7 @@ export function CampaignAnalytics({ campaignId, campaign }: CampaignAnalyticsPro
                             <ResponsiveContainer width="100%" height="100%">
                                 <PieChart>
                                     <Pie
-                                        data={dispositionData}
+                                        data={activeDispositionData}
                                         dataKey="value"
                                         nameKey="label"
                                         cx="50%"
@@ -284,23 +404,32 @@ export function CampaignAnalytics({ campaignId, campaign }: CampaignAnalyticsPro
                                         cornerRadius={4}
                                         stroke="none"
                                     >
-                                        {dispositionData.map((entry, index) => (
+                                        {activeDispositionData.map((entry, index) => (
                                             <Cell key={`cell-${index}`} fill={entry.color} />
                                         ))}
                                     </Pie>
-                                    <Tooltip content={<CustomTooltip />} wrapperStyle={{ zIndex: 50 }} />
+                                    <Tooltip
+                                        content={
+                                            <CustomTooltip
+                                                unitLabel={activeOutcomeScope === "contacts" ? "contacts" : "calls"}
+                                            />
+                                        }
+                                        wrapperStyle={{ zIndex: 50 }}
+                                    />
                                 </PieChart>
                             </ResponsiveContainer>
                             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
                                 <span className="text-2xl font-semibold tabular-nums text-foreground">
-                                    {runs.length.toLocaleString()}
+                                    {activeTotalCount.toLocaleString()}
                                 </span>
-                                <span className="text-[11px] text-muted-foreground">Calls</span>
+                                <span className="text-[11px] text-muted-foreground">
+                                    {activeOutcomeScope === "contacts" ? "Contacts" : "Calls"}
+                                </span>
                             </div>
                         </div>
 
                         <div className="space-y-2.5 max-h-52 overflow-y-auto pr-1">
-                            {dispositionData.map((item) => (
+                            {activeDispositionData.map((item) => (
                                 <div key={item.name} className="space-y-1">
                                     <div className="flex items-center justify-between text-xs gap-2">
                                         <div className="flex items-center gap-2 min-w-0">

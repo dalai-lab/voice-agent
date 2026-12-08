@@ -881,7 +881,11 @@ export default function CampaignDetailPage() {
                                 campaignState={campaign.state}
                             />
                         ) : (
-                            <CampaignAnalytics campaignId={campaignId} campaign={campaign} />
+                            <CampaignAnalytics
+                                campaignId={campaignId}
+                                campaign={campaign}
+                                showContactOutcomes
+                            />
                         )}
                     </div>
                 </div>

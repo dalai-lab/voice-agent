@@ -58,8 +58,9 @@ class DailyReportService:
         disposition_counts = {}
         for run in runs:
             if run["gathered_context"]:
-                disposition = run["gathered_context"].get(
-                    "mapped_call_disposition", "UNKNOWN"
+                disposition = (
+                    run["gathered_context"].get("call_outcome")
+                    or run["gathered_context"].get("mapped_call_disposition", "UNKNOWN")
                 )
                 disposition_counts[disposition] = (
                     disposition_counts.get(disposition, 0) + 1

@@ -295,6 +295,8 @@ export type WorkflowConfigurations = WorkflowConfigurationBase & {
     asymmetric_speaking_volume_boost?: number;     // Boost added to volume threshold during bot speech
     asymmetric_speaking_start_secs?: number;       // Continuous speech duration needed during bot speech
     asymmetric_speaking_confidence_boost?: number; // Boost added to neural confidence during bot speech
+    call_outcome_mode?: 'auto' | 'custom';
+    call_outcome_prompt?: string;
     [key: string]: unknown;  // Allow additional properties for future configurations
 };
 
@@ -336,6 +338,8 @@ const FALLBACK_WORKFLOW_CONFIGURATIONS: WorkflowConfigurations = {
     asymmetric_speaking_volume_boost: DEFAULT_ASYMMETRIC_VAD_SPEAKING_VOLUME_BOOST,
     asymmetric_speaking_start_secs: DEFAULT_ASYMMETRIC_VAD_SPEAKING_START_SECS,
     asymmetric_speaking_confidence_boost: DEFAULT_ASYMMETRIC_VAD_SPEAKING_CONFIDENCE_BOOST,
+    call_outcome_mode: 'auto',
+    call_outcome_prompt: '',
 };
 
 export function resolveWorkflowConfigurations(
@@ -472,6 +476,14 @@ export function resolveWorkflowConfigurations(
             configurations?.asymmetric_speaking_confidence_boost
             ?? (defaults as any)?.asymmetric_speaking_confidence_boost
             ?? FALLBACK_WORKFLOW_CONFIGURATIONS.asymmetric_speaking_confidence_boost,
+        call_outcome_mode:
+            (configurations?.call_outcome_mode as 'auto' | 'custom' | undefined)
+            ?? ((defaults as any)?.call_outcome_mode as 'auto' | 'custom' | undefined)
+            ?? 'auto',
+        call_outcome_prompt:
+            configurations?.call_outcome_prompt
+            ?? (defaults as any)?.call_outcome_prompt
+            ?? '',
         transcript_configuration: {
             ...DEFAULT_TRANSCRIPT_CONFIGURATION,
             ...(defaults?.transcript_configuration as Partial<TranscriptConfiguration> | undefined),

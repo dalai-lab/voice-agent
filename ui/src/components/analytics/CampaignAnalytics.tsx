@@ -34,6 +34,7 @@ const CONNECTED_DISPOSITIONS = new Set([
 
 function resolveRunDisposition(run: any): string {
     return (
+        run?.gathered_context?.call_outcome ||
         run?.disposition ||
         run?.gathered_context?.mapped_call_disposition ||
         run?.gathered_context?.call_disposition ||

@@ -17,6 +17,10 @@ const INTERNAL_CONTEXT_KEY_RE =
 const INTERNAL_CONTEXT_KEYS = new Set([
   'call_disposition',
   'mapped_call_disposition',
+  'call_outcome',
+  'goal_achieved',
+  'outcome_reason',
+  'termination_reason',
   'disposition',
   'transcript',
   'recording_url',

@@ -405,6 +405,14 @@ async def test_vad_start_secs_in_get_and_update_workflow_settings(authed_user: M
         assert bad_bool["saved"] is False
         assert bad_bool["error_code"] == "validation_error"
 
-        ok = await update_workflow_settings(workflow_id=7, general={"vad_start_secs": 0.12})
+        ok = await update_workflow_settings(
+            workflow_id=7,
+            general={"vad_start_secs": 0.12, "call_outcome_mode": "custom", "call_outcome_prompt": "Rule"},
+        )
         assert ok["saved"] is True
         assert saved_configs["vad_start_secs"] == 0.12
+        assert saved_configs["call_outcome_mode"] == "custom"
+
+        bad_mode = await update_workflow_settings(workflow_id=7, general={"call_outcome_mode": "invalid"})
+        assert bad_mode["saved"] is False
+        assert bad_mode["error_code"] == "validation_error"

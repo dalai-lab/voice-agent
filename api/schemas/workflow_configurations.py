@@ -259,6 +259,15 @@ class WorkflowConfigurationDefaults(BaseModel):
         default=DEFAULT_CARRIER_LOOPBACK_DRY_RUN,
         description="When true, logs carrier loopback detection telemetry without terminating the call.",
     )
+    call_outcome_mode: Literal["auto", "custom"] = Field(
+        default="auto",
+        description="Post-call outcome evaluation mode: 'auto' uses workflow node goals, 'custom' uses call_outcome_prompt.",
+    )
+    call_outcome_prompt: str = Field(
+        default="",
+        max_length=2000,
+        description="Optional custom criteria for classifying connected calls as completed, partial, or failed.",
+    )
 
 
 class TextChatInactivityTimeoutConstraints(BaseModel):

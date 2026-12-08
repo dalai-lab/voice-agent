@@ -1,0 +1,161 @@
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from api.services.reports.run_report import build_run_report_csv
+from api.services.workflow.call_outcome import (
+    apply_call_outcome_to_gathered_context,
+    evaluate_call_outcome,
+)
+
+
+def _make_run(
+    *,
+    gathered_context=None,
+    rtf_events=None,
+    wf_configs=None,
+):
+    return SimpleNamespace(
+        id=42,
+        campaign_id=1,
+        workflow_id=10,
+        definition_id=100,
+        created_at=datetime(2026, 12, 8, 12, 0, tzinfo=UTC),
+        initial_context={"phone_number": "+919999999999"},
+        gathered_context=gathered_context or {},
+        logs={"realtime_feedback_events": rtf_events or []},
+        usage_info={"call_duration_seconds": 45},
+        cost_info={},
+        public_access_token="tok-42",
+        definition=SimpleNamespace(workflow_configurations=wf_configs or {}),
+        workflow=SimpleNamespace(organization_id=1, workflow_configurations=wf_configs or {}),
+    )
+
+
+def _rtf(role: str, text: str):
+    return {
+        "type": "rtf-user-transcription" if role == "user" else "rtf-bot-text",
+        "payload": {"text": text, "final": True} if role == "user" else {"text": text},
+        "timestamp": 1700000000,
+    }
+
+
+@pytest.mark.asyncio
+async def test_evaluate_call_outcome_skips_telephony_non_connected():
+    run = _make_run(gathered_context={"mapped_call_disposition": "busy"})
+    with patch("api.services.workflow.call_outcome.create_qa_llm_service") as mock_llm:
+        res = await evaluate_call_outcome(run, {})
+    mock_llm.assert_not_called()
+    assert res["call_outcome"] == "busy"
+    assert res["goal_achieved"] is False
+
+
+@pytest.mark.asyncio
+async def test_evaluate_call_outcome_zero_user_speech_returns_failed():
+    run = _make_run(
+        gathered_context={"mapped_call_disposition": "user_hangup", "termination_reason": "customer_hung_up"},
+        rtf_events=[_rtf("assistant", "Hello, this is Riya.")],
+    )
+    with patch("api.services.workflow.call_outcome.create_qa_llm_service") as mock_llm:
+        res = await evaluate_call_outcome(run, {})
+    mock_llm.assert_not_called()
+    assert res["call_outcome"] == "failed"
+    assert res["goal_achieved"] is False
+
+
+@pytest.mark.asyncio
+async def test_evaluate_call_outcome_auto_and_custom_modes():
+    wf_def = {
+        "nodes": [
+            {"type": "globalNode", "data": {"name": "Global", "prompt": "GLOBAL_IGNORE"}},
+            {"type": "agentNode", "data": {"name": "Availability", "prompt": "Confirm delivery slot."}},
+        ]
+    }
+    fake_llm = MagicMock()
+    fake_llm.run_inference_with_usage = AsyncMock(
+        return_value=(
+            '{"call_outcome": "completed", "goal_achieved": true, "outcome_reason": "Caller confirmed slot."}',
+            {"prompt_tokens": 100, "completion_tokens": 20},
+        )
+    )
+
+    run_auto = _make_run(
+        gathered_context={"mapped_call_disposition": "user_hangup", "termination_reason": "customer_hung_up"},
+        rtf_events=[_rtf("assistant", "Will you receive today?"), _rtf("user", "Yes, I will.")],
+    )
+    with patch(
+        "api.services.workflow.call_outcome.create_qa_llm_service",
+        AsyncMock(return_value=(fake_llm, "gpt-4.1-mini")),
+    ):
+        res_auto = await evaluate_call_outcome(run_auto, wf_def)
+
+    assert res_auto["call_outcome"] == "completed"
+    assert res_auto["goal_achieved"] is True
+    sent_msg = fake_llm.run_inference_with_usage.call_args[0][0].messages[0]["content"]
+    assert "Availability" in sent_msg
+    assert "GLOBAL_IGNORE" not in sent_msg
+
+    run_custom = _make_run(
+        gathered_context={"mapped_call_disposition": "user_hangup", "termination_reason": "customer_hung_up"},
+        rtf_events=[_rtf("assistant", "Will you receive today?"), _rtf("user", "Yes, I will.")],
+        wf_configs={"call_outcome_mode": "custom", "call_outcome_prompt": "CUSTOM_RULE_ONLY"},
+    )
+    with patch(
+        "api.services.workflow.call_outcome.create_qa_llm_service",
+        AsyncMock(return_value=(fake_llm, "gpt-4.1-mini")),
+    ):
+        await evaluate_call_outcome(run_custom, wf_def)
+    custom_msg = fake_llm.run_inference_with_usage.call_args[0][0].messages[0]["content"]
+    assert "CUSTOM_RULE_ONLY" in custom_msg
+
+
+@pytest.mark.asyncio
+async def test_evaluate_call_outcome_llm_error_falls_back_safely():
+    fake_llm = MagicMock()
+    fake_llm.run_inference_with_usage = AsyncMock(side_effect=RuntimeError("boom"))
+
+    run_partial = _make_run(
+        gathered_context={"mapped_call_disposition": "user_hangup", "termination_reason": "customer_hung_up"},
+        rtf_events=[_rtf("assistant", "Hi"), _rtf("user", "Hello")],
+    )
+    with patch(
+        "api.services.workflow.call_outcome.create_qa_llm_service",
+        AsyncMock(return_value=(fake_llm, "gpt-4.1-mini")),
+    ):
+        res = await evaluate_call_outcome(run_partial, {})
+    assert res["call_outcome"] == "partial"
+
+
+def test_apply_call_outcome_protects_xfer_and_syncs_normal():
+    normal = apply_call_outcome_to_gathered_context(
+        {"mapped_call_disposition": "user_hangup"},
+        {"call_outcome": "completed", "goal_achieved": True, "outcome_reason": "Done"},
+    )
+    assert normal["call_outcome"] == "completed"
+    assert normal["mapped_call_disposition"] == "completed"
+
+    xfer = apply_call_outcome_to_gathered_context(
+        {"mapped_call_disposition": "XFER"},
+        {"call_outcome": "completed", "goal_achieved": True, "outcome_reason": "Transferred"},
+    )
+    assert xfer["call_outcome"] == "completed"
+    assert "mapped_call_disposition" not in xfer
+
+
+def test_build_run_report_csv_supports_new_and_old_calls():
+    old_run = _make_run(gathered_context={"mapped_call_disposition": "user_hangup"})
+    new_run = _make_run(
+        gathered_context={
+            "mapped_call_disposition": "completed",
+            "call_outcome": "completed",
+            "termination_reason": "customer_hung_up",
+            "goal_achieved": True,
+        }
+    )
+    csv_text = build_run_report_csv([new_run, old_run]).getvalue()
+    assert "Termination Reason" in csv_text
+    assert "Goal Achieved" in csv_text
+    assert "customer_hung_up" in csv_text
+    assert "user_hangup" in csv_text

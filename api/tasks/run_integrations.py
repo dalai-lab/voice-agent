@@ -32,6 +32,10 @@ from api.services.workflow.dto import (
     WebhookNodeData,
     WebhookRFNode,
 )
+from api.services.workflow.call_outcome import (
+    apply_call_outcome_to_gathered_context,
+    evaluate_call_outcome,
+)
 from api.services.workflow.post_call_intelligence import run_post_call_intelligence
 from api.services.workflow.qa import run_per_node_qa_analysis
 from api.tasks.function_names import FunctionNames
@@ -288,6 +292,33 @@ async def run_integrations_post_workflow_run(_ctx, workflow_run_id: int):
         ):
             post_call_schema = workflow_run.workflow.post_call_schema
         has_pci = bool(post_call_schema)
+
+        # Step 3b: Universal Call Outcome evaluation (always runs before webhooks/early-return)
+        existing_gc = workflow_run.gathered_context or {}
+        if not existing_gc.get("call_outcome"):
+            try:
+                outcome_result = await evaluate_call_outcome(
+                    workflow_run, workflow_definition
+                )
+                outcome_tokens = outcome_result.pop("_token_usage", None)
+                outcome_model = outcome_result.pop("_model", None)
+                if outcome_tokens and outcome_model:
+                    await _update_usage_info_with_pci_tokens(
+                        workflow_run_id, workflow_run, outcome_tokens, outcome_model
+                    )
+                gc_updates = apply_call_outcome_to_gathered_context(
+                    existing_gc, outcome_result
+                )
+                await db_client.update_workflow_run(
+                    workflow_run_id, gathered_context=gc_updates
+                )
+                workflow_run, _ = await db_client.get_workflow_run_with_context(
+                    workflow_run_id
+                )
+            except Exception as outcome_exc:
+                logger.warning(
+                    f"Non-fatal call outcome evaluation error for run {workflow_run_id}: {outcome_exc}"
+                )
 
         if (
             not webhook_nodes

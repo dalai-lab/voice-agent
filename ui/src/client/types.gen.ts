@@ -7547,6 +7547,8 @@ export type WorkflowConfigurationDefaults = {
      * Maximum clamp threshold for dynamic noise floor.
      */
     dynamic_noise_floor_max?: number;
+    call_outcome_mode?: 'auto' | 'custom';
+    call_outcome_prompt?: string;
     [key: string]: unknown;
 };
 

@@ -42,7 +42,7 @@ import { PostHogEvent } from '@/constants/posthog-events';
 import { WORKFLOW_RUN_MODES } from '@/constants/workflowRunModes';
 import { useOrgConfig } from '@/context/OrgConfigContext';
 import { useOrganizationTimezone } from '@/hooks/useOrganizationTimezone';
-import { getDispositionBadge } from '@/lib/dispositionLabels';
+import { formatDispositionLabel, getDispositionBadge } from '@/lib/dispositionLabels';
 import { useAuth } from '@/lib/auth';
 import { fetchUsageByRuns, formatInrFromPaise } from '@/lib/usageCost';
 import { copyTextToClipboard } from '@/lib/clipboard';
@@ -1410,8 +1410,13 @@ export default function WorkflowRunPage() {
                 : null;
 
         const callDisp =
+            (workflowRun?.gathered_context?.call_outcome as string | undefined) ||
             (workflowRun?.gathered_context?.mapped_call_disposition as string | undefined) ||
             (workflowRun?.gathered_context?.call_disposition as string | undefined);
+        const terminationReason =
+            workflowRun?.gathered_context?.termination_reason as string | undefined;
+        const outcomeReason =
+            workflowRun?.gathered_context?.outcome_reason as string | undefined;
         const metrics = getTranscriptMetrics(workflowRun?.logs ?? null, workflowRun?.gathered_context ?? null);
 
         const formatDetailLabel = (raw: string) =>
@@ -1532,6 +1537,13 @@ export default function WorkflowRunPage() {
                                         <p className="text-sm font-semibold tracking-tight text-foreground tabular-nums select-all">
                                             {isTextChatRun ? "Web Agent" : (calledNumber || "—")}
                                         </p>
+                                        {(terminationReason || outcomeReason) && (
+                                            <p className="text-[11px] text-muted-foreground truncate" title={outcomeReason || undefined}>
+                                                {terminationReason ? `Ended: ${formatDispositionLabel(terminationReason)}` : ""}
+                                                {terminationReason && outcomeReason ? " · " : ""}
+                                                {outcomeReason || ""}
+                                            </p>
+                                        )}
                                     </div>
                                 </div>
 

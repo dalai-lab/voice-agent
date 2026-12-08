@@ -1146,52 +1146,36 @@ class PipecatEngine:
         reason_text = str(parsed.get("reason") or "").strip()[:120]
         return parsed["completed"], reason_text
 
-    async def _resolve_user_hangup_disposition(self) -> str:
-        """Apply two-layer logical completion classification on user_hangup."""
-        # Layer 1: Deterministic check — caller hung up while on an end_call node.
-        if self._current_node is not None and getattr(self._current_node, "is_end", False):
-            self._gathered_context["completion_classification_source"] = "layer1_end_node"
-            return "completed"
-
-        # Feature flag gate for Layer 2 LLM classifier.
-        if os.getenv("ENABLE_LOGICAL_COMPLETION_CLASSIFIER", "true").lower() not in (
-            "1",
-            "true",
-            "yes",
+    def _resolve_termination_reason(self, reason: str, is_db_voicemail: bool) -> str:
+        """Map raw disconnect/end reason into a pure, deterministic termination_reason."""
+        if is_db_voicemail or reason in ("voicemail", EndTaskReason.VOICEMAIL_DETECTED.value):
+            return "voicemail"
+        if reason == EndTaskReason.USER_HANGUP.value:
+            return "customer_hung_up"
+        if reason == EndTaskReason.USER_IDLE_MAX_DURATION_EXCEEDED.value:
+            return "inactivity_timeout"
+        if reason == EndTaskReason.CALL_DURATION_EXCEEDED.value:
+            return "max_duration"
+        if reason == "busy":
+            return "busy"
+        if reason == "no-answer":
+            return "no_answer"
+        if reason == EndTaskReason.CARRIER_LOOPBACK.value:
+            return "carrier_loopback"
+        if reason in (
+            "failed",
+            EndTaskReason.SYSTEM_CONNECT_ERROR.value,
+            EndTaskReason.UNEXPECTED_ERROR.value,
+            EndTaskReason.PIPELINE_ERROR.value,
         ):
-            self._gathered_context["completion_classification_source"] = "layer2_disabled"
-            return EndTaskReason.USER_HANGUP.value
-
-        # Layer 2 Pre-check: Require at least 2 turns with both caller and agent speech.
-        turns = self._extract_recent_conversation_turns(limit=10)
-        has_assistant = any(t["role"] == "assistant" for t in turns)
-        has_user = any(t["role"] == "user" for t in turns)
-        if len(turns) < 2 or not (has_assistant and has_user):
-            self._gathered_context["completion_classification_source"] = "insufficient_turns"
-            return EndTaskReason.USER_HANGUP.value
-
-        # Layer 2: Universal out-of-band LLM classifier with strict 3s timeout.
-        try:
-            is_completed, cls_reason = await asyncio.wait_for(
-                self._classify_logical_completion_with_llm(turns),
-                timeout=3.0,
-            )
-        except asyncio.CancelledError:
-            raise
-        except (asyncio.TimeoutError, Exception) as exc:
-            logger.warning(
-                f"Logical completion classifier failed or timed out, defaulting to user_hangup: {exc}"
-            )
-            self._gathered_context["completion_classification_source"] = "layer2_fallback"
-            return EndTaskReason.USER_HANGUP.value
-
-        self._gathered_context["completion_classification_source"] = "layer2_llm"
-        if cls_reason:
-            self._gathered_context["completion_classification_reason"] = cls_reason
-        logger.info(
-            f"[Layer 2] run={self._workflow_run_id} completed={is_completed} reason={cls_reason!r}"
-        )
-        return "completed" if is_completed else EndTaskReason.USER_HANGUP.value
+            return "network_error"
+        if reason in (
+            EndTaskReason.END_CALL_TOOL_REASON.value,
+            EndTaskReason.TRANSFER_CALL.value,
+            "completed",
+        ):
+            return "agent_ended"
+        return str(reason or "agent_ended")
 
     async def end_call_with_reason(
         self,
@@ -1261,12 +1245,15 @@ class PipecatEngine:
         if reason == EndTaskReason.USER_HANGUP.value:
             self._gathered_context.setdefault("disconnect_reason", reason)
 
+        termination_reason = self._resolve_termination_reason(reason, is_db_voicemail)
+        self._gathered_context.setdefault("termination_reason", termination_reason)
+
         call_disposition = self._gathered_context.get("call_disposition", "")
         if not call_disposition:
             if is_db_voicemail:
                 call_disposition = db_disposition or "voicemail"
             elif reason == EndTaskReason.USER_HANGUP.value:
-                call_disposition = await self._resolve_user_hangup_disposition()
+                call_disposition = EndTaskReason.USER_HANGUP.value
             else:
                 call_disposition = reason
 

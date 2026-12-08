@@ -17,6 +17,10 @@ _TELEMETRY_ONLY_GATHERED_KEYS = frozenset(
         "extracted variables",
         "call_disposition",
         "mapped_call_disposition",
+        "call_outcome",
+        "goal_achieved",
+        "outcome_reason",
+        "termination_reason",
         "Transcript URL",
         "Recording URL",
         "is_retry_call",
@@ -200,7 +204,8 @@ def build_workflow_run_payload(
     cost_payload = format_public_cost_info(raw_cost, raw_usage)
     duration_seconds = resolve_call_duration_seconds(raw_usage, raw_cost)
     disposition = (
-        gathered.get("mapped_call_disposition")
+        gathered.get("call_outcome")
+        or gathered.get("mapped_call_disposition")
         or gathered.get("call_disposition")
         or None
     )
@@ -221,6 +226,10 @@ def build_workflow_run_payload(
         "mode": run.mode,
         "created_at": run.created_at,
         "is_completed": run.is_completed,
+        "call_outcome": gathered.get("call_outcome"),
+        "termination_reason": gathered.get("termination_reason"),
+        "goal_achieved": gathered.get("goal_achieved"),
+        "outcome_reason": gathered.get("outcome_reason"),
         "transcript_url": run.transcript_url,
         "recording_url": run.recording_url,
         "user_recording_url": get_recording_storage_key(extra, "user"),

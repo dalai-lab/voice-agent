@@ -4,6 +4,10 @@
  */
 export const DISPOSITION_CODES = [
   'completed',
+  'partial',
+  'failed',
+  'busy',
+  'no-answer',
   'end_call_tool',
   'user_hangup',
   'call_duration_exceeded',

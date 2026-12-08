@@ -99,7 +99,8 @@ async def list_call_logs(
         called = initial.get("called_number") or initial.get("to_number")
         duration = resolve_call_duration_seconds(run.usage_info, run.cost_info)
         disposition = (
-            gathered.get("mapped_call_disposition")
+            gathered.get("call_outcome")
+            or gathered.get("mapped_call_disposition")
             or gathered.get("call_disposition")
         )
 
@@ -178,7 +179,8 @@ async def get_call_details(
     called = initial.get("called_number") or initial.get("to_number")
     duration = resolve_call_duration_seconds(run.usage_info, run.cost_info)
     disposition = (
-        gathered.get("mapped_call_disposition")
+        gathered.get("call_outcome")
+        or gathered.get("mapped_call_disposition")
         or gathered.get("call_disposition")
     )
 
@@ -253,6 +255,10 @@ async def get_call_details(
         "called_number": str(called) if called else None,
         "duration_seconds": duration,
         "disposition": str(disposition) if disposition else None,
+        "call_outcome": gathered.get("call_outcome"),
+        "termination_reason": gathered.get("termination_reason"),
+        "goal_achieved": gathered.get("goal_achieved"),
+        "outcome_reason": gathered.get("outcome_reason"),
         "is_completed": run.is_completed,
         "extracted_variables": extracted_vars,
         "recording_url": recording_url,

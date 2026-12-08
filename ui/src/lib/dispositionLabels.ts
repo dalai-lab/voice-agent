@@ -49,17 +49,24 @@ const DISPOSITION_MAP: Record<string, DispositionBadgeConfig> = {
     'lead_qualified': { label: 'Call Completed', ...SEMANTIC_STYLES.success },
     'qualified': { label: 'Call Completed', ...SEMANTIC_STYLES.success },
     'completed': { label: 'Call Completed', ...SEMANTIC_STYLES.success },
+    'partial': { label: 'Partial / Incomplete', ...SEMANTIC_STYLES.warning },
     'answered': { label: 'Call Answered', ...SEMANTIC_STYLES.success },
 
     // Unanswered / Voicemail / Busy / Timeout
     'voicemail_detected': { label: 'Voicemail Reached', ...SEMANTIC_STYLES.warning },
     'voicemail': { label: 'Voicemail Reached', ...SEMANTIC_STYLES.warning },
     'no-answer': { label: 'No Answer', ...SEMANTIC_STYLES.warning },
+    'no_answer': { label: 'No Answer', ...SEMANTIC_STYLES.warning },
     'busy': { label: 'Line Busy', ...SEMANTIC_STYLES.warning },
     'call_duration_exceeded': { label: 'Max Duration Reached', ...SEMANTIC_STYLES.warning },
     'user_idle_max_duration_exceeded': { label: 'Idle Timeout', ...SEMANTIC_STYLES.warning },
 
-    // Neutral / Hangup / Cancelled
+    // Neutral / Hangup / Cancelled / Termination Reasons
+    'agent_ended': { label: 'Ended by Agent', ...SEMANTIC_STYLES.success },
+    'customer_hung_up': { label: 'Customer Hung Up', ...SEMANTIC_STYLES.neutral },
+    'inactivity_timeout': { label: 'Idle Timeout', ...SEMANTIC_STYLES.warning },
+    'max_duration': { label: 'Max Duration Reached', ...SEMANTIC_STYLES.warning },
+    'network_error': { label: 'Network Error', ...SEMANTIC_STYLES.error },
     'user_hangup': { label: 'Customer Hung Up', ...SEMANTIC_STYLES.neutral },
     'system_cancelled': { label: 'Call Cancelled', ...SEMANTIC_STYLES.neutral },
     'canceled': { label: 'Call Cancelled', ...SEMANTIC_STYLES.neutral },

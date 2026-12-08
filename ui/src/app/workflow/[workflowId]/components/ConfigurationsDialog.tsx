@@ -120,6 +120,12 @@ export const ConfigurationsDialog = ({
     const [asymmetricConfidenceBoost, setAsymmetricConfidenceBoost] = useState<number>(
         resolvedWorkflowConfigurations.asymmetric_speaking_confidence_boost ?? 0.12
     );
+    const [callOutcomeMode, setCallOutcomeMode] = useState<'auto' | 'custom'>(
+        resolvedWorkflowConfigurations.call_outcome_mode ?? 'auto'
+    );
+    const [callOutcomePrompt, setCallOutcomePrompt] = useState<string>(
+        resolvedWorkflowConfigurations.call_outcome_prompt ?? ''
+    );
     const [advancedAcousticsOpen, setAdvancedAcousticsOpen] = useState(false);
     const [sensitivityPreset, setSensitivityPreset] = useState<VoiceSensitivityPreset>(() =>
         detectVoiceSensitivityPreset(
@@ -178,6 +184,8 @@ export const ConfigurationsDialog = ({
                 asymmetric_speaking_volume_boost: asymmetricVolumeBoost,
                 asymmetric_speaking_start_secs: asymmetricStartSecs,
                 asymmetric_speaking_confidence_boost: asymmetricConfidenceBoost,
+                call_outcome_mode: callOutcomeMode,
+                call_outcome_prompt: callOutcomePrompt,
                 transcript_configuration: resolvedWorkflowConfigurations.transcript_configuration,
                 context_compaction_enabled: contextCompactionEnabled,
                 cross_node_variable_injection_enabled: crossNodeVariableInjectionEnabled,
@@ -221,6 +229,8 @@ export const ConfigurationsDialog = ({
             setAsymmetricVolumeBoost(nextWorkflowConfigurations.asymmetric_speaking_volume_boost ?? 0.15);
             setAsymmetricStartSecs(nextWorkflowConfigurations.asymmetric_speaking_start_secs ?? 0.28);
             setAsymmetricConfidenceBoost(nextWorkflowConfigurations.asymmetric_speaking_confidence_boost ?? 0.12);
+            setCallOutcomeMode(nextWorkflowConfigurations.call_outcome_mode ?? 'auto');
+            setCallOutcomePrompt(nextWorkflowConfigurations.call_outcome_prompt ?? '');
             setSensitivityPreset(
                 detectVoiceSensitivityPreset(
                     nextWorkflowConfigurations.vad_min_volume,
@@ -873,6 +883,52 @@ export const ConfigurationsDialog = ({
                                         checked={allowTranscriptionFallback}
                                         onCheckedChange={(checked) => setAllowTranscriptionFallback(checked)}
                                     />
+                                </div>
+
+                                <div className="rounded-lg border border-border p-3 bg-muted/20 mt-3 space-y-2">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div>
+                                            <Label className="text-xs font-medium">Call Outcome Evaluation</Label>
+                                            <p className="text-[11px] text-muted-foreground">
+                                                Post-call LLM classifies connected calls as Completed, Partial, or Failed.
+                                            </p>
+                                        </div>
+                                        <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-xs shrink-0">
+                                            <button
+                                                type="button"
+                                                onClick={() => setCallOutcomeMode('auto')}
+                                                className={`px-2.5 py-1 rounded-sm font-medium transition-colors ${
+                                                    callOutcomeMode === 'auto'
+                                                        ? 'bg-muted text-foreground shadow-xs'
+                                                        : 'text-muted-foreground hover:text-foreground'
+                                                }`}
+                                            >
+                                                Auto
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setCallOutcomeMode('custom')}
+                                                className={`px-2.5 py-1 rounded-sm font-medium transition-colors ${
+                                                    callOutcomeMode === 'custom'
+                                                        ? 'bg-muted text-foreground shadow-xs'
+                                                        : 'text-muted-foreground hover:text-foreground'
+                                                }`}
+                                            >
+                                                Custom
+                                            </button>
+                                        </div>
+                                    </div>
+                                    {callOutcomeMode === 'custom' && (
+                                        <textarea
+                                            id="dialog_call_outcome_prompt"
+                                            rows={3}
+                                            maxLength={2000}
+                                            placeholder="Define criteria for Completed vs Partial vs Failed..."
+                                            value={callOutcomePrompt}
+                                            onChange={(e) => setCallOutcomePrompt(e.target.value)}
+                                            className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                        />
+                                    )}
                                 </div>
                             </CollapsibleContent>
                         </Collapsible>

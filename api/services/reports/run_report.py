@@ -45,6 +45,8 @@ def build_run_report_csv(runs: list[Any]) -> io.StringIO:
         "Call Duration (s)",
     ]
     post_headers = [
+        "Termination Reason",
+        "Goal Achieved",
         "Call Tags",
         "Transcript URL",
         "Recording URL",
@@ -69,7 +71,7 @@ def build_run_report_csv(runs: list[Any]) -> io.StringIO:
             run.definition_id if run.definition_id is not None else "",
             run.created_at.isoformat() if run.created_at else "",
             initial.get("phone_number", ""),
-            gathered.get("mapped_call_disposition", ""),
+            gathered.get("call_outcome") or gathered.get("mapped_call_disposition", ""),
             resolved_duration if resolved_duration is not None else "",
         ]
 
@@ -78,7 +80,10 @@ def build_run_report_csv(runs: list[Any]) -> io.StringIO:
             extracted = {}
         extracted_values = [extracted.get(key, "") for key in extracted_var_keys]
 
+        goal_achieved_val = gathered.get("goal_achieved")
         post_values = [
+            gathered.get("termination_reason", ""),
+            "" if goal_achieved_val is None else str(goal_achieved_val).lower(),
             call_tags,
             artifact_url(run.public_access_token, "transcript") or "",
             artifact_url(run.public_access_token, "recording") or "",

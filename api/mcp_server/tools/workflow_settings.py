@@ -93,6 +93,8 @@ async def get_workflow_settings(workflow_id: int) -> dict[str, Any]:
         "asymmetric_speaking_volume_boost": masked_configs.get("asymmetric_speaking_volume_boost", 0.15),
         "asymmetric_speaking_start_secs": masked_configs.get("asymmetric_speaking_start_secs", 0.28),
         "asymmetric_speaking_confidence_boost": masked_configs.get("asymmetric_speaking_confidence_boost", 0.12),
+        "call_outcome_mode": masked_configs.get("call_outcome_mode", "auto"),
+        "call_outcome_prompt": masked_configs.get("call_outcome_prompt", ""),
         "ambient_noise": masked_configs.get("ambient_noise_configuration", {"enabled": False, "volume": 0.3}),
     }
 
@@ -267,6 +269,14 @@ async def update_workflow_settings(
             conf_boost = general["asymmetric_speaking_confidence_boost"]
             if not (0.02 <= conf_boost <= 0.25):
                 return _error_result("validation_error", f"asymmetric_speaking_confidence_boost must be between 0.02 and 0.25 (got {conf_boost})")
+        if "call_outcome_mode" in general:
+            co_mode = general["call_outcome_mode"]
+            if co_mode not in ("auto", "custom"):
+                return _error_result("validation_error", f"call_outcome_mode must be 'auto' or 'custom' (got {co_mode})")
+        if "call_outcome_prompt" in general:
+            co_prompt = general["call_outcome_prompt"]
+            if not isinstance(co_prompt, str) or len(co_prompt) > 2000:
+                return _error_result("validation_error", "call_outcome_prompt must be a string <= 2000 characters")
         updated_fields.append("general")
 
     # 3. Validate voicemail audio recording if supplied

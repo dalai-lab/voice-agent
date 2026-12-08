@@ -31,6 +31,10 @@ DEFAULT_VAD_CONFIDENCE: float = 0.70
 MIN_VAD_CONFIDENCE: float = 0.30
 MAX_VAD_CONFIDENCE: float = 0.90
 
+DEFAULT_VAD_START_SECS: float = 0.2
+MIN_VAD_START_SECS: float = 0.05
+MAX_VAD_START_SECS: float = 0.50
+
 DEFAULT_VAD_STOP_SECS: float = 0.25
 MIN_VAD_STOP_SECS: float = 0.10
 MAX_VAD_STOP_SECS: float = 1.00
@@ -45,7 +49,7 @@ DEFAULT_TURN_SILENCE_TIMEOUT_SECS: float = 0.75
 MIN_TURN_SILENCE_TIMEOUT_SECS: float = 0.3
 MAX_TURN_SILENCE_TIMEOUT_SECS: float = 3.0
 
-DEFAULT_ALLOW_TRANSCRIPTION_FALLBACK: bool = True
+DEFAULT_ALLOW_TRANSCRIPTION_FALLBACK: bool = False
 
 DEFAULT_DYNAMIC_NOISE_FLOOR: bool = False
 DEFAULT_DYNAMIC_NOISE_FLOOR_MARGIN: float = 0.15
@@ -168,6 +172,12 @@ class WorkflowConfigurationDefaults(BaseModel):
         le=MAX_VAD_CONFIDENCE,
         description="Silero VAD speech probability threshold.",
     )
+    vad_start_secs: float = Field(
+        default=DEFAULT_VAD_START_SECS,
+        ge=MIN_VAD_START_SECS,
+        le=MAX_VAD_START_SECS,
+        description="Continuous speech duration (seconds) before VAD marks speech started.",
+    )
     vad_stop_secs: float = Field(
         default=DEFAULT_VAD_STOP_SECS,
         ge=MIN_VAD_STOP_SECS,
@@ -270,13 +280,14 @@ def get_golden_baseline_workflow_configurations() -> dict[str, object]:
         "smart_turn_stop_secs": 1.7,
         "turn_silence_timeout_secs": 0.7,
         "user_turn_stop_timeout": 2.0,
-        "allow_transcription_fallback": True,
+        "allow_transcription_fallback": False,
         "dynamic_noise_floor": True,
         "dynamic_noise_floor_margin": 0.15,
         "dynamic_noise_floor_min": 0.15,
         "dynamic_noise_floor_max": 0.55,
         "vad_min_volume": 0.35,
         "vad_confidence": 0.70,
+        "vad_start_secs": 0.20,
         "vad_stop_secs": 0.25,
         "enable_asymmetric_vad": True,
         "asymmetric_speaking_volume_boost": 0.15,

@@ -243,7 +243,7 @@ class DynamicNoiseFloorTracker:
                 volume_upper_cap,
                 base_volume + self.config.speaking_volume_boost,
             )
-            effective_start_secs = self.config.speaking_start_secs
+            effective_start_secs = max(base_start_secs, self.config.speaking_start_secs)
 
             raw_confidence = ambient_confidence + self.config.speaking_confidence_boost
             effective_confidence = min(

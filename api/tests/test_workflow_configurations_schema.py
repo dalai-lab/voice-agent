@@ -12,17 +12,20 @@ from api.schemas.workflow_configurations import (
     DEFAULT_USER_TURN_STOP_TIMEOUT,
     DEFAULT_VAD_CONFIDENCE,
     DEFAULT_VAD_MIN_VOLUME,
+    DEFAULT_VAD_START_SECS,
     DEFAULT_VAD_STOP_SECS,
     MAX_CALL_DURATION_SECONDS,
     MAX_TURN_SILENCE_TIMEOUT_SECS,
     MAX_USER_TURN_STOP_TIMEOUT,
     MAX_VAD_CONFIDENCE,
     MAX_VAD_MIN_VOLUME,
+    MAX_VAD_START_SECS,
     MAX_VAD_STOP_SECS,
     MIN_TURN_SILENCE_TIMEOUT_SECS,
     MIN_USER_TURN_STOP_TIMEOUT,
     MIN_VAD_CONFIDENCE,
     MIN_VAD_MIN_VOLUME,
+    MIN_VAD_START_SECS,
     MIN_VAD_STOP_SECS,
     TextChatInactivityTimeoutConstraints,
     WorkflowConfigurationDefaults,
@@ -191,6 +194,21 @@ def test_vad_confidence_default_and_bounds():
         WorkflowConfigurationDefaults(vad_confidence=MAX_VAD_CONFIDENCE + 0.01)
 
 
+def test_vad_start_secs_default_and_bounds():
+    config = WorkflowConfigurationDefaults()
+    assert config.vad_start_secs == DEFAULT_VAD_START_SECS
+
+    # Accepts boundary values
+    assert WorkflowConfigurationDefaults(vad_start_secs=MIN_VAD_START_SECS).vad_start_secs == MIN_VAD_START_SECS
+    assert WorkflowConfigurationDefaults(vad_start_secs=MAX_VAD_START_SECS).vad_start_secs == MAX_VAD_START_SECS
+
+    # Rejects out-of-bounds
+    with pytest.raises(ValidationError):
+        WorkflowConfigurationDefaults(vad_start_secs=MIN_VAD_START_SECS - 0.01)
+    with pytest.raises(ValidationError):
+        WorkflowConfigurationDefaults(vad_start_secs=MAX_VAD_START_SECS + 0.01)
+
+
 def test_vad_stop_secs_default_and_bounds():
     config = WorkflowConfigurationDefaults()
     assert config.vad_stop_secs == DEFAULT_VAD_STOP_SECS
@@ -249,6 +267,7 @@ def test_vad_and_turn_settings_null_values_treated_as_unset():
         {
             "vad_min_volume": None,
             "vad_confidence": None,
+            "vad_start_secs": None,
             "vad_stop_secs": None,
             "user_turn_stop_timeout": None,
             "turn_silence_timeout_secs": None,
@@ -257,6 +276,7 @@ def test_vad_and_turn_settings_null_values_treated_as_unset():
     )
     assert config.vad_min_volume == DEFAULT_VAD_MIN_VOLUME
     assert config.vad_confidence == DEFAULT_VAD_CONFIDENCE
+    assert config.vad_start_secs == DEFAULT_VAD_START_SECS
     assert config.vad_stop_secs == DEFAULT_VAD_STOP_SECS
     assert config.user_turn_stop_timeout == DEFAULT_USER_TURN_STOP_TIMEOUT
     assert config.turn_silence_timeout_secs == DEFAULT_TURN_SILENCE_TIMEOUT_SECS

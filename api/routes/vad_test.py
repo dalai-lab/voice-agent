@@ -55,6 +55,7 @@ async def vad_test_websocket(websocket: WebSocket):
     sample_rate = 8000
     vad_min_volume = 0.20
     vad_confidence = 0.50
+    vad_start_secs = 0.20
     dynamic_noise_floor = False
     enable_asymmetric_vad = False
     asymmetric_speaking_volume_boost = 0.15
@@ -81,6 +82,8 @@ async def vad_test_websocket(websocket: WebSocket):
                         sample_rate = int(payload.get("sample_rate", sample_rate))
                         vad_min_volume = float(payload.get("vad_min_volume", vad_min_volume))
                         vad_confidence = float(payload.get("vad_confidence", vad_confidence))
+                        if payload.get("vad_start_secs") is not None:
+                            vad_start_secs = float(payload.get("vad_start_secs"))
                         dynamic_noise_floor = bool(payload.get("dynamic_noise_floor", dynamic_noise_floor))
                         enable_asymmetric_vad = bool(payload.get("enable_asymmetric_vad", enable_asymmetric_vad))
                         asymmetric_speaking_volume_boost = float(
@@ -99,6 +102,7 @@ async def vad_test_websocket(websocket: WebSocket):
                                     enabled=dynamic_noise_floor,
                                     static_threshold=vad_min_volume,
                                     static_confidence=vad_confidence,
+                                    normal_start_secs=vad_start_secs,
                                     margin=float(payload.get("dynamic_noise_floor_margin", 0.15)),
                                     min_bound=float(payload.get("dynamic_noise_floor_min", 0.15)),
                                     max_bound=float(payload.get("dynamic_noise_floor_max", 0.55)),
@@ -117,6 +121,7 @@ async def vad_test_websocket(websocket: WebSocket):
                             "sample_rate": sample_rate,
                             "vad_min_volume": vad_min_volume,
                             "vad_confidence": vad_confidence,
+                            "vad_start_secs": vad_start_secs,
                             "dynamic_noise_floor": dynamic_noise_floor,
                             "enable_asymmetric_vad": enable_asymmetric_vad,
                         })
@@ -175,7 +180,7 @@ async def vad_test_websocket(websocket: WebSocket):
                 else:
                     effective_min_volume = vad_min_volume
                     effective_confidence = vad_confidence
-                    effective_start_secs = 0.20
+                    effective_start_secs = vad_start_secs
                     noise_floor_val = None
 
                 is_speaking = bool(

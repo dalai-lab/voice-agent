@@ -350,6 +350,17 @@ def test_asymmetric_vad_silent_vs_speaking_and_clamps():
     assert start_b == pytest.approx(0.28)
     assert conf_b == pytest.approx(0.77, 0.01)
 
+    # 2b. If normal_start_secs > speaking_start_secs, bot-speaking onset never drops below normal_start_secs
+    tracker.config.normal_start_secs = 0.35
+    _, start_b_clamped, _ = tracker.get_effective_parameters(
+        smoothed_volume=0.25,
+        confidence=0.50,
+        vad_state_quiet=True,
+        vad_state_speaking=False,
+    )
+    assert start_b_clamped == pytest.approx(0.35)
+    tracker.config.normal_start_secs = 0.20
+
     # 3. Post-barge-in active speech (vad_state_speaking=True) bypasses speaking gate during tail hold
     tracker.set_bot_speaking(False)
     vol_mid, start_mid, conf_mid = tracker.get_effective_parameters(

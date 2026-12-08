@@ -80,6 +80,7 @@ async def get_workflow_settings(workflow_id: int) -> dict[str, Any]:
         "smart_turn_stop_secs": masked_configs.get("smart_turn_stop_secs", 2.0),
         "vad_min_volume": masked_configs.get("vad_min_volume", 0.20),
         "vad_confidence": masked_configs.get("vad_confidence", 0.50),
+        "vad_start_secs": masked_configs.get("vad_start_secs", 0.20),
         "vad_stop_secs": masked_configs.get("vad_stop_secs", 0.25),
         "user_turn_stop_timeout": masked_configs.get("user_turn_stop_timeout", 3.5),
         "boost_affirmations": masked_configs.get("boost_affirmations", True),
@@ -227,6 +228,10 @@ async def update_workflow_settings(
             conf = general["vad_confidence"]
             if not (0.30 <= conf <= 0.90):
                 return _error_result("validation_error", f"vad_confidence must be between 0.30 and 0.90 (got {conf})")
+        if "vad_start_secs" in general:
+            vad_start = general["vad_start_secs"]
+            if isinstance(vad_start, bool) or not isinstance(vad_start, (int, float)) or not (0.05 <= vad_start <= 0.50):
+                return _error_result("validation_error", f"vad_start_secs must be between 0.05 and 0.50 (got {vad_start})")
         if "turn_silence_timeout_secs" in general:
             silence = general["turn_silence_timeout_secs"]
             if not (0.3 <= silence <= 3.0):

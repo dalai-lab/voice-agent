@@ -22,6 +22,7 @@ import {
     DEFAULT_USER_TURN_STOP_TIMEOUT,
     DEFAULT_VAD_CONFIDENCE,
     DEFAULT_VAD_MIN_VOLUME,
+    DEFAULT_VAD_START_SECS,
     DEFAULT_VAD_STOP_SECS,
     detectVoiceSensitivityPreset,
     type ExternalPBXFieldMapping,
@@ -86,6 +87,9 @@ export const ConfigurationsDialog = ({
     const [vadConfidence, setVadConfidence] = useState<number>(
         resolvedWorkflowConfigurations.vad_confidence
     );
+    const [vadStartSecs, setVadStartSecs] = useState<number>(
+        resolvedWorkflowConfigurations.vad_start_secs ?? DEFAULT_VAD_START_SECS
+    );
     const [vadStopSecs, setVadStopSecs] = useState<number>(
         resolvedWorkflowConfigurations.vad_stop_secs
     );
@@ -99,7 +103,7 @@ export const ConfigurationsDialog = ({
         resolvedWorkflowConfigurations.boost_affirmations
     );
     const [allowTranscriptionFallback, setAllowTranscriptionFallback] = useState<boolean>(
-        resolvedWorkflowConfigurations.allow_transcription_fallback ?? true
+        resolvedWorkflowConfigurations.allow_transcription_fallback ?? false
     );
     const [dynamicNoiseFloor, setDynamicNoiseFloor] = useState<boolean>(
         resolvedWorkflowConfigurations.dynamic_noise_floor ?? false
@@ -163,6 +167,7 @@ export const ConfigurationsDialog = ({
                 turn_stop_strategy: turnStopStrategy,
                 vad_min_volume: vadMinVolume,
                 vad_confidence: vadConfidence,
+                vad_start_secs: vadStartSecs,
                 vad_stop_secs: vadStopSecs,
                 user_turn_stop_timeout: userTurnStopTimeout,
                 turn_silence_timeout_secs: turnSilenceTimeoutSecs,
@@ -205,11 +210,12 @@ export const ConfigurationsDialog = ({
             setTurnStopStrategy(nextWorkflowConfigurations.turn_stop_strategy);
             setVadMinVolume(nextWorkflowConfigurations.vad_min_volume);
             setVadConfidence(nextWorkflowConfigurations.vad_confidence);
+            setVadStartSecs(nextWorkflowConfigurations.vad_start_secs ?? DEFAULT_VAD_START_SECS);
             setVadStopSecs(nextWorkflowConfigurations.vad_stop_secs);
             setUserTurnStopTimeout(nextWorkflowConfigurations.user_turn_stop_timeout);
             setTurnSilenceTimeoutSecs(nextWorkflowConfigurations.turn_silence_timeout_secs);
             setBoostAffirmations(nextWorkflowConfigurations.boost_affirmations);
-            setAllowTranscriptionFallback(nextWorkflowConfigurations.allow_transcription_fallback ?? true);
+            setAllowTranscriptionFallback(nextWorkflowConfigurations.allow_transcription_fallback ?? false);
             setDynamicNoiseFloor(nextWorkflowConfigurations.dynamic_noise_floor ?? false);
             setEnableAsymmetricVad(nextWorkflowConfigurations.enable_asymmetric_vad ?? false);
             setAsymmetricVolumeBoost(nextWorkflowConfigurations.asymmetric_speaking_volume_boost ?? 0.15);
@@ -285,8 +291,11 @@ export const ConfigurationsDialog = ({
 
                             <div className="flex items-center justify-between pt-2 border-t">
                                 <div>
-                                    <Label htmlFor="dialog-noise-cancellation-enabled" className="text-sm">
+                                    <Label htmlFor="dialog-noise-cancellation-enabled" className="text-sm flex items-center">
                                         Background Noise Cancellation
+                                        <span className="ml-2 inline-flex rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                            Experimental
+                                        </span>
                                     </Label>
                                     <p className="text-xs text-muted-foreground">
                                         Clean caller background chatter and traffic before STT.
@@ -666,6 +675,7 @@ export const ConfigurationsDialog = ({
                                 <LiveVadTester
                                     vadMinVolume={vadMinVolume}
                                     vadConfidence={vadConfidence}
+                                    vadStartSecs={vadStartSecs}
                                     dynamicNoiseFloor={dynamicNoiseFloor}
                                     enableAsymmetricVad={enableAsymmetricVad}
                                     asymmetricSpeakingVolumeBoost={asymmetricVolumeBoost}
@@ -754,6 +764,46 @@ export const ConfigurationsDialog = ({
                                         <div className="flex justify-between text-[10px] text-muted-foreground px-0.5">
                                             <span>0.30 (Sensitive)</span>
                                             <span>0.90</span>
+                                        </div>
+                                    </div>
+
+                                    <div className="space-y-1.5">
+                                        <div className="flex items-center justify-between">
+                                            <div className="flex items-center gap-1">
+                                                <Label htmlFor="dialog_vad_start_secs" className="text-xs">
+                                                    VAD Start Duration
+                                                </Label>
+                                                <Tooltip>
+                                                    <TooltipTrigger asChild>
+                                                        <HelpCircle className="h-3 w-3 text-muted-foreground cursor-help" />
+                                                    </TooltipTrigger>
+                                                    <TooltipContent className="max-w-xs">
+                                                        Minimum continuous speech duration before VAD triggers speaking (0.05s – 0.50s). Default: 0.20s.
+                                                    </TooltipContent>
+                                                </Tooltip>
+                                            </div>
+                                            <span className="text-[11px] font-mono text-primary font-medium">
+                                                {vadStartSecs.toFixed(2)}s
+                                            </span>
+                                        </div>
+                                        <input
+                                            id="dialog_vad_start_secs"
+                                            type="range"
+                                            step="0.01"
+                                            min="0.05"
+                                            max="0.50"
+                                            value={vadStartSecs}
+                                            onChange={(e) => {
+                                                const val = parseFloat(e.target.value);
+                                                if (!isNaN(val)) {
+                                                    setVadStartSecs(val);
+                                                }
+                                            }}
+                                            className="w-full accent-primary h-2 bg-muted rounded-lg cursor-pointer"
+                                        />
+                                        <div className="flex justify-between text-[10px] text-muted-foreground px-0.5">
+                                            <span>0.05s</span>
+                                            <span>0.50s</span>
                                         </div>
                                     </div>
 

@@ -355,3 +355,56 @@ async def test_get_workflow_report_success(authed_user: MagicMock):
     assert result["summary"]["average_duration_seconds"] == 180.0
     assert result["dispositions"]["completed"] == 1
     assert result["intelligence_extraction_rate_percent"] == 100.0
+
+
+@pytest.mark.asyncio
+async def test_vad_start_secs_in_get_and_update_workflow_settings(authed_user: MagicMock):
+    mock_draft = SimpleNamespace(
+        id=101,
+        version_number=2,
+        workflow_id=7,
+        workflow_configurations={"vad_start_secs": 0.10},
+        template_context_variables={},
+        post_call_schema=[],
+        status="draft",
+    )
+    mock_workflow = SimpleNamespace(
+        id=7,
+        name="Support Agent",
+        workflow_uuid="uuid-support-7",
+        status="active",
+        enable_dtmf=False,
+        released_definition=None,
+        workflow_configurations={"vad_start_secs": 0.10},
+        template_context_variables={},
+    )
+
+    saved_configs = None
+
+    async def mock_update_wf(*args, **kwargs):
+        nonlocal saved_configs
+        saved_configs = kwargs.get("workflow_configurations")
+        return SimpleNamespace(id=7, name="Support Agent")
+
+    with (
+        patch("api.mcp_server.tools.workflow_settings.authenticate_mcp_request", AsyncMock(return_value=authed_user)),
+        patch("api.mcp_server.tools.workflow_settings.db_client.get_workflow", AsyncMock(return_value=mock_workflow)),
+        patch("api.mcp_server.tools.workflow_settings.db_client.get_draft_version", AsyncMock(return_value=mock_draft)),
+        patch("api.mcp_server.tools.workflow_settings.db_client.update_workflow", side_effect=mock_update_wf),
+    ):
+        from api.mcp_server.tools.workflow_settings import get_workflow_settings
+
+        got = await get_workflow_settings(workflow_id=7)
+        assert got["general"]["vad_start_secs"] == 0.10
+
+        bad = await update_workflow_settings(workflow_id=7, general={"vad_start_secs": 0.04})
+        assert bad["saved"] is False
+        assert bad["error_code"] == "validation_error"
+
+        bad_bool = await update_workflow_settings(workflow_id=7, general={"vad_start_secs": True})
+        assert bad_bool["saved"] is False
+        assert bad_bool["error_code"] == "validation_error"
+
+        ok = await update_workflow_settings(workflow_id=7, general={"vad_start_secs": 0.12})
+        assert ok["saved"] is True
+        assert saved_configs["vad_start_secs"] == 0.12

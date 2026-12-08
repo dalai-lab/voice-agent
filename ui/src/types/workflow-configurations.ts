@@ -24,10 +24,11 @@ export const DEFAULT_PROVISIONAL_VAD_PAUSE_SECS = 1.5;
 
 export const DEFAULT_VAD_MIN_VOLUME = 0.35;
 export const DEFAULT_VAD_CONFIDENCE = 0.70;
+export const DEFAULT_VAD_START_SECS = 0.20;
 export const DEFAULT_VAD_STOP_SECS = 0.25;
 export const DEFAULT_USER_TURN_STOP_TIMEOUT = 2.0;
 export const DEFAULT_TURN_SILENCE_TIMEOUT_SECS = 0.75;
-export const DEFAULT_ALLOW_TRANSCRIPTION_FALLBACK = true;
+export const DEFAULT_ALLOW_TRANSCRIPTION_FALLBACK = false;
 
 export const DEFAULT_DYNAMIC_NOISE_FLOOR = false;
 export const DEFAULT_DYNAMIC_NOISE_FLOOR_MARGIN = 0.15;
@@ -237,6 +238,7 @@ type WorkflowConfigurationBase = Omit<
     | "external_pbx_field_mappings"
     | "vad_min_volume"
     | "vad_confidence"
+    | "vad_start_secs"
     | "vad_stop_secs"
     | "user_turn_stop_timeout"
     | "turn_silence_timeout_secs"
@@ -279,6 +281,7 @@ export type WorkflowConfigurations = WorkflowConfigurationBase & {
     model_configuration_v2_override?: OrganizationAiModelConfigurationV2;  // Full v2 model configuration override
     vad_min_volume: number;              // Audio loudness threshold (0.05 to 0.80)
     vad_confidence: number;              // Silero VAD speech probability (0.30 to 0.90)
+    vad_start_secs: number;               // Continuous speech start seconds before VAD marks start (0.05 to 0.50)
     vad_stop_secs: number;                // Silence stop seconds before VAD marks end (0.10 to 1.00)
     user_turn_stop_timeout: number;      // Safety turn watchdog timeout (1.0 to 15.0 seconds)
     turn_silence_timeout_secs: number;   // Post-speech pause before bot responds (0.3 to 3.0 seconds)
@@ -319,11 +322,12 @@ const FALLBACK_WORKFLOW_CONFIGURATIONS: WorkflowConfigurations = {
     external_pbx_field_mappings: [],
     vad_min_volume: DEFAULT_VAD_MIN_VOLUME,
     vad_confidence: DEFAULT_VAD_CONFIDENCE,
+    vad_start_secs: DEFAULT_VAD_START_SECS,
     vad_stop_secs: DEFAULT_VAD_STOP_SECS,
     user_turn_stop_timeout: DEFAULT_USER_TURN_STOP_TIMEOUT,
     turn_silence_timeout_secs: DEFAULT_TURN_SILENCE_TIMEOUT_SECS,
     boost_affirmations: true,
-    allow_transcription_fallback: true,
+    allow_transcription_fallback: false,
     dynamic_noise_floor: DEFAULT_DYNAMIC_NOISE_FLOOR,
     dynamic_noise_floor_margin: DEFAULT_DYNAMIC_NOISE_FLOOR_MARGIN,
     dynamic_noise_floor_min: DEFAULT_DYNAMIC_NOISE_FLOOR_MIN,
@@ -416,6 +420,10 @@ export function resolveWorkflowConfigurations(
             configurations?.vad_confidence
             ?? (defaults as any)?.vad_confidence
             ?? FALLBACK_WORKFLOW_CONFIGURATIONS.vad_confidence,
+        vad_start_secs:
+            configurations?.vad_start_secs
+            ?? (defaults as any)?.vad_start_secs
+            ?? FALLBACK_WORKFLOW_CONFIGURATIONS.vad_start_secs,
         vad_stop_secs:
             configurations?.vad_stop_secs
             ?? (defaults as any)?.vad_stop_secs

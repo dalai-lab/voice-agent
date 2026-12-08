@@ -62,6 +62,7 @@ import {
     DEFAULT_USER_TURN_STOP_TIMEOUT,
     DEFAULT_VAD_CONFIDENCE,
     DEFAULT_VAD_MIN_VOLUME,
+    DEFAULT_VAD_START_SECS,
     DEFAULT_VAD_STOP_SECS,
     DEFAULT_VOICEMAIL_DETECTION_CONFIGURATION,
     type ExternalPBXFieldMapping,
@@ -334,6 +335,9 @@ function GeneralSection({
     const [vadConfidence, setVadConfidence] = useState<number>(
         workflowConfigurations.vad_confidence ?? DEFAULT_VAD_CONFIDENCE
     );
+    const [vadStartSecs, setVadStartSecs] = useState<number>(
+        workflowConfigurations.vad_start_secs ?? DEFAULT_VAD_START_SECS
+    );
     const [vadStopSecs, setVadStopSecs] = useState<number>(
         workflowConfigurations.vad_stop_secs ?? DEFAULT_VAD_STOP_SECS
     );
@@ -347,7 +351,7 @@ function GeneralSection({
         workflowConfigurations.boost_affirmations ?? true
     );
     const [allowTranscriptionFallback, setAllowTranscriptionFallback] = useState<boolean>(
-        workflowConfigurations.allow_transcription_fallback ?? true
+        workflowConfigurations.allow_transcription_fallback ?? false
     );
     const [dynamicNoiseFloor, setDynamicNoiseFloor] = useState<boolean>(
         workflowConfigurations.dynamic_noise_floor ?? false
@@ -413,11 +417,12 @@ function GeneralSection({
             turnStopStrategy !== workflowConfigurations.turn_stop_strategy ||
             vadMinVolume !== workflowConfigurations.vad_min_volume ||
             vadConfidence !== workflowConfigurations.vad_confidence ||
+            vadStartSecs !== (workflowConfigurations.vad_start_secs ?? DEFAULT_VAD_START_SECS) ||
             vadStopSecs !== workflowConfigurations.vad_stop_secs ||
             userTurnStopTimeout !== workflowConfigurations.user_turn_stop_timeout ||
             turnSilenceTimeoutSecs !== workflowConfigurations.turn_silence_timeout_secs ||
             boostAffirmations !== workflowConfigurations.boost_affirmations ||
-            allowTranscriptionFallback !== (workflowConfigurations.allow_transcription_fallback ?? true) ||
+            allowTranscriptionFallback !== (workflowConfigurations.allow_transcription_fallback ?? false) ||
             dynamicNoiseFloor !== (workflowConfigurations.dynamic_noise_floor ?? false) ||
             enableAsymmetricVad !== (workflowConfigurations.enable_asymmetric_vad ?? false) ||
             asymmetricVolumeBoost !== (workflowConfigurations.asymmetric_speaking_volume_boost ?? 0.15) ||
@@ -543,6 +548,7 @@ function GeneralSection({
                     turn_stop_strategy: turnStopStrategy,
                     vad_min_volume: vadMinVolume,
                     vad_confidence: vadConfidence,
+                    vad_start_secs: vadStartSecs,
                     vad_stop_secs: vadStopSecs,
                     user_turn_stop_timeout: userTurnStopTimeout,
                     turn_silence_timeout_secs: turnSilenceTimeoutSecs,
@@ -698,7 +704,12 @@ function GeneralSection({
                             {/* Background Noise Cancellation (Incoming Audio) */}
                             <div className="pt-6 border-t space-y-4">
                                 <div>
-                                    <h3 className="text-sm font-medium">Background Noise Cancellation</h3>
+                                    <h3 className="text-sm font-medium flex items-center">
+                                        Background Noise Cancellation
+                                        <span className="ml-2 inline-flex rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                            Experimental
+                                        </span>
+                                    </h3>
                                     <p className="text-xs text-muted-foreground mt-0.5">
                                         Remove background chatter, traffic, and fan noise from caller audio before speech recognition.
                                     </p>
@@ -1184,6 +1195,46 @@ function GeneralSection({
                                         <div className="space-y-1.5">
                                             <div className="flex items-center justify-between">
                                                 <div className="flex items-center gap-1">
+                                                    <Label htmlFor="vad_start_secs" className="text-xs">
+                                                        VAD Start Duration
+                                                    </Label>
+                                                    <Tooltip>
+                                                        <TooltipTrigger asChild>
+                                                            <HelpCircle className="h-3 w-3 text-muted-foreground cursor-help" />
+                                                        </TooltipTrigger>
+                                                        <TooltipContent className="max-w-xs">
+                                                            Minimum continuous speech duration before VAD triggers speaking (0.05s – 0.50s). Default: 0.20s.
+                                                        </TooltipContent>
+                                                    </Tooltip>
+                                                </div>
+                                                <span className="text-[11px] font-mono text-orange-500 font-medium">
+                                                    {vadStartSecs.toFixed(2)}s
+                                                </span>
+                                            </div>
+                                            <input
+                                                id="vad_start_secs"
+                                                type="range"
+                                                step="0.01"
+                                                min="0.05"
+                                                max="0.50"
+                                                value={vadStartSecs}
+                                                onChange={(e) => {
+                                                    const val = parseFloat(e.target.value);
+                                                    if (!isNaN(val)) {
+                                                        setVadStartSecs(val);
+                                                    }
+                                                }}
+                                                className="w-full accent-orange-500 h-1.5 bg-muted rounded-lg cursor-pointer"
+                                            />
+                                            <div className="flex justify-between text-[10px] text-muted-foreground px-0.5">
+                                                <span>0.05s</span>
+                                                <span>0.50s</span>
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-center justify-between">
+                                                <div className="flex items-center gap-1">
                                                     <Label htmlFor="vad_stop_secs" className="text-xs">
                                                         VAD Silence Hold
                                                     </Label>
@@ -1226,6 +1277,7 @@ function GeneralSection({
                                         <LiveVadTester
                                             vadMinVolume={vadMinVolume}
                                             vadConfidence={vadConfidence}
+                                            vadStartSecs={vadStartSecs}
                                             dynamicNoiseFloor={dynamicNoiseFloor}
                                             enableAsymmetricVad={enableAsymmetricVad}
                                             asymmetricSpeakingVolumeBoost={asymmetricVolumeBoost}

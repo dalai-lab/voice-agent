@@ -17,6 +17,7 @@ from api.schemas.workflow_configurations import (
     DEFAULT_USER_TURN_STOP_TIMEOUT,
     DEFAULT_VAD_CONFIDENCE,
     DEFAULT_VAD_MIN_VOLUME,
+    DEFAULT_VAD_START_SECS,
     DEFAULT_VAD_STOP_SECS,
     DEFAULT_DYNAMIC_NOISE_FLOOR,
     DEFAULT_DYNAMIC_NOISE_FLOOR_MARGIN,
@@ -193,9 +194,13 @@ async def _warmup_llm_connection(llm) -> None:
 
 
 def _resolve_vad_params(run_configs: dict) -> VADParams:
+    vad_start_secs = run_configs.get("vad_start_secs")
     return VADParams(
         min_volume=float(run_configs.get("vad_min_volume", DEFAULT_VAD_MIN_VOLUME)),
         confidence=float(run_configs.get("vad_confidence", DEFAULT_VAD_CONFIDENCE)),
+        start_secs=float(
+            vad_start_secs if vad_start_secs is not None else DEFAULT_VAD_START_SECS
+        ),
         stop_secs=float(run_configs.get("vad_stop_secs", DEFAULT_VAD_STOP_SECS)),
     )
 

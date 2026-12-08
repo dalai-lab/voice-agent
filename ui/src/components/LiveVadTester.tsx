@@ -8,6 +8,7 @@ import { resolveBrowserBackendUrl } from "@/lib/apiClient";
 interface LiveVadTesterProps {
     vadMinVolume: number;
     vadConfidence: number;
+    vadStartSecs?: number;
     sampleRate?: 8000 | 16000;
     dynamicNoiseFloor?: boolean;
     dynamicNoiseFloorMargin?: number;
@@ -22,6 +23,7 @@ interface LiveVadTesterProps {
 export const LiveVadTester: React.FC<LiveVadTesterProps> = ({
     vadMinVolume,
     vadConfidence,
+    vadStartSecs = 0.20,
     sampleRate = 8000,
     dynamicNoiseFloor = false,
     dynamicNoiseFloorMargin,
@@ -55,6 +57,7 @@ export const LiveVadTester: React.FC<LiveVadTesterProps> = ({
                     sample_rate: sampleRate,
                     vad_min_volume: vadMinVolume,
                     vad_confidence: vadConfidence,
+                    vad_start_secs: vadStartSecs,
                     dynamic_noise_floor: dynamicNoiseFloor,
                     dynamic_noise_floor_margin: dynamicNoiseFloorMargin,
                     dynamic_noise_floor_min: dynamicNoiseFloorMin,
@@ -69,6 +72,7 @@ export const LiveVadTester: React.FC<LiveVadTesterProps> = ({
     }, [
         vadMinVolume,
         vadConfidence,
+        vadStartSecs,
         sampleRate,
         dynamicNoiseFloor,
         dynamicNoiseFloorMargin,
@@ -131,6 +135,7 @@ export const LiveVadTester: React.FC<LiveVadTesterProps> = ({
                         sample_rate: sampleRate,
                         vad_min_volume: vadMinVolume,
                         vad_confidence: vadConfidence,
+                        vad_start_secs: vadStartSecs,
                         dynamic_noise_floor: dynamicNoiseFloor,
                         dynamic_noise_floor_margin: dynamicNoiseFloorMargin,
                         dynamic_noise_floor_min: dynamicNoiseFloorMin,

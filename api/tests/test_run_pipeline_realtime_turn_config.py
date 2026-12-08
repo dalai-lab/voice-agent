@@ -307,14 +307,20 @@ def test_resolve_vad_params_defaults_and_override():
     default_vad = _resolve_vad_params({})
     assert default_vad.min_volume == 0.35
     assert default_vad.confidence == 0.70
+    assert default_vad.start_secs == 0.20
     assert default_vad.stop_secs == 0.25
+
+    # Null vad_start_secs falls back safely to default 0.20
+    null_start_vad = _resolve_vad_params({"vad_start_secs": None})
+    assert null_start_vad.start_secs == 0.20
 
     # Workflow overrides
     custom_vad = _resolve_vad_params(
-        {"vad_min_volume": 0.15, "vad_confidence": 0.40, "vad_stop_secs": 0.35}
+        {"vad_min_volume": 0.15, "vad_confidence": 0.40, "vad_start_secs": 0.10, "vad_stop_secs": 0.35}
     )
     assert custom_vad.min_volume == 0.15
     assert custom_vad.confidence == 0.40
+    assert custom_vad.start_secs == 0.10
     assert custom_vad.stop_secs == 0.35
 
 

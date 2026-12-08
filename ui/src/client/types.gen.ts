@@ -7488,6 +7488,12 @@ export type WorkflowConfigurationDefaults = {
      */
     vad_confidence?: number;
     /**
+     * Vad Start Secs
+     *
+     * Continuous speech duration (seconds) before VAD marks speech started.
+     */
+    vad_start_secs?: number;
+    /**
      * Vad Stop Secs
      *
      * Silence duration before VAD marks speech ended.

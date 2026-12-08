@@ -532,13 +532,13 @@ export function DispositionChart({ data }: { data: DispositionData[] }) {
   const merged = mergeDispositionSlices(data);
   const total = merged.reduce((acc, d) => acc + d.count, 0);
   const usedColors = new Set<string>();
-  const chartData = merged.map((d) => {
+  const chartData = merged.map((d, idx) => {
     const preferred = getDispositionColor(d.disposition);
     let color = preferred;
     if (usedColors.has(color.toLowerCase())) {
       color =
         DISTINCT_SLICE_COLORS.find((c) => !usedColors.has(c.toLowerCase())) ??
-        DISTINCT_SLICE_COLORS[usedColors.size % DISTINCT_SLICE_COLORS.length];
+        DISTINCT_SLICE_COLORS[idx % DISTINCT_SLICE_COLORS.length];
     }
     usedColors.add(color.toLowerCase());
     return {

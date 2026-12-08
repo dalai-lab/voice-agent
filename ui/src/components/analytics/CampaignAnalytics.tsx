@@ -10,6 +10,7 @@ import {
     formatDispositionLabel,
     getDispositionColor,
     getDispositionPriority,
+    mergeDispositionSlices,
     resolveCanonicalOutcome,
 } from "@/lib/dispositionLabels";
 import { PeakHoursChart } from "@/components/analytics/BusinessCharts";
@@ -224,16 +225,15 @@ export function CampaignAnalytics({
             }
         });
 
-        const totalRunsCount = runs.length || 1;
-        const sortedDispositions = Object.entries(dispMap)
-            .map(([name, value]) => ({
-                name,
-                label: formatDispositionLabel(name),
-                value,
-                percentage: (value / totalRunsCount) * 100,
-                color: getDispositionColor(name),
-            }))
-            .sort((a, b) => b.value - a.value);
+        const sortedDispositions = mergeDispositionSlices(
+            Object.entries(dispMap).map(([disposition, count]) => ({ disposition, count })),
+        ).map((item) => ({
+            name: item.disposition,
+            label: formatDispositionLabel(item.disposition),
+            value: item.count,
+            percentage: item.percentage,
+            color: getDispositionColor(item.disposition),
+        }));
 
         const contactRuns = showContactOutcomes ? deduplicateRunsByContact(runs) : [];
         const contactDispMap: Record<string, number> = {};
@@ -241,16 +241,15 @@ export function CampaignAnalytics({
             const disp = resolveRunDisposition(run);
             contactDispMap[disp] = (contactDispMap[disp] || 0) + 1;
         });
-        const totalContactsDivisor = contactRuns.length || 1;
-        const sortedContactDispositions = Object.entries(contactDispMap)
-            .map(([name, value]) => ({
-                name,
-                label: formatDispositionLabel(name),
-                value,
-                percentage: (value / totalContactsDivisor) * 100,
-                color: getDispositionColor(name),
-            }))
-            .sort((a, b) => b.value - a.value);
+        const sortedContactDispositions = mergeDispositionSlices(
+            Object.entries(contactDispMap).map(([disposition, count]) => ({ disposition, count })),
+        ).map((item) => ({
+            name: item.disposition,
+            label: formatDispositionLabel(item.disposition),
+            value: item.count,
+            percentage: item.percentage,
+            color: getDispositionColor(item.disposition),
+        }));
 
         const totalCalls = Math.max(campaign?.executed_count ?? 0, runs.length);
         const completedCalls = campaign?.completed_calls_count ?? sampleCompletedCalls;

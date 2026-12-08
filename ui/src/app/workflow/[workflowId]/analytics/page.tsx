@@ -18,7 +18,7 @@ import {
 
 import { getWorkflowRunsApiV1WorkflowWorkflowIdRunsGet } from "@/client/sdk.gen";
 import { useAuth } from "@/lib/auth";
-import { formatDispositionLabel, getDispositionColor, resolveCanonicalOutcome } from "@/lib/dispositionLabels";
+import { formatDispositionLabel, getDispositionColor, mergeDispositionSlices, resolveCanonicalOutcome } from "@/lib/dispositionLabels";
 import { Button } from "@/components/ui/button";
 
 export default function AgentAnalyticsPage() {
@@ -80,14 +80,14 @@ export default function AgentAnalyticsPage() {
             }
         });
 
-        const sortedDispositions = Object.entries(dispMap)
-            .map(([rawName, value]) => ({
-                rawName,
-                name: formatDispositionLabel(rawName),
-                value,
-                color: getDispositionColor(rawName),
-            }))
-            .sort((a, b) => b.value - a.value);
+        const sortedDispositions = mergeDispositionSlices(
+            Object.entries(dispMap).map(([disposition, count]) => ({ disposition, count })),
+        ).map((item) => ({
+            rawName: item.disposition,
+            name: formatDispositionLabel(item.disposition),
+            value: item.count,
+            color: getDispositionColor(item.disposition),
+        }));
 
         const sortedTimeline = Object.entries(timelineMap)
             .map(([date, count]) => ({ date, count }))

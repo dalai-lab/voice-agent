@@ -26,7 +26,7 @@ import { useUserConfig } from '@/context/UserConfigContext';
 import { detailFromError } from '@/lib/apiError';
 import { useAuth } from '@/lib/auth';
 import { formatDateTime, getLocalTimezone } from '@/lib/dateTime';
-import { resolveCanonicalOutcome } from '@/lib/dispositionLabels';
+import { formatDispositionLabel, getDispositionColor, mergeDispositionSlices, resolveCanonicalOutcome } from '@/lib/dispositionLabels';
 import { usageFilterAttributes } from '@/lib/filterAttributes';
 import { decodeFiltersFromURL, encodeFiltersToURL } from '@/lib/filters';
 import type { ActiveFilter, DateRangeValue, FilterAttribute, NumberFilterOption } from '@/types/filters';
@@ -412,7 +412,9 @@ export default function UsagePage() {
             const disp = resolveCanonicalOutcome((run as any).gathered_context, run.disposition) || 'Unknown';
             counts[disp] = (counts[disp] || 0) + 1;
         });
-        return Object.entries(counts).sort((a, b) => b[1] - a[1]);
+        return mergeDispositionSlices(
+            Object.entries(counts).map(([disposition, count]) => ({ disposition, count })),
+        );
     }, [usageHistory]);
 
     return (
@@ -553,26 +555,31 @@ export default function UsagePage() {
                         <div className="space-y-2">
                             <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Disposition Summary (Visible Runs)</h3>
                             <div className="flex items-center gap-1 w-full h-3 bg-muted/30 rounded-full overflow-hidden p-0.5 border border-border/40">
-                                {dispositionCounts.map(([name, count], idx) => {
-                                    const percentage = (count / usageHistory.runs.length) * 100;
+                                {dispositionCounts.map((item) => {
+                                    const label = formatDispositionLabel(item.disposition);
+                                    const color = getDispositionColor(item.disposition);
                                     return (
                                         <div 
-                                            key={name} 
+                                            key={item.disposition} 
                                             className="h-full rounded-full transition-all" 
-                                            style={{ width: `${percentage}%`, backgroundColor: COLORS[idx % COLORS.length] }} 
-                                            title={`${name}: ${count} (${percentage.toFixed(1)}%)`}
+                                            style={{ width: `${item.percentage}%`, backgroundColor: color }} 
+                                            title={`${label}: ${item.count} (${item.percentage.toFixed(1)}%)`}
                                         />
                                     );
                                 })}
                             </div>
                             <div className="flex flex-wrap gap-3 mt-2">
-                                {dispositionCounts.map(([name, count], idx) => (
-                                    <div key={name} className="flex items-center gap-1.5 text-[10px]">
-                                        <div className="w-2 h-2 rounded-full" style={{ backgroundColor: COLORS[idx % COLORS.length] }} />
-                                        <span className="text-muted-foreground font-medium">{name}</span>
-                                        <span className="font-bold text-foreground">{count}</span>
-                                    </div>
-                                ))}
+                                {dispositionCounts.map((item) => {
+                                    const label = formatDispositionLabel(item.disposition);
+                                    const color = getDispositionColor(item.disposition);
+                                    return (
+                                        <div key={item.disposition} className="flex items-center gap-1.5 text-[10px]">
+                                            <div className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
+                                            <span className="text-muted-foreground font-medium">{label}</span>
+                                            <span className="font-bold text-foreground">{item.count}</span>
+                                        </div>
+                                    );
+                                })}
                             </div>
                         </div>
 

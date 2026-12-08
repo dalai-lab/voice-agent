@@ -285,22 +285,36 @@ export function isMissedDisposition(
 }
 
 /**
- * Merges chart slices that map to the same canonical disposition key and recalculates percentages.
+ * Merges chart slices that share the same display label, recalculates percentages,
+ * and caps long-tail (>8) slices into a single "Other" bucket so charts stay readable.
  */
 export function mergeDispositionSlices<T extends { disposition: string; count: number; percentage?: number }>(
     items: T[],
 ): Array<{ disposition: string; count: number; percentage: number }> {
-    const counts = new Map<string, number>();
+    const grouped = new Map<string, { disposition: string; count: number }>();
     for (const item of items) {
-        const key = canonicalizeDisposition(item.disposition) || 'unknown';
-        counts.set(key, (counts.get(key) ?? 0) + (item.count || 0));
+        const canonical = canonicalizeDisposition(item.disposition) || 'unknown';
+        const labelKey = formatDispositionLabel(canonical).toLowerCase();
+        const existing = grouped.get(labelKey);
+        if (existing) {
+            existing.count += item.count || 0;
+        } else {
+            grouped.set(labelKey, { disposition: canonical, count: item.count || 0 });
+        }
     }
-    const total = Array.from(counts.values()).reduce((sum, c) => sum + c, 0);
-    return Array.from(counts.entries())
-        .map(([disposition, count]) => ({
-            disposition,
-            count,
-            percentage: total > 0 ? Math.round((count / total) * 10000) / 100 : 0,
-        }))
-        .sort((a, b) => b.count - a.count);
+    const sorted = Array.from(grouped.values()).sort((a, b) => b.count - a.count);
+    const total = sorted.reduce((sum, item) => sum + item.count, 0);
+
+    const MAX_SLICES = 8;
+    const head = sorted.slice(0, MAX_SLICES);
+    const tailCount = sorted.slice(MAX_SLICES).reduce((sum, item) => sum + item.count, 0);
+    if (tailCount > 0) {
+        head.push({ disposition: 'other', count: tailCount });
+    }
+
+    return head.map(({ disposition, count }) => ({
+        disposition,
+        count,
+        percentage: total > 0 ? Math.round((count / total) * 10000) / 100 : 0,
+    }));
 }

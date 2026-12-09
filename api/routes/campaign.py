@@ -277,6 +277,17 @@ class CampaignProgressResponse(BaseModel):
 # Default retry config for campaigns
 
 
+def _to_campaign_log_entry(entry: dict[str, Any]) -> CampaignLogEntryResponse:
+    """Build CampaignLogEntryResponse, normalizing legacy entries missing ts/event."""
+    return CampaignLogEntryResponse(
+        ts=str(entry.get("ts") or entry.get("timestamp") or ""),
+        level=str(entry.get("level") or "info"),
+        event=str(entry.get("event") or "settings_updated"),
+        message=str(entry.get("message") or ""),
+        details=entry.get("details") if isinstance(entry.get("details"), dict) else None,
+    )
+
+
 def _build_campaign_response(
     campaign,
     workflow_name: str,
@@ -407,7 +418,7 @@ def _build_campaign_response(
         telephony_configuration_id=campaign.telephony_configuration_id,
         telephony_configuration_name=telephony_configuration_name,
         logs=[
-            CampaignLogEntryResponse(**entry)
+            _to_campaign_log_entry(entry)
             for entry in (campaign.logs or [])
             if isinstance(entry, dict)
         ]
@@ -840,11 +851,12 @@ async def update_campaign(
         if changes:
             existing_logs = list(campaign.logs or [])
             existing_logs.append({
-                "timestamp": datetime.now(UTC).isoformat(),
+                "ts": datetime.now(UTC).isoformat(),
                 "level": "info",
+                "event": "settings_updated",
                 "message": "Settings updated: " + ", ".join(changes),
             })
-            update_kwargs["logs"] = existing_logs
+            update_kwargs["logs"] = existing_logs[-100:]
 
         await db_client.update_campaign(campaign_id=campaign_id, **update_kwargs)
 

@@ -220,3 +220,40 @@ async def test_update_trunk_with_zero_numbers_fails(mock_user, base_campaign):
         mock_db.update_campaign.assert_not_called()
 
 
+@pytest.mark.asyncio
+async def test_update_campaign_writes_valid_log_entry_and_normalizes_legacy_logs(
+    mock_user, base_campaign
+):
+    """Verify PATCH campaign writes ts/event log entries and normalizes legacy timestamp entries."""
+    base_campaign.logs = [
+        {
+            "timestamp": "2026-12-09T19:30:23.714362+00:00",
+            "level": "info",
+            "message": "Settings updated: retries (enabled, max 2)",
+        }
+    ]
+    req = UpdateCampaignRequest(name="Renamed Campaign")
+
+    with patch("api.routes.campaign.db_client") as mock_db, \
+         patch("api.routes.campaign._get_campaign_stats", return_value={}), \
+         patch("api.routes.campaign._get_telephony_configuration_name", return_value="Trunk 1"):
+
+        mock_db.get_campaign = AsyncMock(return_value=base_campaign)
+        mock_db.update_campaign = AsyncMock()
+        mock_db.get_workflow_name = AsyncMock(return_value="Support Flow")
+
+        resp = await update_campaign(campaign_id=10, request=req, user=mock_user)
+
+        mock_db.update_campaign.assert_awaited_once()
+        written_logs = mock_db.update_campaign.await_args.kwargs["logs"]
+        assert len(written_logs) == 2
+        assert "ts" in written_logs[1]
+        assert written_logs[1]["event"] == "settings_updated"
+        assert "Settings updated: name to 'Renamed Campaign'" in written_logs[1]["message"]
+
+        assert len(resp.logs) == 1
+        assert resp.logs[0].ts == "2026-12-09T19:30:23.714362+00:00"
+        assert resp.logs[0].event == "settings_updated"
+
+
+

@@ -14,6 +14,7 @@ from api.services.campaign.errors import (
     ConcurrentSlotAcquisitionError,
     PhoneNumberPoolExhaustedError,
 )
+from api.services.campaign.schedule import is_within_campaign_schedule
 from api.services.campaign.source_sync_factory import get_sync_service
 
 PHONE_NUMBER_POOL_EXHAUSTED_COUNTER_KEY = "phone_number_pool_exhausted_attempts"
@@ -243,6 +244,12 @@ async def process_campaign_batch(
         if not campaign or campaign.state != "running":
             logger.info(
                 f"Campaign {campaign_id} is not running ({campaign.state if campaign else 'None'}); skipping batch execution."
+            )
+            return
+
+        if not is_within_campaign_schedule(campaign):
+            logger.info(
+                f"Campaign {campaign_id} is outside scheduled calling hours; skipping batch execution."
             )
             return
 

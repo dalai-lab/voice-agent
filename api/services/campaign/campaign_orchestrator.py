@@ -33,6 +33,7 @@ from api.services.campaign.campaign_event_protocol import (
 )
 from api.services.campaign.campaign_event_publisher import CampaignEventPublisher
 from api.services.campaign.circuit_breaker import circuit_breaker
+from api.services.campaign.schedule import is_within_campaign_schedule
 from api.tasks.arq import enqueue_job
 from api.tasks.function_names import FunctionNames
 from loguru import logger
@@ -406,58 +407,8 @@ class CampaignOrchestrator:
 
 
     def _is_within_schedule(self, campaign: CampaignModel) -> bool:
-        """Check if the current time falls within the campaign's schedule windows.
-
-        Returns True (allow scheduling) if:
-        - No schedule_config in metadata
-        - Schedule is disabled
-        - No slots configured
-        - Invalid timezone (fail open)
-        - Current time matches a slot
-        """
-        if not campaign.orchestrator_metadata:
-            return True
-
-        schedule_config = campaign.orchestrator_metadata.get("schedule_config")
-        if not schedule_config:
-            return True
-
-        if not schedule_config.get("enabled", False):
-            return True
-
-        slots = schedule_config.get("slots")
-        if not slots:
-            return True
-
-        timezone_str = schedule_config.get("timezone", "UTC")
-        try:
-            tz = ZoneInfo(timezone_str)
-        except (KeyError, Exception):
-            logger.warning(
-                f"campaign_id: {campaign.id} - Invalid timezone '{timezone_str}' in schedule_config, "
-                f"failing open (allowing scheduling)"
-            )
-            return True
-
-        now = datetime.now(tz)
-        current_day = now.weekday()  # 0=Monday through 6=Sunday
-        current_time = now.strftime("%H:%M")
-
-        for slot in slots:
-            if slot.get("day_of_week") == current_day:
-                start = slot.get("start_time", "")
-                end = slot.get("end_time", "")
-                if not start or not end:
-                    continue
-                if start <= end:
-                    if start <= current_time < end:
-                        return True
-                else:
-                    # Overnight slot spanning midnight (e.g. 22:00 to 02:00)
-                    if current_time >= start or current_time < end:
-                        return True
-
-        return False
+        """Check if the current time falls within the campaign's schedule windows."""
+        return is_within_campaign_schedule(campaign)
 
     async def _check_and_log_schedule_transition(
         self, campaign: CampaignModel

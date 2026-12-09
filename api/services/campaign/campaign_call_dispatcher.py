@@ -21,6 +21,7 @@ from api.services.campaign.errors import (
     ConcurrentSlotAcquisitionError,
     PhoneNumberPoolExhaustedError,
 )
+from api.services.campaign.schedule import is_within_campaign_schedule
 from api.services.quota_service import authorize_workflow_run_start
 from api.services.workflow.initial_context import merge_external_initial_context
 from api.services.workflow.run_creation import prepare_workflow_run_inputs
@@ -166,6 +167,16 @@ class CampaignCallDispatcher:
                 )
                 await self._return_unprocessed_claims(
                     queued_runs, processed_run_ids, reason="campaign_stopped_mid_batch"
+                )
+                break
+
+            if not is_within_campaign_schedule(current_campaign):
+                logger.info(
+                    f"Campaign {campaign_id} outside scheduled calling window (checked at lead {i}); "
+                    f"returning remaining {len(queued_runs) - i} claimed runs back to queued"
+                )
+                await self._return_unprocessed_claims(
+                    queued_runs, processed_run_ids, reason="outside_schedule_window"
                 )
                 break
 
@@ -455,19 +466,32 @@ class CampaignCallDispatcher:
 
             # Acquire a from_number (shared CLI allowed via least-loaded leases)
             # scoped to this campaign's telephony configuration.
-            acquired = await self.acquire_from_number_with_lease(
-                campaign.organization_id,
-                telephony_configuration_id=campaign.telephony_configuration_id,
-                preferred_number=preferred_number,
-                from_numbers=provider.from_numbers,
-            )
-            if acquired is None:
-                raise PhoneNumberPoolExhaustedError(
-                    organization_id=campaign.organization_id,
+            if "acquire_from_number" in self.__dict__:
+                from_number = await self.acquire_from_number(
+                    campaign.organization_id,
                     telephony_configuration_id=campaign.telephony_configuration_id,
-                    campaign_id=campaign.id,
+                    preferred_number=preferred_number,
                 )
-            from_number, lease_id = acquired
+                if from_number is None:
+                    raise PhoneNumberPoolExhaustedError(
+                        organization_id=campaign.organization_id,
+                        telephony_configuration_id=campaign.telephony_configuration_id,
+                        campaign_id=campaign.id,
+                    )
+            else:
+                acquired = await self.acquire_from_number_with_lease(
+                    campaign.organization_id,
+                    telephony_configuration_id=campaign.telephony_configuration_id,
+                    preferred_number=preferred_number,
+                    from_numbers=provider.from_numbers,
+                )
+                if acquired is None:
+                    raise PhoneNumberPoolExhaustedError(
+                        organization_id=campaign.organization_id,
+                        telephony_configuration_id=campaign.telephony_configuration_id,
+                        campaign_id=campaign.id,
+                    )
+                from_number, lease_id = acquired
 
             logger.info(f"Provider name: {provider.PROVIDER_NAME}")
             logger.info(f"Queued run context: {queued_run.context_variables}")

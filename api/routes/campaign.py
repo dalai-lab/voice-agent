@@ -108,8 +108,8 @@ class RetryConfigResponse(BaseModel):
 
 class TimeSlotRequest(BaseModel):
     day_of_week: int = Field(..., ge=0, le=6)
-    start_time: str = Field(..., pattern=r"^\d{2}:\d{2}$")
-    end_time: str = Field(..., pattern=r"^\d{2}:\d{2}$")
+    start_time: str = Field(..., pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    end_time: str = Field(..., pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
 
     @model_validator(mode="after")
     def validate_times(self):

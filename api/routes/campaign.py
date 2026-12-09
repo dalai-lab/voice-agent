@@ -847,7 +847,7 @@ async def update_campaign(
         if changes:
             existing_logs = list(campaign.logs or [])
             existing_logs.append({
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(UTC).isoformat(),
                 "level": "info",
                 "message": "Settings updated: " + ", ".join(changes),
             })

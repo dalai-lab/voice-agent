@@ -859,10 +859,13 @@ export const ConfigurationsDialog = ({
                                 </div>
 
                                 {/* Allow STT Transcription Fallback Toggle */}
-                                <div className="flex items-center justify-between rounded-lg border border-border p-3 bg-muted/20 mt-3">
+                                <div className={`flex items-center justify-between rounded-lg border border-border p-3 bg-muted/20 mt-3 ${turnStartStrategy === 'min_words' ? 'opacity-50' : ''}`}>
                                     <div className="space-y-0.5 pr-4">
                                         <div className="flex items-center gap-1.5">
-                                            <Label htmlFor="dialog_allow_transcription_fallback" className="text-xs font-medium cursor-pointer">
+                                            <Label
+                                                htmlFor="dialog_allow_transcription_fallback"
+                                                className={`text-xs font-medium ${turnStartStrategy === 'min_words' ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+                                            >
                                                 STT Transcription Fallback
                                             </Label>
                                             <Tooltip>
@@ -875,12 +878,15 @@ export const ConfigurationsDialog = ({
                                             </Tooltip>
                                         </div>
                                         <p className="text-[11px] text-muted-foreground">
-                                            Allow speech-to-text to rescue missed turns if Silero VAD was silent. Disable for strict noise rejection.
+                                            {turnStartStrategy === 'min_words'
+                                                ? "Disabled when Interruption Strategy is set to Minimum Words."
+                                                : "Allow speech-to-text to rescue missed turns if Silero VAD was silent. Disable for strict noise rejection."}
                                         </p>
                                     </div>
                                     <Switch
                                         id="dialog_allow_transcription_fallback"
-                                        checked={allowTranscriptionFallback}
+                                        checked={turnStartStrategy === 'min_words' ? false : allowTranscriptionFallback}
+                                        disabled={turnStartStrategy === 'min_words'}
                                         onCheckedChange={(checked) => setAllowTranscriptionFallback(checked)}
                                     />
                                 </div>
@@ -949,7 +955,12 @@ export const ConfigurationsDialog = ({
                             </Label>
                             <Select
                                 value={turnStartStrategy}
-                                onValueChange={(value: TurnStartStrategy) => setTurnStartStrategy(value)}
+                                onValueChange={(value: TurnStartStrategy) => {
+                                    setTurnStartStrategy(value);
+                                    if (value === 'min_words') {
+                                        setAllowTranscriptionFallback(false);
+                                    }
+                                }}
                             >
                                 <SelectTrigger id="turn_start_strategy">
                                     <SelectValue placeholder="Select strategy" />

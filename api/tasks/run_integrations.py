@@ -297,7 +297,8 @@ async def run_integrations_post_workflow_run(_ctx, workflow_run_id: int):
         has_pci = bool(post_call_schema)
 
         # Step 3b: Universal Call Outcome evaluation (always runs before webhooks/early-return)
-        existing_gc = workflow_run.gathered_context or {}
+        combined_gc_updates: dict[str, Any] = {}
+        existing_gc = dict(workflow_run.gathered_context or {})
         if not existing_gc.get("call_outcome"):
             try:
                 outcome_result = await evaluate_call_outcome(
@@ -312,9 +313,8 @@ async def run_integrations_post_workflow_run(_ctx, workflow_run_id: int):
                 gc_updates = apply_call_outcome_to_gathered_context(
                     existing_gc, outcome_result
                 )
-                await db_client.update_workflow_run(
-                    workflow_run_id, gathered_context=gc_updates
-                )
+                combined_gc_updates.update(gc_updates)
+                workflow_run.gathered_context = {**existing_gc, **gc_updates}
                 if gc_updates.get("mapped_call_disposition"):
                     try:
                         await db_client.add_call_disposition_code(
@@ -324,9 +324,6 @@ async def run_integrations_post_workflow_run(_ctx, workflow_run_id: int):
                         logger.warning(
                             f"Could not register disposition code for workflow {workflow_run.workflow_id}: {disp_err}"
                         )
-                workflow_run, _ = await db_client.get_workflow_run_with_context(
-                    workflow_run_id
-                )
             except Exception as outcome_exc:
                 logger.warning(
                     f"Non-fatal call outcome evaluation error for run {workflow_run_id}: {outcome_exc}"
@@ -358,18 +355,19 @@ async def run_integrations_post_workflow_run(_ctx, workflow_run_id: int):
                     if k not in cur_ext_vars:
                         cur_ext_vars[k] = v
                 node_gc_updates["extracted_variables"] = cur_ext_vars
-                await db_client.update_workflow_run(
-                    workflow_run_id, gathered_context=node_gc_updates
-                )
-                workflow_run, _ = await db_client.get_workflow_run_with_context(
-                    workflow_run_id
-                )
+                combined_gc_updates.update(node_gc_updates)
+                workflow_run.gathered_context = {**cur_gc, **node_gc_updates}
                 logger.info(
                     f"Post-call fallback extracted {len(fallback_ext['extracted'])} missing terminal node variables for run {workflow_run_id}"
                 )
         except Exception as ext_exc:
             logger.warning(
                 f"Non-fatal terminal node fallback extraction error for run {workflow_run_id}: {ext_exc}"
+            )
+
+        if combined_gc_updates:
+            await db_client.update_workflow_run(
+                workflow_run_id, gathered_context=combined_gc_updates
             )
 
         if (

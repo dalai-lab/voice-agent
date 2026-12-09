@@ -985,7 +985,12 @@ function GeneralSection({
                                     <Label htmlFor="turn_start_strategy" className="text-xs font-medium">Interruption Strategy</Label>
                                     <Select
                                         value={turnStartStrategy}
-                                        onValueChange={(value: TurnStartStrategy) => setTurnStartStrategy(value)}
+                                        onValueChange={(value: TurnStartStrategy) => {
+                                            setTurnStartStrategy(value);
+                                            if (value === "min_words") {
+                                                setAllowTranscriptionFallback(false);
+                                            }
+                                        }}
                                     >
                                         <SelectTrigger id="turn_start_strategy" className="h-8 text-xs bg-background">
                                             <SelectValue placeholder="Select strategy" />
@@ -1396,9 +1401,12 @@ function GeneralSection({
                                 {/* Sub-group C: Fallback & Safety Timeouts */}
                                 <div className="rounded-lg border bg-card p-3.5 space-y-3.5">
                                     <div className="flex items-center justify-between">
-                                        <div className="space-y-0.5 pr-4">
+                                        <div className={`space-y-0.5 pr-4 ${turnStartStrategy === "min_words" ? "opacity-50" : ""}`}>
                                             <div className="flex items-center gap-1.5">
-                                                <Label htmlFor="allow_transcription_fallback" className="text-xs font-medium cursor-pointer">
+                                                <Label
+                                                    htmlFor="allow_transcription_fallback"
+                                                    className={`text-xs font-medium ${turnStartStrategy === "min_words" ? "cursor-not-allowed" : "cursor-pointer"}`}
+                                                >
                                                     STT Transcription Fallback
                                                 </Label>
                                                 <Tooltip>
@@ -1411,12 +1419,15 @@ function GeneralSection({
                                                 </Tooltip>
                                             </div>
                                             <p className="text-[11px] text-muted-foreground">
-                                                Allow speech-to-text to rescue missed turns if Silero VAD was silent. Disable for strict noise rejection.
+                                                {turnStartStrategy === "min_words"
+                                                    ? "Disabled when Interruption Strategy is set to Minimum Words."
+                                                    : "Allow speech-to-text to rescue missed turns if Silero VAD was silent. Disable for strict noise rejection."}
                                             </p>
                                         </div>
                                         <Switch
                                             id="allow_transcription_fallback"
-                                            checked={allowTranscriptionFallback}
+                                            checked={turnStartStrategy === "min_words" ? false : allowTranscriptionFallback}
+                                            disabled={turnStartStrategy === "min_words"}
                                             onCheckedChange={(checked) => setAllowTranscriptionFallback(checked)}
                                         />
                                     </div>

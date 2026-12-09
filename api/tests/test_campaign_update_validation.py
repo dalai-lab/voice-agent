@@ -77,8 +77,8 @@ async def test_upgrade_trunk_and_increase_concurrency_succeeds(mock_user, base_c
 
 
 @pytest.mark.asyncio
-async def test_downgrade_trunk_exceeding_concurrency_fails(mock_user, base_campaign):
-    """Verify that downgrading to a 1-number trunk and setting concurrency to 5 fails validation with HTTP 400."""
+async def test_downgrade_trunk_exceeding_from_numbers_succeeds_within_org_limit(mock_user, base_campaign):
+    """Verify that downgrading to a 1-number trunk with max_concurrency=5 succeeds when within org_limit."""
     base_campaign.telephony_configuration_id = 2  # Current trunk has 20 numbers
     req = UpdateCampaignRequest(
         telephony_configuration_id=1,  # Downgrading to trunk 1 with 1 number
@@ -87,11 +87,16 @@ async def test_downgrade_trunk_exceeding_concurrency_fails(mock_user, base_campa
 
     with patch("api.routes.campaign.db_client") as mock_db, \
          patch("api.routes.campaign._get_org_concurrent_limit", return_value=50), \
-         patch("api.routes.campaign._get_from_numbers_count") as mock_numbers_count:
+         patch("api.routes.campaign._get_from_numbers_count") as mock_numbers_count, \
+         patch("api.routes.campaign._get_campaign_stats", return_value={}):
 
+        mock_cfg = MagicMock()
+        mock_cfg.id = 1
+        mock_cfg.name = "Single Number Trunk"
         mock_db.get_campaign = AsyncMock(return_value=base_campaign)
-        mock_db.get_telephony_configuration_for_org = AsyncMock(return_value=MagicMock(id=1, name="Single Number Trunk"))
+        mock_db.get_telephony_configuration_for_org = AsyncMock(return_value=mock_cfg)
         mock_db.update_campaign = AsyncMock()
+        mock_db.get_workflow_name = AsyncMock(return_value="Support Flow")
 
         def mock_count(org_id, telephony_configuration_id=None):
             if telephony_configuration_id == 1:
@@ -99,11 +104,38 @@ async def test_downgrade_trunk_exceeding_concurrency_fails(mock_user, base_campa
             return 20
         mock_numbers_count.side_effect = mock_count
 
+        await update_campaign(campaign_id=10, request=req, user=mock_user)
+
+        mock_db.update_campaign.assert_awaited_once()
+        update_call_kwargs = mock_db.update_campaign.await_args.kwargs
+        assert update_call_kwargs["telephony_configuration_id"] == 1
+        assert update_call_kwargs["orchestrator_metadata"]["max_concurrency"] == 5
+
+
+@pytest.mark.asyncio
+async def test_exceeding_org_limit_fails(mock_user, base_campaign):
+    """Verify that setting max_concurrency above org_limit still fails with HTTP 400."""
+    req = UpdateCampaignRequest(
+        telephony_configuration_id=1,
+        max_concurrency=15,
+    )
+
+    with patch("api.routes.campaign.db_client") as mock_db, \
+         patch("api.routes.campaign._get_org_concurrent_limit", return_value=10), \
+         patch("api.routes.campaign._get_from_numbers_count", return_value=1):
+
+        mock_cfg = MagicMock()
+        mock_cfg.id = 1
+        mock_cfg.name = "Single Number Trunk"
+        mock_db.get_campaign = AsyncMock(return_value=base_campaign)
+        mock_db.get_telephony_configuration_for_org = AsyncMock(return_value=mock_cfg)
+        mock_db.update_campaign = AsyncMock()
+
         with pytest.raises(HTTPException) as exc_info:
             await update_campaign(campaign_id=10, request=req, user=mock_user)
 
         assert exc_info.value.status_code == 400
-        assert "cannot exceed 1" in exc_info.value.detail
+        assert "organization limit (10)" in exc_info.value.detail
         mock_db.update_campaign.assert_not_called()
 
 
@@ -129,8 +161,8 @@ async def test_update_telephony_configuration_not_found(mock_user, base_campaign
 
 
 @pytest.mark.asyncio
-async def test_downgrade_trunk_without_concurrency_param_checks_existing_concurrency(mock_user, base_campaign):
-    """Verify that downgrading to a 1-number trunk when the campaign already has max_concurrency=10 fails validation."""
+async def test_downgrade_trunk_without_concurrency_param_succeeds_within_org_limit(mock_user, base_campaign):
+    """Verify that downgrading to a 1-number trunk when campaign has max_concurrency=10 succeeds within org_limit."""
     base_campaign.telephony_configuration_id = 2
     base_campaign.orchestrator_metadata = {"max_concurrency": 10}
     # Request only updates telephony_configuration_id, max_concurrency is None
@@ -140,11 +172,16 @@ async def test_downgrade_trunk_without_concurrency_param_checks_existing_concurr
 
     with patch("api.routes.campaign.db_client") as mock_db, \
          patch("api.routes.campaign._get_org_concurrent_limit", return_value=50), \
-         patch("api.routes.campaign._get_from_numbers_count") as mock_numbers_count:
+         patch("api.routes.campaign._get_from_numbers_count") as mock_numbers_count, \
+         patch("api.routes.campaign._get_campaign_stats", return_value={}):
 
+        mock_cfg = MagicMock()
+        mock_cfg.id = 1
+        mock_cfg.name = "Single Number Trunk"
         mock_db.get_campaign = AsyncMock(return_value=base_campaign)
-        mock_db.get_telephony_configuration_for_org = AsyncMock(return_value=MagicMock(id=1, name="Single Number Trunk"))
+        mock_db.get_telephony_configuration_for_org = AsyncMock(return_value=mock_cfg)
         mock_db.update_campaign = AsyncMock()
+        mock_db.get_workflow_name = AsyncMock(return_value="Support Flow")
 
         def mock_count(org_id, telephony_configuration_id=None):
             if telephony_configuration_id == 1:
@@ -152,12 +189,11 @@ async def test_downgrade_trunk_without_concurrency_param_checks_existing_concurr
             return 20
         mock_numbers_count.side_effect = mock_count
 
-        with pytest.raises(HTTPException) as exc_info:
-            await update_campaign(campaign_id=10, request=req, user=mock_user)
+        await update_campaign(campaign_id=10, request=req, user=mock_user)
 
-        assert exc_info.value.status_code == 400
-        assert "cannot exceed 1" in exc_info.value.detail
-        mock_db.update_campaign.assert_not_called()
+        mock_db.update_campaign.assert_awaited_once()
+        update_call_kwargs = mock_db.update_campaign.await_args.kwargs
+        assert update_call_kwargs["telephony_configuration_id"] == 1
 
 
 @pytest.mark.asyncio

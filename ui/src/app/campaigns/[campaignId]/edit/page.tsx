@@ -216,9 +216,7 @@ export default function EditCampaignPage() {
     };
 
     // Effective concurrency limit
-    const effectiveLimit = fromNumbersCount > 0
-        ? Math.min(orgConcurrentLimit, fromNumbersCount)
-        : orgConcurrentLimit;
+    const effectiveLimit = orgConcurrentLimit;
 
     // Handle form submission
     const handleSubmit = async (e: React.FormEvent) => {
@@ -230,6 +228,11 @@ export default function EditCampaignPage() {
             return;
         }
 
+        if (selectedTelephonyConfigId && fromNumbersCount === 0) {
+            toast.error('Selected telephony line has 0 configured phone numbers. Add numbers before saving.');
+            return;
+        }
+
         // Validate max_concurrency if provided
         const maxConcurrencyValue = maxConcurrency ? parseInt(maxConcurrency) : null;
         if (maxConcurrencyValue !== null) {
@@ -238,11 +241,7 @@ export default function EditCampaignPage() {
                 return;
             }
             if (maxConcurrencyValue > effectiveLimit) {
-                if (fromNumbersCount > 0 && fromNumbersCount < orgConcurrentLimit) {
-                    toast.error(`Max concurrent calls cannot exceed ${effectiveLimit}. You have ${fromNumbersCount} phone number(s) configured - add more CLIs to increase concurrency.`);
-                } else {
-                    toast.error(`Max concurrent calls cannot exceed organization limit (${effectiveLimit})`);
-                }
+                toast.error(`Max concurrent calls cannot exceed organization limit (${effectiveLimit})`);
                 return;
             }
         }

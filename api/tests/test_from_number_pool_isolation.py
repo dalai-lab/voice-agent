@@ -288,6 +288,9 @@ class TestDispatcherThreadsTelephonyConfig:
             mock_concurrency.release_slot = AsyncMock()
             mock_concurrency.release_workflow_run_slot = AsyncMock()
 
+            mock_rl.acquire_from_number_with_lease = AsyncMock(
+                return_value=("+15551110001", "lease-1")
+            )
             mock_rl.acquire_from_number = AsyncMock(return_value="+15551110001")
             mock_rl.release_from_number = AsyncMock()
             mock_rl.store_workflow_from_number_mapping = AsyncMock()
@@ -305,10 +308,10 @@ class TestDispatcherThreadsTelephonyConfig:
                 organization_id=org_id,
             )
 
-            # acquire_from_number on rate_limiter must be called with the
+            # acquire_from_number_with_lease on rate_limiter must be called with the
             # campaign's telephony_configuration_id.
-            assert mock_rl.acquire_from_number.await_count == 1
-            call = mock_rl.acquire_from_number.await_args
+            assert mock_rl.acquire_from_number_with_lease.await_count == 1
+            call = mock_rl.acquire_from_number_with_lease.await_args
             kwargs = call.kwargs
             args = call.args
             received_config = kwargs.get("telephony_configuration_id") or (
@@ -316,7 +319,7 @@ class TestDispatcherThreadsTelephonyConfig:
             )
             assert received_config == config_id, (
                 "dispatch_call must pass campaign.telephony_configuration_id "
-                f"({config_id}) to rate_limiter.acquire_from_number, got "
+                f"({config_id}) to rate_limiter.acquire_from_number_with_lease, got "
                 f"args={args}, kwargs={kwargs}"
             )
 
@@ -365,6 +368,7 @@ class TestDispatcherThreadsTelephonyConfig:
             mock_rl.get_workflow_from_number_mapping = AsyncMock(
                 return_value=(org_id, from_number, config_id)
             )
+            mock_rl.get_workflow_from_number_lease = AsyncMock(return_value="lease-1")
             mock_rl.release_from_number = AsyncMock(return_value=True)
             mock_rl.delete_workflow_from_number_mapping = AsyncMock(return_value=True)
 
@@ -381,4 +385,53 @@ class TestDispatcherThreadsTelephonyConfig:
                 "release_call_slot must pass telephony_configuration_id "
                 f"({config_id}) so the number is returned to its pool; got "
                 f"args={args}, kwargs={kwargs}"
+            )
+
+    @pytest.mark.asyncio
+    async def test_preferred_number_removed_falls_back_immediately(self):
+        """If preferred_number is no longer in pool, fallback happens without 20s wait."""
+        dispatcher = CampaignCallDispatcher()
+
+        with patch(
+            "api.services.campaign.campaign_call_dispatcher.rate_limiter"
+        ) as mock_rl:
+            mock_rl.acquire_specific_from_number = AsyncMock(return_value=False)
+            mock_rl.acquire_from_number_with_lease = AsyncMock(
+                return_value=("+15551110002", "lease-2")
+            )
+
+            acquired = await dispatcher.acquire_from_number_with_lease(
+                organization_id=7,
+                telephony_configuration_id=42,
+                preferred_number="+15551110001",
+                timeout=20,
+            )
+
+            assert acquired == ("+15551110002", "lease-2")
+            assert mock_rl.acquire_specific_from_number.await_count == 1
+            assert mock_rl.acquire_from_number_with_lease.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_pool_self_heals_if_empty_mid_batch(self):
+        """If acquire returns None mid-batch, dispatcher re-initializes pool from provider.from_numbers."""
+        dispatcher = CampaignCallDispatcher()
+
+        with patch(
+            "api.services.campaign.campaign_call_dispatcher.rate_limiter"
+        ) as mock_rl:
+            mock_rl.acquire_from_number_with_lease = AsyncMock(
+                side_effect=[None, ("+15551110001", "lease-3")]
+            )
+            mock_rl.initialize_from_number_pool = AsyncMock(return_value=True)
+
+            acquired = await dispatcher.acquire_from_number_with_lease(
+                organization_id=7,
+                telephony_configuration_id=42,
+                from_numbers=["+15551110001"],
+                timeout=1,
+            )
+
+            assert acquired == ("+15551110001", "lease-3")
+            mock_rl.initialize_from_number_pool.assert_awaited_once_with(
+                7, ["+15551110001"], telephony_configuration_id=42
             )

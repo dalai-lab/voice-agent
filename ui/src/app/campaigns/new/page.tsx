@@ -289,10 +289,7 @@ export default function NewCampaignPage() {
     );
     const availableFromNumbersCount =
         selectedTelephonyConfig?.phone_number_count ?? fromNumbersCount;
-    const effectiveLimit =
-        availableFromNumbersCount > 0
-            ? Math.min(orgConcurrentLimit, availableFromNumbersCount)
-            : orgConcurrentLimit;
+    const effectiveLimit = orgConcurrentLimit;
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -303,6 +300,11 @@ export default function NewCampaignPage() {
             return;
         }
 
+        if (availableFromNumbersCount === 0) {
+            toast.error('Selected telephony line has 0 configured phone numbers. Add numbers before launching.');
+            return;
+        }
+
         const maxConcurrencyValue = maxConcurrency ? parseInt(maxConcurrency, 10) : null;
         if (maxConcurrencyValue !== null) {
             if (isNaN(maxConcurrencyValue) || maxConcurrencyValue < 1 || maxConcurrencyValue > 100) {
@@ -310,13 +312,7 @@ export default function NewCampaignPage() {
                 return;
             }
             if (maxConcurrencyValue > effectiveLimit) {
-                if (availableFromNumbersCount > 0 && availableFromNumbersCount < orgConcurrentLimit) {
-                    toast.error(
-                        `Max concurrent calls cannot exceed ${effectiveLimit}. The selected line has ${availableFromNumbersCount} phone number(s).`
-                    );
-                } else {
-                    toast.error(`Max concurrent calls cannot exceed organization limit (${effectiveLimit})`);
-                }
+                toast.error(`Max concurrent calls cannot exceed organization limit (${effectiveLimit})`);
                 return;
             }
         }

@@ -80,15 +80,8 @@ async def _validate_max_concurrency(
             status_code=400,
             detail="Selected telephony configuration has 0 configured phone numbers. Add numbers before setting concurrency.",
         )
-    effective_limit = (
-        min(org_limit, from_numbers_count) if from_numbers_count > 0 else org_limit
-    )
+    effective_limit = org_limit
     if max_concurrency > effective_limit:
-        if from_numbers_count > 0 and from_numbers_count < org_limit:
-            raise HTTPException(
-                status_code=400,
-                detail=f"max_concurrency ({max_concurrency}) cannot exceed {effective_limit}. You have {from_numbers_count} phone number(s) configured. Add more CLIs in telephony configuration to increase concurrency.",
-            )
         raise HTTPException(
             status_code=400,
             detail=f"max_concurrency ({max_concurrency}) cannot exceed organization limit ({effective_limit})",

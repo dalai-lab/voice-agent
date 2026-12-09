@@ -619,6 +619,12 @@ class RateLimiter:
     ) -> str:
         return f"from_number_pool:{organization_id}:{telephony_configuration_id}"
 
+    @staticmethod
+    def _from_number_leases_key(
+        organization_id: int, telephony_configuration_id: int | None
+    ) -> str:
+        return f"from_number_leases:{organization_id}:{telephony_configuration_id}"
+
     async def initialize_from_number_pool(
         self,
         organization_id: int,
@@ -626,12 +632,9 @@ class RateLimiter:
         telephony_configuration_id: int | None,
     ) -> bool:
         """
-        Initialize the from_number pool for an organization + telephony config.
-        Uses ZADD NX so it won't overwrite numbers that are already in use.
-
-        Pools are scoped per (organization_id, telephony_configuration_id) so
-        that orgs with multiple telephony configurations do not leak caller IDs
-        across configs.
+        Atomically sync the registered from_number pool for an organization +
+        telephony config. Adds new numbers with score 0 and removes numbers no
+        longer configured, without touching active leases in from_number_leases.
         """
         if not from_numbers:
             return False
@@ -639,107 +642,215 @@ class RateLimiter:
         redis_client = await self._get_redis()
         key = self._from_number_pool_key(organization_id, telephony_configuration_id)
 
+        lua_script = """
+        local key = KEYS[1]
+        local desired = {}
+        for i, num in ipairs(ARGV) do
+            desired[num] = true
+        end
+
+        local existing = redis.call('ZRANGE', key, 0, -1)
+        for i, member in ipairs(existing) do
+            if not desired[member] then
+                redis.call('ZREM', key, member)
+            end
+        end
+
+        for i, num in ipairs(ARGV) do
+            redis.call('ZADD', key, 'NX', 0, num)
+        end
+        redis.call('EXPIRE', key, 3600)
+        return 1
+        """
+
         try:
-            # ZADD NX: only add members that don't already exist (preserves in-use scores)
-            members = {number: 0 for number in from_numbers}
-            await redis_client.zadd(key, members, nx=True)
-            await redis_client.expire(key, 3600)  # 1 hour TTL
+            await redis_client.eval(lua_script, 1, key, *from_numbers)
             return True
         except Exception as e:
             logger.error(f"Error initializing from_number pool: {e}")
             return False
 
-    async def acquire_from_number(
-        self, organization_id: int, telephony_configuration_id: int | None
-    ) -> str | None:
+    async def acquire_from_number_with_lease(
+        self,
+        organization_id: int,
+        telephony_configuration_id: int | None,
+        *,
+        allow_shared: bool = True,
+    ) -> tuple[str, str] | None:
         """
-        Atomically acquire an available from_number from the pool for the given
-        (organization_id, telephony_configuration_id).
-        Cleans stale entries (score > 0 and older than 30 min) before acquiring.
-
-        Returns the phone number if available, None if all numbers are in use.
+        Atomically acquire a from_number and unique lease_id from the
+        (organization_id, telephony_configuration_id) pool using least-loaded
+        selection. Reaps stale leases older than stale_call_timeout.
         """
         redis_client = await self._get_redis()
-        key = self._from_number_pool_key(organization_id, telephony_configuration_id)
+        pool_key = self._from_number_pool_key(organization_id, telephony_configuration_id)
+        leases_key = self._from_number_leases_key(organization_id, telephony_configuration_id)
         now = time.time()
         stale_cutoff = now - self.stale_call_timeout
+        lease_id = f"{int(now * 1000)}_{uuid.uuid4().hex[:8]}"
 
         lua_script = """
-        local key = KEYS[1]
+        local pool_key = KEYS[1]
+        local leases_key = KEYS[2]
         local now = tonumber(ARGV[1])
         local stale_cutoff = tonumber(ARGV[2])
+        local allow_shared = tonumber(ARGV[3]) == 1
+        local lease_id = ARGV[4]
 
-        -- Clean stale entries: members with score > 0 and score < stale_cutoff
-        local stale = redis.call('ZRANGEBYSCORE', key, 1, stale_cutoff)
-        for i, member in ipairs(stale) do
-            redis.call('ZADD', key, 0, member)
-        end
+        redis.call('ZREMRANGEBYSCORE', leases_key, 0, stale_cutoff)
 
-        -- Find all available numbers (score == 0)
-        local available = redis.call('ZRANGEBYSCORE', key, 0, 0)
-        if #available == 0 then
+        local registered = redis.call('ZRANGE', pool_key, 0, -1)
+        if #registered == 0 then
             return nil
         end
 
-        -- Pick a random number from the available pool for uniform distribution
-        local idx = math.random(#available)
-        local chosen = available[idx]
+        local counts = {}
+        for i, num in ipairs(registered) do
+            counts[num] = 0
+        end
 
-        -- Mark as in-use with current timestamp
-        redis.call('ZADD', key, now, chosen)
+        local active_leases = redis.call('ZRANGE', leases_key, 0, -1)
+        for i, member in ipairs(active_leases) do
+            local num = string.match(member, "^(.*)|([^|]+)$")
+            if num and counts[num] ~= nil then
+                counts[num] = counts[num] + 1
+            end
+        end
+
+        local min_count = nil
+        local candidates = {}
+        for i, num in ipairs(registered) do
+            local c = counts[num]
+            if allow_shared or c == 0 then
+                if min_count == nil or c < min_count then
+                    min_count = c
+                    candidates = {num}
+                elseif c == min_count then
+                    table.insert(candidates, num)
+                end
+            end
+        end
+
+        if #candidates == 0 then
+            return nil
+        end
+
+        math.randomseed(math.floor((now % 100000) * 1000) + #active_leases)
+        local chosen = candidates[math.random(#candidates)]
+        redis.call('ZADD', leases_key, now, chosen .. '|' .. lease_id)
+        redis.call('EXPIRE', leases_key, 3600)
+        redis.call('EXPIRE', pool_key, 3600)
         return chosen
         """
 
         try:
-            result = await redis_client.eval(lua_script, 1, key, now, stale_cutoff)
-            if result:
-                logger.debug(f"Acquired from_number {result} for org {organization_id}")
-            return result
+            chosen = await redis_client.eval(
+                lua_script,
+                2,
+                pool_key,
+                leases_key,
+                now,
+                stale_cutoff,
+                1 if allow_shared else 0,
+                lease_id,
+            )
+            if chosen:
+                logger.debug(
+                    f"Acquired from_number {chosen} (lease={lease_id}) for org {organization_id}"
+                )
+                return (chosen, lease_id)
+            return None
         except Exception as e:
             logger.error(f"Error acquiring from_number: {e}")
             return None
+
+    async def acquire_from_number(
+        self,
+        organization_id: int,
+        telephony_configuration_id: int | None,
+        *,
+        allow_shared: bool = False,
+    ) -> str | None:
+        """
+        Atomically acquire an available from_number from the pool for the given
+        (organization_id, telephony_configuration_id).
+        """
+        result = await self.acquire_from_number_with_lease(
+            organization_id,
+            telephony_configuration_id,
+            allow_shared=allow_shared,
+        )
+        return result[0] if result else None
 
     async def acquire_specific_from_number(
         self,
         organization_id: int,
         telephony_configuration_id: int | None,
         preferred_number: str,
+        *,
+        allow_shared: bool = False,
+        lease_id: str | None = None,
     ) -> bool:
         """
         Atomically attempt to acquire a specific from_number from the pool.
-        Returns True if acquired successfully, False if in use or not found.
+        Returns True if acquired successfully, False if not in pool (or in use
+        when allow_shared=False).
         """
         redis_client = await self._get_redis()
-        key = self._from_number_pool_key(organization_id, telephony_configuration_id)
+        pool_key = self._from_number_pool_key(organization_id, telephony_configuration_id)
+        leases_key = self._from_number_leases_key(organization_id, telephony_configuration_id)
         now = time.time()
         stale_cutoff = now - self.stale_call_timeout
+        effective_lease_id = lease_id or f"{int(now * 1000)}_{uuid.uuid4().hex[:8]}"
 
         lua_script = """
-        local key = KEYS[1]
+        local pool_key = KEYS[1]
+        local leases_key = KEYS[2]
         local now = tonumber(ARGV[1])
         local stale_cutoff = tonumber(ARGV[2])
         local preferred_number = ARGV[3]
+        local allow_shared = tonumber(ARGV[4]) == 1
+        local lease_id = ARGV[5]
 
-        -- Clean stale entries: members with score > 0 and score < stale_cutoff
-        local stale = redis.call('ZRANGEBYSCORE', key, 1, stale_cutoff)
-        for i, member in ipairs(stale) do
-            redis.call('ZADD', key, 0, member)
+        redis.call('ZREMRANGEBYSCORE', leases_key, 0, stale_cutoff)
+
+        local score = redis.call('ZSCORE', pool_key, preferred_number)
+        if not score then
+            return 0
         end
 
-        -- Check if preferred number is available (score == 0)
-        local score = redis.call('ZSCORE', key, preferred_number)
-        if score and tonumber(score) == 0 then
-            -- Mark as in-use with current timestamp
-            redis.call('ZADD', key, now, preferred_number)
-            return 1
+        if not allow_shared then
+            local active_leases = redis.call('ZRANGE', leases_key, 0, -1)
+            for i, member in ipairs(active_leases) do
+                local num = string.match(member, "^(.*)|([^|]+)$")
+                if num == preferred_number then
+                    return 0
+                end
+            end
         end
-        return 0
+
+        redis.call('ZADD', leases_key, now, preferred_number .. '|' .. lease_id)
+        redis.call('EXPIRE', leases_key, 3600)
+        redis.call('EXPIRE', pool_key, 3600)
+        return 1
         """
 
         try:
-            result = await redis_client.eval(lua_script, 1, key, now, stale_cutoff, preferred_number)
+            result = await redis_client.eval(
+                lua_script,
+                2,
+                pool_key,
+                leases_key,
+                now,
+                stale_cutoff,
+                preferred_number,
+                1 if allow_shared else 0,
+                effective_lease_id,
+            )
             if result:
-                logger.debug(f"Acquired specific from_number {preferred_number} for org {organization_id}")
+                logger.debug(
+                    f"Acquired specific from_number {preferred_number} (lease={effective_lease_id}) for org {organization_id}"
+                )
             return bool(result)
         except Exception as e:
             logger.error(f"Error acquiring specific from_number: {e}")
@@ -750,34 +861,46 @@ class RateLimiter:
         organization_id: int,
         from_number: str,
         telephony_configuration_id: int | None,
+        lease_id: str | None = None,
     ) -> bool:
         """
-        Release a from_number back to its (org, telephony config) pool by
-        setting its score to 0. Harmless if already released (score already 0).
+        Release a from_number lease back to its (org, telephony config) pool.
+        When lease_id is provided, removal is idempotent for that specific call.
         """
         if not from_number:
             return False
 
         redis_client = await self._get_redis()
-        key = self._from_number_pool_key(organization_id, telephony_configuration_id)
+        leases_key = self._from_number_leases_key(organization_id, telephony_configuration_id)
 
         lua_script = """
-        local key = KEYS[1]
+        local leases_key = KEYS[1]
         local from_number = ARGV[1]
+        local lease_id = ARGV[2]
 
-        local score = redis.call('ZSCORE', key, from_number)
-        if score then
-            redis.call('ZADD', key, 0, from_number)
-            return 1
+        if lease_id ~= "" then
+            local removed = redis.call('ZREM', leases_key, from_number .. '|' .. lease_id)
+            return removed > 0 and 1 or 0
+        end
+
+        local active_leases = redis.call('ZRANGE', leases_key, 0, -1)
+        for i, member in ipairs(active_leases) do
+            local num = string.match(member, "^(.*)|([^|]+)$")
+            if num == from_number then
+                redis.call('ZREM', leases_key, member)
+                return 1
+            end
         end
         return 0
         """
 
         try:
-            result = await redis_client.eval(lua_script, 1, key, from_number)
+            result = await redis_client.eval(
+                lua_script, 1, leases_key, from_number, lease_id or ""
+            )
             if result:
                 logger.debug(
-                    f"Released from_number {from_number} for org {organization_id}"
+                    f"Released from_number {from_number} (lease={lease_id or 'any'}) for org {organization_id}"
                 )
             return bool(result)
         except Exception as e:
@@ -788,16 +911,33 @@ class RateLimiter:
         self, organization_id: int, telephony_configuration_id: int | None
     ) -> int:
         """
-        Return the number of from_numbers currently in use (score > 0 and not stale)
+        Return the number of distinct from_numbers currently in use (non-stale)
         for the given (organization_id, telephony_configuration_id).
         """
         try:
             redis_client = await self._get_redis()
-            key = self._from_number_pool_key(organization_id, telephony_configuration_id)
+            leases_key = self._from_number_leases_key(
+                organization_id, telephony_configuration_id
+            )
             now = time.time()
             stale_cutoff = now - self.stale_call_timeout
-            min_score = f"({max(0.0, stale_cutoff)}"
-            count = await redis_client.zcount(key, min_score, "+inf")
+            lua_script = """
+            local leases_key = KEYS[1]
+            local stale_cutoff = tonumber(ARGV[1])
+            redis.call('ZREMRANGEBYSCORE', leases_key, 0, stale_cutoff)
+            local active_leases = redis.call('ZRANGE', leases_key, 0, -1)
+            local seen = {}
+            local count = 0
+            for i, member in ipairs(active_leases) do
+                local num = string.match(member, "^(.*)|([^|]+)$")
+                if num and not seen[num] then
+                    seen[num] = true
+                    count = count + 1
+                end
+            end
+            return count
+            """
+            count = await redis_client.eval(lua_script, 1, leases_key, stale_cutoff)
             return int(count or 0)
         except Exception as e:
             logger.error(f"Error getting in-use from_number count: {e}")
@@ -825,11 +965,12 @@ class RateLimiter:
         organization_id: int,
         from_number: str,
         telephony_configuration_id: int | None,
+        lease_id: str | None = None,
     ) -> bool:
         """
         Store the mapping between workflow_run_id and its from_number, plus
-        the telephony_configuration_id so cleanup can release back to the
-        correct pool.
+        the telephony_configuration_id and optional lease_id so cleanup can
+        release the exact lease back to the correct pool.
         """
         redis_client = await self._get_redis()
         mapping_key = f"workflow_from_number:{workflow_run_id}"
@@ -840,19 +981,33 @@ class RateLimiter:
             tcid_value = (
                 "" if telephony_configuration_id is None else telephony_configuration_id
             )
-            await redis_client.hset(
-                mapping_key,
-                mapping={
-                    "org_id": organization_id,
-                    "from_number": from_number,
-                    "telephony_configuration_id": tcid_value,
-                },
-            )
+            mapping_data: dict[str, Any] = {
+                "org_id": organization_id,
+                "from_number": from_number,
+                "telephony_configuration_id": tcid_value,
+            }
+            if lease_id:
+                mapping_data["lease_id"] = lease_id
+            await redis_client.hset(mapping_key, mapping=mapping_data)
             await redis_client.expire(mapping_key, 1800)  # 30 min TTL
             return True
         except Exception as e:
             logger.error(f"Error storing workflow from_number mapping: {e}")
             return False
+
+    async def get_workflow_from_number_lease(
+        self, workflow_run_id: int
+    ) -> str | None:
+        """Return the stored lease_id for a workflow run, if present."""
+        redis_client = await self._get_redis()
+        mapping_key = f"workflow_from_number:{workflow_run_id}"
+
+        try:
+            lease_id = await redis_client.hget(mapping_key, "lease_id")
+            return lease_id if lease_id else None
+        except Exception as e:
+            logger.error(f"Error getting workflow from_number lease: {e}")
+            return None
 
     async def get_workflow_from_number_mapping(
         self, workflow_run_id: int

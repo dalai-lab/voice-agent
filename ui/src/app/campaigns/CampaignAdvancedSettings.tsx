@@ -201,13 +201,16 @@ export default function CampaignAdvancedSettings({
                         />
                     </div>
                 </div>
-                {fromNumbersCount > 0 && fromNumbersCount < orgConcurrentLimit && (
+                {fromNumbersCount > 0 &&
+                    (maxConcurrency ? parseInt(maxConcurrency, 10) : effectiveLimit) > fromNumbersCount && (
                     <p className="text-[11px] text-amber-600 dark:text-amber-400">
-                        Limited to {fromNumbersCount} by your active phone numbers. Add more in{' '}
+                        Running {maxConcurrency ? parseInt(maxConcurrency, 10) : effectiveLimit} concurrent calls across{' '}
+                        {fromNumbersCount} phone number(s) — calls will share caller IDs, which may trigger carrier
+                        spam/rate limits. Add more in{' '}
                         <Link href="/telephony-configurations" className="underline font-medium">
                             Phone Settings
                         </Link>{' '}
-                        to reach {orgConcurrentLimit}.
+                        for 1-to-1 caller IDs.
                     </p>
                 )}
                 {fromNumbersCount === 0 && (

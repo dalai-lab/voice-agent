@@ -1,6 +1,7 @@
 import asyncio
 import random
 import time
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -427,6 +428,8 @@ class CampaignCallDispatcher:
     ) -> WorkflowRunModel | None:
         """Creates workflow run and initiates call. Requires a pre-acquired slot."""
         from_number = None
+        lease_id = None
+        mapping_stored = False
         workflow_run = None
         slot_bound = False
 
@@ -450,20 +453,21 @@ class CampaignCallDispatcher:
 
             preferred_number = queued_run.context_variables.get("caller_number")
 
-            # Acquire a unique from_number from the pool scoped to this campaign's
-            # telephony configuration so orgs with multiple configs don't leak
-            # caller IDs across configs.
-            from_number = await self.acquire_from_number(
+            # Acquire a from_number (shared CLI allowed via least-loaded leases)
+            # scoped to this campaign's telephony configuration.
+            acquired = await self.acquire_from_number_with_lease(
                 campaign.organization_id,
                 telephony_configuration_id=campaign.telephony_configuration_id,
                 preferred_number=preferred_number,
+                from_numbers=provider.from_numbers,
             )
-            if from_number is None:
+            if acquired is None:
                 raise PhoneNumberPoolExhaustedError(
                     organization_id=campaign.organization_id,
                     telephony_configuration_id=campaign.telephony_configuration_id,
                     campaign_id=campaign.id,
                 )
+            from_number, lease_id = acquired
 
             logger.info(f"Provider name: {provider.PROVIDER_NAME}")
             logger.info(f"Queued run context: {queued_run.context_variables}")
@@ -505,7 +509,9 @@ class CampaignCallDispatcher:
                 campaign.organization_id,
                 from_number,
                 telephony_configuration_id=campaign.telephony_configuration_id,
+                lease_id=lease_id,
             )
+            mapping_stored = True
         except Exception:
             # Release slot and from_number on error
             if slot_bound and workflow_run:
@@ -517,7 +523,10 @@ class CampaignCallDispatcher:
                     campaign.organization_id,
                     from_number,
                     telephony_configuration_id=campaign.telephony_configuration_id,
+                    lease_id=lease_id,
                 )
+            if mapping_stored and workflow_run:
+                await rate_limiter.delete_workflow_from_number_mapping(workflow_run.id)
             raise
 
         # Add "retry" tag if this is a retry call
@@ -748,51 +757,66 @@ class CampaignCallDispatcher:
                 max_concurrent=e.max_concurrent,
             ) from e
 
-    async def acquire_from_number(
+    async def acquire_from_number_with_lease(
         self,
         organization_id: int,
         telephony_configuration_id: int | None = None,
         preferred_number: str | None = None,
         timeout: float = 20,
-    ) -> str | None:
+        from_numbers: list[str] | None = None,
+    ) -> tuple[str, str] | None:
         """
-        Acquire a from_number from the (org, telephony config) pool with retry.
-        Waits up to timeout seconds, polling every 1s.
-        If preferred_number is specified, ONLY attempts to acquire that exact number.
-
-        Returns:
-            The acquired phone number as a string, or None if timeout is exceeded.
+        Acquire a (from_number, lease_id) from the (org, telephony config) pool.
+        Uses least-loaded shared leases so concurrency can exceed CLI count.
+        If preferred_number is specified and no longer in the pool, falls back
+        immediately to any available number.
         """
         wait_start = time.time()
+        reinitialized = False
 
         while True:
             if preferred_number:
+                lease_id = f"{int(time.time() * 1000)}_{uuid.uuid4().hex[:8]}"
                 success = await rate_limiter.acquire_specific_from_number(
-                    organization_id, telephony_configuration_id, preferred_number
+                    organization_id,
+                    telephony_configuration_id,
+                    preferred_number,
+                    allow_shared=True,
+                    lease_id=lease_id,
                 )
                 if success:
-                    return preferred_number
-            else:
-                from_number = await rate_limiter.acquire_from_number(
-                    organization_id, telephony_configuration_id
+                    return (preferred_number, lease_id)
+                logger.warning(
+                    f"Preferred from_number {preferred_number} unavailable in pool for org {organization_id} "
+                    f"config {telephony_configuration_id}. Falling back to any available number in pool."
                 )
-                if from_number:
-                    return from_number
+                preferred_number = None
+
+            acquired = await rate_limiter.acquire_from_number_with_lease(
+                organization_id,
+                telephony_configuration_id,
+                allow_shared=True,
+            )
+            if acquired:
+                return acquired
+
+            if not reinitialized and from_numbers:
+                reinitialized = True
+                await rate_limiter.initialize_from_number_pool(
+                    organization_id,
+                    from_numbers,
+                    telephony_configuration_id=telephony_configuration_id,
+                )
+                acquired = await rate_limiter.acquire_from_number_with_lease(
+                    organization_id,
+                    telephony_configuration_id,
+                    allow_shared=True,
+                )
+                if acquired:
+                    return acquired
 
             wait_time = time.time() - wait_start
             if wait_time > timeout:
-                if preferred_number:
-                    logger.warning(
-                        f"Preferred from_number {preferred_number} unavailable for org {organization_id} "
-                        f"config {telephony_configuration_id} after waiting {wait_time:.1f}s. "
-                        f"Falling back to any available number in pool."
-                    )
-                    from_number = await rate_limiter.acquire_from_number(
-                        organization_id, telephony_configuration_id
-                    )
-                    if from_number:
-                        return from_number
-
                 logger.warning(
                     f"From number pool exhausted for org {organization_id} "
                     f"config {telephony_configuration_id} after waiting "
@@ -801,11 +825,27 @@ class CampaignCallDispatcher:
                 return None
 
             logger.debug(
-                f"All from_numbers in use for org {organization_id} "
+                f"From number pool empty/unavailable for org {organization_id} "
                 f"config {telephony_configuration_id}, waited {wait_time:.1f}s, "
                 "retrying..."
             )
             await asyncio.sleep(1)
+
+    async def acquire_from_number(
+        self,
+        organization_id: int,
+        telephony_configuration_id: int | None = None,
+        preferred_number: str | None = None,
+        timeout: float = 20,
+    ) -> str | None:
+        """Backwards-compatible wrapper returning only the acquired from_number."""
+        acquired = await self.acquire_from_number_with_lease(
+            organization_id,
+            telephony_configuration_id=telephony_configuration_id,
+            preferred_number=preferred_number,
+            timeout=timeout,
+        )
+        return acquired[0] if acquired else None
 
     async def release_call_slot(self, workflow_run_id: int) -> bool:
         """
@@ -822,8 +862,14 @@ class CampaignCallDispatcher:
         )
         if from_number_mapping:
             fn_org_id, fn_number, fn_tcid = from_number_mapping
+            lease_id = await rate_limiter.get_workflow_from_number_lease(
+                workflow_run_id
+            )
             fn_success = await rate_limiter.release_from_number(
-                fn_org_id, fn_number, telephony_configuration_id=fn_tcid
+                fn_org_id,
+                fn_number,
+                telephony_configuration_id=fn_tcid,
+                lease_id=lease_id,
             )
             if fn_success:
                 await rate_limiter.delete_workflow_from_number_mapping(workflow_run_id)

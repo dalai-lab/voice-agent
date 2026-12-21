@@ -455,6 +455,7 @@ class AgentNodeData(
     property_order=(
         "name",
         "prompt",
+        "allow_interrupt",
         "add_global_prompt",
         "extraction_enabled",
         "extraction_prompt",
@@ -475,7 +476,15 @@ class AgentNodeData(
             ),
             "placeholder": "Thank the caller and confirm next steps before ending the call.",
         },
-        "allow_interrupt": {"spec_exclude": True},
+        "allow_interrupt": {
+            "display_name": "Allow Interruption",
+            "description": (
+                "When enabled, the caller can interrupt the closing message and "
+                "return to the previous node (e.g., 'Wait, one more question'). "
+                "Keep OFF for a clean, uninterrupted goodbye and hangup."
+            ),
+            "spec_default": False,
+        },
         "add_global_prompt": {
             "description": (
                 "When true and a Global node exists, prepends the global prompt "

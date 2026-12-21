@@ -1319,6 +1319,7 @@ async def _run_pipeline_impl(
         strat_name = strategy.__class__.__name__ if strategy else "unknown"
         logger.debug(f"[DEBUG-TRACE: TURN] User turn STARTED (strategy={strat_name})")
         user_idle_handler.reset()
+        await engine.handle_user_turn_started_on_end_call()
 
     @user_context_aggregator.event_handler("on_user_turn_stopped")
     async def on_user_turn_stopped(aggregator, strategy, *args):

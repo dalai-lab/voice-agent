@@ -38,6 +38,10 @@ export interface EndCall {
      */
     prompt: string;
     /**
+     * When enabled, the caller can interrupt the closing message and return to the previous node (e.g., 'Wait, one more question'). Keep OFF for a clean, uninterrupted goodbye and hangup.
+     */
+    allow_interrupt?: boolean;
+    /**
      * When true and a Global node exists, prepends the global prompt to this node's prompt at runtime.
      */
     add_global_prompt?: boolean;

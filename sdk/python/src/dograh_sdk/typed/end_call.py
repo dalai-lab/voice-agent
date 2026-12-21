@@ -56,6 +56,13 @@ class EndCall(TypedNode):
     (e.g., 'Successful close', 'Polite decline').
     """
 
+    allow_interrupt: bool = False
+    """
+    When enabled, the caller can interrupt the closing message and return to
+    the previous node (e.g., 'Wait, one more question'). Keep OFF for a clean,
+    uninterrupted goodbye and hangup.
+    """
+
     add_global_prompt: bool = False
     """
     When true and a Global node exists, prepends the global prompt to this

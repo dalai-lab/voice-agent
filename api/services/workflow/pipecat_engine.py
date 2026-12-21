@@ -148,6 +148,16 @@ class PipecatEngine:
         # Tracks whether the bot is currently speaking (for allow_interrupt logic)
         self._bot_is_speaking: bool = False
 
+        # Interruptible EndCall state (active only when endCall.allow_interrupt=True)
+        self._pre_end_node_id: str | None = None
+        self._end_call_awaiting_tts_finish: bool = False
+        self._end_call_tts_started: bool = False
+        self._end_call_interrupted: bool = False
+        self._end_call_interrupt_count: int = 0
+        self._end_call_returning: bool = False
+        self._end_call_fallback_timer: asyncio.Task | None = None
+        self._end_call_post_tts_grace_task: asyncio.Task | None = None
+
         # Custom tool manager (initialized in initialize())
         self._custom_tool_manager: CustomToolManager | None = None
 
@@ -442,11 +452,18 @@ class PipecatEngine:
                     # If EndFrame reaches the LLM Processor before the ContextFrame, we might never run generation which
                     # might be intended
 
-                    # Queue EndFrame if we just transitioned to EndNode
-                    if self._current_node.is_end:
-                        await self.end_call_with_reason(
-                            EndTaskReason.USER_QUALIFIED.value
-                        )
+                    # Queue EndFrame if we just transitioned to EndNode (unless interruptible)
+                    if self._current_node and self._current_node.is_end:
+                        if (
+                            self._current_node.allow_interrupt
+                            and self._end_call_interrupt_count
+                            < self._MAX_END_CALL_INTERRUPTS
+                        ):
+                            self._arm_interruptible_end_call()
+                        else:
+                            await self.end_call_with_reason(
+                                EndTaskReason.USER_QUALIFIED.value
+                            )
 
                 result = {"status": "done"}
 
@@ -811,6 +828,12 @@ class PipecatEngine:
         # Track previous node for transition event
         previous_node_name = self._current_node.name if self._current_node else None
         previous_node_id = self._current_node.id if self._current_node else None
+        previous_node_was_end = bool(self._current_node and self._current_node.is_end)
+
+        if node.is_end and previous_node_id and not previous_node_was_end:
+            self._pre_end_node_id = previous_node_id
+        elif not node.is_end:
+            self._reset_end_call_interrupt_state(clear_pre_end=True)
 
         # Set current node for all nodes (including static ones) so STT mute filter works
         self._current_node = node
@@ -1195,6 +1218,7 @@ class PipecatEngine:
             return
 
         self._call_disposed = True
+        self._reset_end_call_interrupt_state(clear_pre_end=False)
 
         # Mute the pipeline
         self._mute_pipeline = True
@@ -1307,6 +1331,97 @@ class PipecatEngine:
         )
         await self.task.queue_frame(frame_to_push)
 
+    _MAX_END_CALL_INTERRUPTS = 2
+    _END_CALL_POST_TTS_GRACE_SECONDS = 0.8
+    _END_CALL_SILENCE_FALLBACK_SECONDS = 12.0
+
+    def _cancel_end_call_timers(self) -> None:
+        """Cancel any active interruptible-EndCall timers."""
+        for attr in ("_end_call_fallback_timer", "_end_call_post_tts_grace_task"):
+            task = getattr(self, attr, None)
+            if task and not task.done():
+                task.cancel()
+            setattr(self, attr, None)
+
+    def _reset_end_call_interrupt_state(self, clear_pre_end: bool = False) -> None:
+        """Reset interruptible EndCall flags and cancel pending hangup timers."""
+        self._end_call_awaiting_tts_finish = False
+        self._end_call_tts_started = False
+        self._end_call_interrupted = False
+        self._end_call_returning = False
+        self._cancel_end_call_timers()
+        if clear_pre_end:
+            self._pre_end_node_id = None
+
+    def _arm_interruptible_end_call(self) -> None:
+        """Wait for closing TTS to finish uninterrupted before hanging up."""
+        self._cancel_end_call_timers()
+        self._end_call_awaiting_tts_finish = True
+        self._end_call_tts_started = False
+        self._end_call_interrupted = False
+        self._end_call_returning = False
+        self._end_call_fallback_timer = asyncio.create_task(
+            self._end_call_silence_fallback()
+        )
+
+    async def _end_call_silence_fallback(self) -> None:
+        """Safety net so an empty/silent EndCall response never leaves a call open."""
+        try:
+            await asyncio.sleep(self._END_CALL_SILENCE_FALLBACK_SECONDS)
+            if (
+                not self._call_disposed
+                and self._current_node
+                and self._current_node.is_end
+                and self._end_call_awaiting_tts_finish
+                and not self._bot_is_speaking
+                and not self._end_call_interrupted
+                and not self._end_call_returning
+            ):
+                self._end_call_awaiting_tts_finish = False
+                await self.end_call_with_reason(EndTaskReason.USER_QUALIFIED.value)
+        except asyncio.CancelledError:
+            return
+
+    async def _end_call_post_tts_grace(self) -> None:
+        """Wait briefly after BotStoppedSpeakingFrame so MinWords/ProvisionalVAD tail turns win."""
+        try:
+            await asyncio.sleep(self._END_CALL_POST_TTS_GRACE_SECONDS)
+            if (
+                not self._call_disposed
+                and self._current_node
+                and self._current_node.is_end
+                and self._end_call_awaiting_tts_finish
+                and not self._end_call_interrupted
+                and not self._end_call_returning
+            ):
+                self._end_call_awaiting_tts_finish = False
+                await self.end_call_with_reason(EndTaskReason.USER_QUALIFIED.value)
+        except asyncio.CancelledError:
+            return
+
+    async def handle_user_turn_started_on_end_call(self) -> None:
+        """Cancel pending EndCall teardown and return to previous node on confirmed user turn."""
+        if self._call_disposed or not (self._current_node and self._current_node.is_end):
+            return
+        if not self._end_call_awaiting_tts_finish or self._end_call_returning:
+            return
+        if self._queued_speech_mute_state != "idle":
+            return
+
+        self._end_call_returning = True
+        self._end_call_interrupted = True
+        self._end_call_awaiting_tts_finish = False
+        self._end_call_interrupt_count += 1
+        self._cancel_end_call_timers()
+
+        target_node_id = self._pre_end_node_id
+        if target_node_id and target_node_id in self.workflow.nodes:
+            logger.info(
+                f"Interruptible EndCall interrupted (#{self._end_call_interrupt_count}); "
+                f"returning to previous node '{target_node_id}'"
+            )
+            await self.set_node(target_node_id)
+
     async def should_mute_user(self, frame: "Frame") -> bool:
         """
         Callback for CallbackUserMuteStrategy to determine if the user should be muted.
@@ -1323,9 +1438,46 @@ class PipecatEngine:
             self._bot_is_speaking = True
             if self._queued_speech_mute_state == "waiting":
                 self._queued_speech_mute_state = "playing"
+            elif (
+                self._current_node
+                and self._current_node.is_end
+                and self._end_call_awaiting_tts_finish
+            ):
+                if (
+                    self._end_call_post_tts_grace_task
+                    and not self._end_call_post_tts_grace_task.done()
+                ):
+                    self._end_call_post_tts_grace_task.cancel()
+                    self._end_call_post_tts_grace_task = None
+                self._end_call_tts_started = True
+                self._end_call_interrupted = False
         elif isinstance(frame, BotStoppedSpeakingFrame):
             self._bot_is_speaking = False
+            was_queued_speech = self._queued_speech_mute_state != "idle"
             self._queued_speech_mute_state = "idle"
+            if (
+                not was_queued_speech
+                and not self._call_disposed
+                and self._current_node
+                and self._current_node.is_end
+                and self._end_call_awaiting_tts_finish
+                and self._end_call_tts_started
+                and not self._end_call_interrupted
+                and not self._end_call_returning
+            ):
+                if (
+                    self._end_call_fallback_timer
+                    and not self._end_call_fallback_timer.done()
+                ):
+                    self._end_call_fallback_timer.cancel()
+                    self._end_call_fallback_timer = None
+                if (
+                    not self._end_call_post_tts_grace_task
+                    or self._end_call_post_tts_grace_task.done()
+                ):
+                    self._end_call_post_tts_grace_task = asyncio.create_task(
+                        self._end_call_post_tts_grace()
+                    )
 
         # Always mute if pipeline is shutting down
         if self._mute_pipeline:
@@ -1337,8 +1489,10 @@ class PipecatEngine:
 
         # Mute if bot is speaking and current node doesn't allow interruption
         if self._bot_is_speaking and self._current_node:
-            # If we should not allow interruption, mute the pipeline
-            if not self._current_node.allow_interrupt:
+            if not self._current_node.allow_interrupt or (
+                self._current_node.is_end
+                and self._end_call_interrupt_count >= self._MAX_END_CALL_INTERRUPTS
+            ):
                 return True
 
         return False

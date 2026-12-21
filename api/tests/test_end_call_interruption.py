@@ -4,9 +4,24 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from pipecat.frames.frames import BotStartedSpeakingFrame, BotStoppedSpeakingFrame
+from pipecat.clocks.system_clock import SystemClock
+from pipecat.frames.frames import (
+    BotStartedSpeakingFrame,
+    BotStoppedSpeakingFrame,
+    StartFrame,
+    TranscriptionFrame,
+)
 from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.aggregators.llm_response_universal import (
+    LLMUserAggregator,
+    LLMUserAggregatorParams,
+)
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessorSetup
+from pipecat.turns.user_start import MinWordsUserTurnStartStrategy
+from pipecat.turns.user_turn_strategies import UserTurnStrategies
+from pipecat.utils.asyncio.task_manager import TaskManager, TaskManagerParams
 from pipecat.utils.enums import EndTaskReason
+from pipecat.utils.time import time_now_iso8601
 
 from api.services.workflow.dto import ReactFlowDTO
 from api.services.workflow.node_specs import get_spec
@@ -142,6 +157,49 @@ class TestEndCallInterruptionRuntime:
         )
 
     @pytest.mark.asyncio
+    async def test_min_words_batch_transcript_retained_when_fallback_disabled(self):
+        ctx = LLMContext()
+        agg = LLMUserAggregator(
+            ctx,
+            params=LLMUserAggregatorParams(
+                user_turn_strategies=UserTurnStrategies(
+                    start=[
+                        MinWordsUserTurnStartStrategy(
+                            min_words=2,
+                            allow_transcription_fallback=False,
+                        )
+                    ],
+                ),
+                allow_transcription_fallback=False,
+            ),
+        )
+        task_manager = TaskManager()
+        task_manager.setup(TaskManagerParams(loop=asyncio.get_running_loop()))
+        await agg.setup(
+            FrameProcessorSetup(
+                clock=SystemClock(),
+                task_manager=task_manager,
+                pipeline_worker=MagicMock(),
+            )
+        )
+        agg.push_frame = AsyncMock()
+        await agg.process_frame(StartFrame(), FrameDirection.DOWNSTREAM)
+        await agg.process_frame(BotStartedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+
+        await agg.process_frame(
+            TranscriptionFrame(
+                text="आप क्या कर सकते हैं?",
+                user_id="user",
+                timestamp=time_now_iso8601(),
+            ),
+            FrameDirection.DOWNSTREAM,
+        )
+
+        assert agg._user_turn_controller.has_active_user_turn is True
+        assert "".join(p.text for p in agg._aggregation) == "आप क्या कर सकते हैं?"
+        await agg.cleanup()
+
+    @pytest.mark.asyncio
     async def test_transition_speech_finish_does_not_trigger_hangup(self):
         engine = _make_engine(_build_workflow(end_allow_interrupt=True))
         engine._END_CALL_POST_TTS_GRACE_SECONDS = 0.05
@@ -165,6 +223,49 @@ class TestEndCallInterruptionRuntime:
         engine.end_call_with_reason.assert_awaited_once_with(
             EndTaskReason.USER_QUALIFIED.value
         )
+
+    @pytest.mark.asyncio
+    async def test_min_words_batch_transcript_retained_when_fallback_disabled(self):
+        ctx = LLMContext()
+        agg = LLMUserAggregator(
+            ctx,
+            params=LLMUserAggregatorParams(
+                user_turn_strategies=UserTurnStrategies(
+                    start=[
+                        MinWordsUserTurnStartStrategy(
+                            min_words=2,
+                            allow_transcription_fallback=False,
+                        )
+                    ],
+                ),
+                allow_transcription_fallback=False,
+            ),
+        )
+        task_manager = TaskManager()
+        task_manager.setup(TaskManagerParams(loop=asyncio.get_running_loop()))
+        await agg.setup(
+            FrameProcessorSetup(
+                clock=SystemClock(),
+                task_manager=task_manager,
+                pipeline_worker=MagicMock(),
+            )
+        )
+        agg.push_frame = AsyncMock()
+        await agg.process_frame(StartFrame(), FrameDirection.DOWNSTREAM)
+        await agg.process_frame(BotStartedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+
+        await agg.process_frame(
+            TranscriptionFrame(
+                text="आप क्या कर सकते हैं?",
+                user_id="user",
+                timestamp=time_now_iso8601(),
+            ),
+            FrameDirection.DOWNSTREAM,
+        )
+
+        assert agg._user_turn_controller.has_active_user_turn is True
+        assert "".join(p.text for p in agg._aggregation) == "आप क्या कर सकते हैं?"
+        await agg.cleanup()
 
     @pytest.mark.asyncio
     async def test_multi_sentence_tts_gap_cancels_grace_hangup(self):
@@ -245,3 +346,46 @@ class TestEndCallInterruptionRuntime:
         engine.end_call_with_reason.assert_awaited_once_with(
             EndTaskReason.USER_QUALIFIED.value
         )
+
+    @pytest.mark.asyncio
+    async def test_min_words_batch_transcript_retained_when_fallback_disabled(self):
+        ctx = LLMContext()
+        agg = LLMUserAggregator(
+            ctx,
+            params=LLMUserAggregatorParams(
+                user_turn_strategies=UserTurnStrategies(
+                    start=[
+                        MinWordsUserTurnStartStrategy(
+                            min_words=2,
+                            allow_transcription_fallback=False,
+                        )
+                    ],
+                ),
+                allow_transcription_fallback=False,
+            ),
+        )
+        task_manager = TaskManager()
+        task_manager.setup(TaskManagerParams(loop=asyncio.get_running_loop()))
+        await agg.setup(
+            FrameProcessorSetup(
+                clock=SystemClock(),
+                task_manager=task_manager,
+                pipeline_worker=MagicMock(),
+            )
+        )
+        agg.push_frame = AsyncMock()
+        await agg.process_frame(StartFrame(), FrameDirection.DOWNSTREAM)
+        await agg.process_frame(BotStartedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+
+        await agg.process_frame(
+            TranscriptionFrame(
+                text="आप क्या कर सकते हैं?",
+                user_id="user",
+                timestamp=time_now_iso8601(),
+            ),
+            FrameDirection.DOWNSTREAM,
+        )
+
+        assert agg._user_turn_controller.has_active_user_turn is True
+        assert "".join(p.text for p in agg._aggregation) == "आप क्या कर सकते हैं?"
+        await agg.cleanup()

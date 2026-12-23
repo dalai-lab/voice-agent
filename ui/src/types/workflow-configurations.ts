@@ -165,16 +165,12 @@ export interface VoicemailDetectionConfiguration {
     api_key?: string;
     system_prompt?: string;
     long_speech_timeout: number;  // seconds cutoff for long speech detection
-    recovery_grace_secs?: number; // seconds to wait for human pickup after VOICEMAIL before hanging up (0 = immediate)
-    max_recovery_rechecks?: number; // max classifier re-evaluations during grace window
 }
 
 export const DEFAULT_VOICEMAIL_DETECTION_CONFIGURATION: VoicemailDetectionConfiguration = {
     enabled: false,
     use_workflow_llm: true,
     long_speech_timeout: 8.0,
-    recovery_grace_secs: 0.0,
-    max_recovery_rechecks: 2,
 };
 
 export interface TranscriptConfiguration {

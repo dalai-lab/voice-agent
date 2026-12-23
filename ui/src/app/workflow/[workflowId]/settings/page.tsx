@@ -2127,8 +2127,6 @@ function VoicemailSection({
     const [apiKey, setApiKey] = useState(getConfig().api_key || "");
     const [systemPrompt, setSystemPrompt] = useState(getConfig().system_prompt || DEFAULT_VOICEMAIL_SYSTEM_PROMPT);
     const [longSpeechTimeout, setLongSpeechTimeout] = useState(getConfig().long_speech_timeout);
-    const [recoveryGraceSecs, setRecoveryGraceSecs] = useState(getConfig().recovery_grace_secs ?? 0);
-    const [maxRecoveryRechecks, setMaxRecoveryRechecks] = useState(getConfig().max_recovery_rechecks ?? 2);
     const [isSaving, setIsSaving] = useState(false);
 
     const isDirty = useMemo(() => {
@@ -2143,11 +2141,9 @@ function VoicemailSection({
             model !== (init.model || "gpt-4.1") ||
             apiKey !== (init.api_key || "") ||
             systemPrompt !== (init.system_prompt || DEFAULT_VOICEMAIL_SYSTEM_PROMPT) ||
-            longSpeechTimeout !== init.long_speech_timeout ||
-            recoveryGraceSecs !== (init.recovery_grace_secs ?? 0) ||
-            maxRecoveryRechecks !== (init.max_recovery_rechecks ?? 2)
+            longSpeechTimeout !== init.long_speech_timeout
         );
-    }, [enabled, useWorkflowLlm, provider, model, apiKey, systemPrompt, longSpeechTimeout, recoveryGraceSecs, maxRecoveryRechecks, workflowConfigurations]);
+    }, [enabled, useWorkflowLlm, provider, model, apiKey, systemPrompt, longSpeechTimeout, workflowConfigurations]);
 
     useUnsavedChanges("voicemail", isDirty);
 
@@ -2163,8 +2159,6 @@ function VoicemailSection({
                 system_prompt:
                     systemPrompt && systemPrompt !== DEFAULT_VOICEMAIL_SYSTEM_PROMPT ? systemPrompt : undefined,
                 long_speech_timeout: longSpeechTimeout,
-                recovery_grace_secs: recoveryGraceSecs,
-                max_recovery_rechecks: maxRecoveryRechecks,
             };
             await onSave(
                 { ...workflowConfigurations, voicemail_detection: voicemailConfig },
@@ -2253,42 +2247,6 @@ function VoicemailSection({
                                     onChange={(e) => setLongSpeechTimeout(parseFloat(e.target.value) || 8.0)}
                                 />
                             </div>
-                            <div className="space-y-2">
-                                <Label className="text-sm">Recovery Grace Window (seconds)</Label>
-                                <p className="text-xs text-muted-foreground">
-                                    Wait this many seconds after voicemail is detected before hanging up, allowing live human pickup recovery (0 = instant hangup).
-                                </p>
-                                <Input
-                                    type="number"
-                                    step="0.5"
-                                    min="0"
-                                    max="15"
-                                    value={recoveryGraceSecs}
-                                    onChange={(e) => {
-                                        const v = parseFloat(e.target.value);
-                                        setRecoveryGraceSecs(Number.isFinite(v) ? Math.min(15, Math.max(0, v)) : 0);
-                                    }}
-                                />
-                            </div>
-                            {recoveryGraceSecs > 0 && (
-                                <div className="space-y-2">
-                                    <Label className="text-sm">Max Recovery Re-Checks</Label>
-                                    <p className="text-xs text-muted-foreground">
-                                        Maximum classifier re-evaluations allowed during the grace window before confirming voicemail.
-                                    </p>
-                                    <Input
-                                        type="number"
-                                        step="1"
-                                        min="1"
-                                        max="5"
-                                        value={maxRecoveryRechecks}
-                                        onChange={(e) => {
-                                            const v = parseInt(e.target.value, 10);
-                                            setMaxRecoveryRechecks(Number.isFinite(v) ? Math.min(5, Math.max(1, v)) : 2);
-                                        }}
-                                    />
-                                </div>
-                            )}
                         </div>
                     </>
                 )}

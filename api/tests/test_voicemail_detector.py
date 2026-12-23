@@ -431,3 +431,251 @@ class TestVoicemailDetectorWithUserAggregator:
 
         assert voicemail_llm.get_current_step() == 0
         assert voicemail_detector._context.messages == []
+
+
+class TestVoicemailRecoveryGraceWindow:
+    """Tests for deferred voicemail hangup and human pickup recovery."""
+
+    @pytest.mark.asyncio
+    async def test_legacy_zero_grace_hangs_up_immediately(self):
+        voicemail_llm = MockLLMService(
+            mock_steps=[MockLLMService.create_text_chunks("VOICEMAIL")]
+        )
+        detector = VoicemailDetector(llm=voicemail_llm, recovery_grace_secs=0.0)
+        events: list[str] = []
+
+        @detector.event_handler("on_voicemail_pending")
+        async def _on_pending(_p):
+            events.append("pending")
+
+        @detector.event_handler("on_voicemail_detected")
+        async def _on_vm(_p):
+            events.append("detected")
+
+        await run_test(
+            Pipeline([detector.detector()]),
+            frames_to_send=[
+                UserStartedSpeakingFrame(),
+                TranscriptionFrame(text="Please leave a message", user_id="u", timestamp=time_now_iso8601()),
+                UserStoppedSpeakingFrame(),
+                SleepFrame(sleep=0.1),
+            ],
+        )
+
+        assert events == ["detected"]
+
+    @pytest.mark.asyncio
+    async def test_grace_expiry_confirms_voicemail_without_human_pickup(self):
+        voicemail_llm = MockLLMService(
+            mock_steps=[MockLLMService.create_text_chunks("VOICEMAIL")]
+        )
+        detector = VoicemailDetector(llm=voicemail_llm, recovery_grace_secs=0.15)
+        events: list[str] = []
+
+        @detector.event_handler("on_voicemail_pending")
+        async def _on_pending(_p):
+            events.append("pending")
+
+        @detector.event_handler("on_voicemail_detected")
+        async def _on_vm(_p):
+            events.append("detected")
+
+        await run_test(
+            Pipeline([detector.detector()]),
+            frames_to_send=[
+                UserStartedSpeakingFrame(),
+                TranscriptionFrame(text="The number is busy", user_id="u", timestamp=time_now_iso8601()),
+                UserStoppedSpeakingFrame(),
+                SleepFrame(sleep=0.3),
+            ],
+        )
+
+        assert events == ["pending", "detected"]
+
+    @pytest.mark.asyncio
+    async def test_human_pickup_during_grace_recovers_to_conversation(self):
+        voicemail_llm = MockLLMService(
+            mock_steps=[
+                MockLLMService.create_text_chunks("VOICEMAIL"),
+                MockLLMService.create_text_chunks("CONVERSATION"),
+            ]
+        )
+        detector = VoicemailDetector(llm=voicemail_llm, recovery_grace_secs=0.4)
+        events: list[str] = []
+
+        @detector.event_handler("on_voicemail_pending")
+        async def _on_pending(_p):
+            events.append("pending")
+
+        @detector.event_handler("on_voicemail_recovered")
+        async def _on_recovered(_p):
+            events.append("recovered")
+
+        @detector.event_handler("on_conversation_detected")
+        async def _on_conv(_p):
+            events.append("conversation")
+
+        @detector.event_handler("on_voicemail_detected")
+        async def _on_vm(_p):
+            events.append("detected")
+
+        await run_test(
+            Pipeline([detector.detector()]),
+            frames_to_send=[
+                UserStartedSpeakingFrame(),
+                TranscriptionFrame(text="Please stay on the line", user_id="u", timestamp=time_now_iso8601()),
+                UserStoppedSpeakingFrame(),
+                SleepFrame(sleep=0.1),
+                UserStartedSpeakingFrame(),
+                TranscriptionFrame(text="Hello? Who is this?", user_id="u", timestamp=time_now_iso8601()),
+                UserStoppedSpeakingFrame(),
+                SleepFrame(sleep=0.4),
+            ],
+        )
+
+        assert events == ["pending", "recovered", "conversation"]
+        assert "detected" not in events
+
+    @pytest.mark.asyncio
+    async def test_speaking_aware_extension_defers_grace_expiry(self):
+        voicemail_llm = MockLLMService(
+            mock_steps=[
+                MockLLMService.create_text_chunks("VOICEMAIL"),
+                MockLLMService.create_text_chunks("CONVERSATION"),
+            ]
+        )
+        detector = VoicemailDetector(llm=voicemail_llm, recovery_grace_secs=0.15)
+        events: list[str] = []
+
+        @detector.event_handler("on_voicemail_pending")
+        async def _on_pending(_p):
+            events.append("pending")
+
+        @detector.event_handler("on_voicemail_recovered")
+        async def _on_recovered(_p):
+            events.append("recovered")
+
+        @detector.event_handler("on_voicemail_detected")
+        async def _on_vm(_p):
+            events.append("detected")
+
+        await run_test(
+            Pipeline([detector.detector()]),
+            frames_to_send=[
+                UserStartedSpeakingFrame(),
+                TranscriptionFrame(text="Carrier hold message", user_id="u", timestamp=time_now_iso8601()),
+                UserStoppedSpeakingFrame(),
+                SleepFrame(sleep=0.05),
+                # Human starts speaking before 0.15s grace expires and finishes after 0.15s
+                UserStartedSpeakingFrame(),
+                SleepFrame(sleep=0.2),
+                TranscriptionFrame(text="Hello?", user_id="u", timestamp=time_now_iso8601()),
+                UserStoppedSpeakingFrame(),
+                SleepFrame(sleep=0.15),
+            ],
+        )
+
+        assert events == ["pending", "recovered"]
+
+    @pytest.mark.asyncio
+    async def test_max_recovery_rechecks_confirms_voicemail(self):
+        voicemail_llm = MockLLMService(
+            mock_steps=[
+                MockLLMService.create_text_chunks("VOICEMAIL"),
+                MockLLMService.create_text_chunks("VOICEMAIL"),
+            ]
+        )
+        detector = VoicemailDetector(
+            llm=voicemail_llm,
+            recovery_grace_secs=1.0,
+            max_recovery_rechecks=1,
+        )
+        events: list[str] = []
+
+        @detector.event_handler("on_voicemail_pending")
+        async def _on_pending(_p):
+            events.append("pending")
+
+        @detector.event_handler("on_voicemail_detected")
+        async def _on_vm(_p):
+            events.append("detected")
+
+        await run_test(
+            Pipeline([detector.detector()]),
+            frames_to_send=[
+                UserStartedSpeakingFrame(),
+                TranscriptionFrame(text="Not available", user_id="u", timestamp=time_now_iso8601()),
+                UserStoppedSpeakingFrame(),
+                SleepFrame(sleep=0.05),
+                UserStartedSpeakingFrame(),
+                TranscriptionFrame(text="Please leave a message after the beep", user_id="u", timestamp=time_now_iso8601()),
+                UserStoppedSpeakingFrame(),
+                SleepFrame(sleep=0.15),
+            ],
+        )
+
+        assert events == ["pending", "detected"]
+
+    @pytest.mark.asyncio
+    async def test_cleanup_cancels_pending_grace_timers(self):
+        voicemail_llm = MockLLMService(
+            mock_steps=[MockLLMService.create_text_chunks("VOICEMAIL")]
+        )
+        detector = VoicemailDetector(llm=voicemail_llm, recovery_grace_secs=0.2)
+        events: list[str] = []
+
+        @detector.event_handler("on_voicemail_pending")
+        async def _on_pending(_p):
+            events.append("pending")
+
+        @detector.event_handler("on_voicemail_detected")
+        async def _on_vm(_p):
+            events.append("detected")
+
+        await run_test(
+            Pipeline([detector.detector()]),
+            frames_to_send=[
+                UserStartedSpeakingFrame(),
+                TranscriptionFrame(text="Busy tone", user_id="u", timestamp=time_now_iso8601()),
+                UserStoppedSpeakingFrame(),
+                SleepFrame(sleep=0.05),
+                CancelFrame(),
+                SleepFrame(sleep=0.25),
+            ],
+        )
+
+        assert events == ["pending"]
+
+    @pytest.mark.asyncio
+    async def test_hard_cap_forces_voicemail_even_while_speaking(self):
+        voicemail_llm = MockLLMService(
+            mock_steps=[MockLLMService.create_text_chunks("VOICEMAIL")]
+        )
+        detector = VoicemailDetector(llm=voicemail_llm, recovery_grace_secs=0.1)
+        detector._classification_processor._hard_cap_secs = 0.25
+        events: list[str] = []
+
+        @detector.event_handler("on_voicemail_pending")
+        async def _on_pending(_p):
+            events.append("pending")
+
+        @detector.event_handler("on_voicemail_detected")
+        async def _on_vm(_p):
+            events.append("detected")
+
+        await run_test(
+            Pipeline([detector.detector()]),
+            frames_to_send=[
+                UserStartedSpeakingFrame(),
+                TranscriptionFrame(text="IVR menu", user_id="u", timestamp=time_now_iso8601()),
+                UserStoppedSpeakingFrame(),
+                SleepFrame(sleep=0.05),
+                # Continuous speaking beyond grace (0.1s) and hard_cap (0.25s)
+                UserStartedSpeakingFrame(),
+                SleepFrame(sleep=0.35),
+            ],
+        )
+
+        assert events == ["pending", "detected"]
+
+

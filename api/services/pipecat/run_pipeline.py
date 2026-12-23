@@ -1364,14 +1364,37 @@ async def _run_pipeline_impl(
 
         long_speech_timeout = voicemail_config.get("long_speech_timeout", 8.0)
         custom_system_prompt = voicemail_config.get("system_prompt") or None
+        recovery_grace_secs = min(
+            15.0,
+            max(0.0, float(voicemail_config.get("recovery_grace_secs", 0.0) or 0.0)),
+        )
+        max_recovery_rechecks = min(
+            5,
+            max(1, int(voicemail_config.get("max_recovery_rechecks", 2) or 2)),
+        )
 
         voicemail_detector = VoicemailDetector(
             llm=voicemail_llm,
             long_speech_timeout=long_speech_timeout,
             custom_system_prompt=custom_system_prompt,
+            recovery_grace_secs=recovery_grace_secs,
+            max_recovery_rechecks=max_recovery_rechecks,
         )
 
-        # Register event handler to end task when voicemail is detected
+        @voicemail_detector.event_handler("on_voicemail_pending")
+        async def _on_voicemail_pending(_processor):
+            logger.info(
+                f"Voicemail pending recovery window ({recovery_grace_secs}s) "
+                f"for workflow run {workflow_run_id}"
+            )
+
+        @voicemail_detector.event_handler("on_voicemail_recovered")
+        async def _on_voicemail_recovered(_processor):
+            logger.info(
+                f"Voicemail recovered to live conversation for workflow run {workflow_run_id}"
+            )
+
+        # Register event handler to end task when voicemail is confirmed
         @voicemail_detector.event_handler("on_voicemail_detected")
         async def _on_voicemail_detected(_processor):
             logger.info(f"Voicemail detected for workflow run {workflow_run_id}")

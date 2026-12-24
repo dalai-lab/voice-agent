@@ -699,6 +699,8 @@ def create_stt_service(
     keyterms: list[str] | None = None,
     correlation_id: str | None = None,
     boost_affirmations: bool = True,
+    mid_speech_flush_interval_secs: float = 0.0,
+    mid_speech_flush_min_words: int = 2,
 ):
     """Create and return appropriate STT service based on user configuration
 
@@ -996,6 +998,8 @@ def create_stt_service(
             api_key=user_config.stt.api_key,
             settings=SarvamSTTSettings(**settings_kwargs),
             sample_rate=audio_config.transport_in_sample_rate,
+            mid_speech_flush_interval_secs=mid_speech_flush_interval_secs,
+            mid_speech_flush_min_words=mid_speech_flush_min_words,
         )
     elif user_config.stt.provider == ServiceProviders.SPEACHES.value:
         language = getattr(user_config.stt, "language", None)

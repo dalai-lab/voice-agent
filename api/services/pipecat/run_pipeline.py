@@ -935,12 +935,22 @@ async def _run_pipeline_impl(
             correlation_id=mps_correlation_id,
         )
     else:
+        turn_start_strategy = run_configs.get(
+            "turn_start_strategy", DEFAULT_TURN_START_STRATEGY
+        )
+        turn_start_min_words = int(
+            run_configs.get("turn_start_min_words", DEFAULT_TURN_START_MIN_WORDS)
+        )
         stt = create_stt_service(
             user_config,
             audio_config,
             keyterms=keyterms,
             correlation_id=mps_correlation_id,
             boost_affirmations=bool(run_configs.get("boost_affirmations", True)),
+            mid_speech_flush_interval_secs=(
+                1.2 if turn_start_strategy == "min_words" else 0.0
+            ),
+            mid_speech_flush_min_words=turn_start_min_words,
         )
         tts = create_tts_service(
             user_config,

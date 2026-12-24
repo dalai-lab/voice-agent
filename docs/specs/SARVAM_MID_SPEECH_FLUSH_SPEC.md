@@ -25,7 +25,7 @@ Checked `MODEL_CONFIGS` in `pipecat/src/pipecat/services/sarvam/stt.py`:
 **Rule:** This feature ONLY activates when:
 1. `not self._is_realtime_active` (`use_realtime_endpoint == False`), **AND**
 2. `not self._settings.vad_signals` (Pipecat Silero VAD is driving `flush()`), **AND**
-3. `mid_speech_flush_interval_secs > 0.0` (recommended `1.2s`, only enabled when `turn_start_strategy == "min_words"`).
+3. `mid_speech_flush_interval_secs > 0.0` (recommended `0.55s`, only enabled when `turn_start_strategy == "min_words"`).
 
 ---
 
@@ -48,12 +48,12 @@ Add a lightweight, bot-speaking-only mid-speech flush timer inside `SarvamSTTSer
 - `_mid_speech_flush_task: asyncio.Task | None = None`
 - `_flush_lock: asyncio.Lock` (serializes `flush()` calls so mid-speech flush and stop-speaking flush never interleave on `_socket_client`)
 - `_has_audio_since_flush: bool = False` (set `True` in `run_stt` when non-empty audio is sent; cleared after `flush()` so empty buffers are never flushed)
-- `_mid_speech_flush_interval_secs: float` (default `0.0` in `SarvamSTTService` for backwards compatibility; `1.2` passed from `run_pipeline.py` -> `create_stt_service(...)` when `turn_start_strategy == "min_words"`)
+- `_mid_speech_flush_interval_secs: float` (default `0.0` in `SarvamSTTService` for backwards compatibility; `0.55` passed from `run_pipeline.py` -> `create_stt_service(...)` when `turn_start_strategy == "min_words"`)
 - `_max_mid_speech_flushes: int = 3` (caps flushes per barge-in attempt)
 
 ### 3.2 Wiring (`run_pipeline.py` & `service_factory.py`)
 - `create_stt_service(..., mid_speech_flush_interval_secs: float = 0.0)` accepts the optional keyword argument (default `0.0` so all existing callers/tests are 100% unaffected) and forwards it **only** to `SarvamSTTService(...)`.
-- `run_pipeline.py` reads `turn_start_strategy = run_configs.get("turn_start_strategy", DEFAULT_TURN_START_STRATEGY)` and passes `mid_speech_flush_interval_secs=1.2 if turn_start_strategy == "min_words" else 0.0` to `create_stt_service(...)`.
+- `run_pipeline.py` reads `turn_start_strategy = run_configs.get("turn_start_strategy", DEFAULT_TURN_START_STRATEGY)` and passes `mid_speech_flush_interval_secs=0.55 if turn_start_strategy == "min_words" else 0.0` to `create_stt_service(...)`.
 
 ### 3.2 Lifecycle & Exact Behavior
 1. **When Bot is Silent (`_bot_speaking == False`):**

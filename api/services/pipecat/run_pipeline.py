@@ -948,7 +948,7 @@ async def _run_pipeline_impl(
             correlation_id=mps_correlation_id,
             boost_affirmations=bool(run_configs.get("boost_affirmations", True)),
             mid_speech_flush_interval_secs=(
-                1.2 if turn_start_strategy == "min_words" else 0.0
+                0.55 if turn_start_strategy == "min_words" else 0.0
             ),
             mid_speech_flush_min_words=turn_start_min_words,
         )

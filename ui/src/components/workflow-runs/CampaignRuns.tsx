@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { getCampaignRunsApiV1CampaignCampaignIdRunsGet, getWorkflowApiV1WorkflowFetchWorkflowIdGet } from "@/client/sdk.gen";
 import { WorkflowRunResponseSchema } from "@/client/types.gen";
@@ -22,16 +22,57 @@ interface CampaignRunsProps {
 export function CampaignRuns({ campaignId, workflowId, searchParams, campaignState, onSplitChange, extraDockSlot }: CampaignRunsProps) {
     const router = useRouter();
     const { isAuthenticated } = useAuth();
-    const [runs, setRuns] = useState<WorkflowRunResponseSchema[]>([]);
-    const [loading, setLoading] = useState(true);
+
+    const initialSnapshot = (() => {
+        if (typeof window === "undefined") return null;
+        try {
+            const raw = sessionStorage.getItem("talkar_runs_snapshot");
+            if (!raw) return null;
+            const saved = JSON.parse(raw);
+            const currentUrl = window.location.pathname + window.location.search;
+            if (
+                saved &&
+                saved.url === currentUrl &&
+                Array.isArray(saved.runs) &&
+                Date.now() - (saved.savedAt || 0) < 10 * 60 * 1000
+            ) {
+                return saved as {
+                    runs: WorkflowRunResponseSchema[];
+                    totalPages?: number;
+                    totalCount?: number;
+                    scrollY?: number;
+                };
+            }
+        } catch {
+            // ignore corrupted snapshot
+        }
+        return null;
+    })();
+
+    const [runs, setRuns] = useState<WorkflowRunResponseSchema[]>(initialSnapshot?.runs ?? []);
+    const [loading, setLoading] = useState(!initialSnapshot);
     const [error, setError] = useState<string | null>(null);
     const [currentPage, setCurrentPage] = useState(() => {
         const pageParam = searchParams?.get('page');
         return pageParam ? parseInt(pageParam, 10) : 1;
     });
-    const [totalPages, setTotalPages] = useState(1);
-    const [totalCount, setTotalCount] = useState(0);
+    const [totalPages, setTotalPages] = useState(initialSnapshot?.totalPages ?? 1);
+    const [totalCount, setTotalCount] = useState(initialSnapshot?.totalCount ?? 0);
     const [isExecutingFilters, setIsExecutingFilters] = useState(false);
+    const restoredSnapshotRef = useRef(Boolean(initialSnapshot));
+
+    useEffect(() => {
+        if (initialSnapshot && typeof initialSnapshot.scrollY === "number") {
+            const y = initialSnapshot.scrollY;
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    window.scrollTo({ top: y, behavior: "instant" as ScrollBehavior });
+                });
+            });
+        }
+        // Only run on mount
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     // Sort state (initialized from URL)
     const [sortBy, setSortBy] = useState<string | null>(() => {
@@ -167,7 +208,9 @@ export function CampaignRuns({ campaignId, workflowId, searchParams, campaignSta
 
     useEffect(() => {
         if (isAuthenticated) {
-            fetchCampaignRuns(currentPage, appliedFilters, sortBy, sortOrder);
+            const isSilentRestore = restoredSnapshotRef.current;
+            restoredSnapshotRef.current = false;
+            fetchCampaignRuns(currentPage, appliedFilters, sortBy, sortOrder, isSilentRestore);
         }
     }, [currentPage, appliedFilters, fetchCampaignRuns, isAuthenticated, sortBy, sortOrder]);
 

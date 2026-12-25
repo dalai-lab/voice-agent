@@ -25,7 +25,7 @@ import {
     X,
 } from 'lucide-react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import {
@@ -140,8 +140,24 @@ export function CampaignDetailContent({
         }
     }, [loading, user, redirectToLogin]);
 
-    const [campaign, setCampaign] = useState<CampaignResponse | null>(null);
-    const [isLoadingCampaign, setIsLoadingCampaign] = useState(true);
+    const initialCachedCampaign = (() => {
+        if (typeof window === 'undefined' || !Number.isFinite(campaignId)) return null;
+        try {
+            const raw = sessionStorage.getItem(`talkar_campaign_snapshot_${campaignId}`);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (parsed?.data && Date.now() - (parsed.savedAt || 0) < 10 * 60 * 1000) {
+                return parsed.data as CampaignResponse;
+            }
+        } catch {
+            // ignore corrupted snapshot
+        }
+        return null;
+    })();
+
+    const [campaign, setCampaign] = useState<CampaignResponse | null>(initialCachedCampaign);
+    const [isLoadingCampaign, setIsLoadingCampaign] = useState(!initialCachedCampaign);
+    const hasCachedCampaignRef = useRef(Boolean(initialCachedCampaign));
     const [mainView, setMainView] = useState<'calls' | 'contacts' | 'analytics'>('calls');
     const [tableSplitOpen, setTableSplitOpen] = useState(false);
     const [infoPopoverOpen, setInfoPopoverOpen] = useState(false);
@@ -195,6 +211,16 @@ export function CampaignDetailContent({
                 });
                 if (response.data) {
                     setCampaign(response.data);
+                    if (typeof window !== 'undefined') {
+                        try {
+                            sessionStorage.setItem(
+                                `talkar_campaign_snapshot_${campaignId}`,
+                                JSON.stringify({ data: response.data, savedAt: Date.now() })
+                            );
+                        } catch {
+                            // ignore storage quota errors
+                        }
+                    }
                 }
             } catch (error) {
                 console.error('Failed to fetch campaign:', error);
@@ -207,7 +233,8 @@ export function CampaignDetailContent({
     );
 
     useEffect(() => {
-        fetchCampaign();
+        fetchCampaign(hasCachedCampaignRef.current);
+        hasCachedCampaignRef.current = false;
     }, [fetchCampaign]);
 
     useEffect(() => {

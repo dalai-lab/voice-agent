@@ -39,7 +39,9 @@ export function CampaignDetailSheet({
             }
             if (typeof window !== "undefined") {
                 const targetHash = `#campaign=${campaignId}`;
-                if (!pushedHashRef.current) {
+                if (window.location.hash === targetHash) {
+                    pushedHashRef.current = true;
+                } else if (!pushedHashRef.current) {
                     window.History.prototype.pushState.call(
                         window.history,
                         { talkarCampaignOverlay: true },
@@ -47,7 +49,7 @@ export function CampaignDetailSheet({
                         `${window.location.pathname}${window.location.search}${targetHash}`
                     );
                     pushedHashRef.current = true;
-                } else if (window.location.hash !== targetHash) {
+                } else {
                     window.History.prototype.replaceState.call(
                         window.history,
                         { talkarCampaignOverlay: true },

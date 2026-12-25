@@ -16,6 +16,7 @@ import { useAuth } from "@/lib/auth";
 import SpinLoader from "@/components/SpinLoader";
 
 import { AppSidebar } from "./AppSidebar";
+import { AppTopNav } from "./AppTopNav";
 import { NotificationBell } from "./NotificationBell";
 import { LowBalanceBanner } from "./LowBalanceBanner";
 import { PageSkeleton } from "./PageSkeleton";
@@ -532,6 +533,9 @@ const AppLayout: React.FC<AppLayoutProps> = ({
   // Only match the exact editor page /workflow/<id>, not sub-routes like /workflow/<id>/runs
   const isWorkflowEditor = /^\/workflow\/\d+$/.test(pathname);
 
+  // Toggle between slim 44px Top Nav (Option A) and left AppSidebar (kept intact, just disabled)
+  const USE_TOP_NAV = false;
+
   // always render SidebarProvider to keep the component tree shape consistent
   // across route changes (avoids React hooks ordering violations during navigation).
   return (
@@ -541,13 +545,14 @@ const AppLayout: React.FC<AppLayoutProps> = ({
           {shouldShowSidebar ? (
             <LeadFormsProvider>
               <div className="flex min-h-screen w-full">
-                <AppSidebar />
+                {!USE_TOP_NAV && <AppSidebar />}
                 <SidebarInset className="flex-1 min-w-0 overflow-x-clip">
                   <div className="sticky top-0 z-40 w-full">
                     <TalkarStatusGate />
                     <BackendStatusBanner />
                     <LowBalanceBanner />
                   </div>
+                  {USE_TOP_NAV && !isWorkflowEditor && <AppTopNav />}
                   {!isWorkflowEditor && <AppHeader />}
                   {/* Optional header area for specific pages */}
                   {headerActions && (

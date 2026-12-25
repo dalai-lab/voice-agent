@@ -11,6 +11,7 @@ import {
     ChevronLeft,
     ChevronRight,
     Globe,
+    HelpCircle,
     Loader2,
     PanelRight,
     Phone,
@@ -242,6 +243,8 @@ export function WorkflowRunsTable({
     const [splitMounted, setSplitMounted] = useState(() => sidebarCollapsed);
     const [splitOpenAnim, setSplitOpenAnim] = useState(() => sidebarCollapsed);
     const [splitRunId, setSplitRunId] = useState<number | null>(null);
+    const [outcomeHelpOpen, setOutcomeHelpOpen] = useState(false);
+    const outcomeHelpTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
     const prevSidebarCollapsedRef = React.useRef<boolean>(sidebarCollapsed);
     const [activeDateSection, setActiveDateSection] = useState<string | null>(null);
     const tableScrollRef = React.useRef<HTMLDivElement>(null);
@@ -554,6 +557,56 @@ export function WorkflowRunsTable({
                     <span>{loading ? 'Refreshing' : 'Refresh'}</span>
                 </Button>
             )}
+            <div
+                className="relative"
+                onMouseEnter={() => {
+                    if (outcomeHelpTimerRef.current) clearTimeout(outcomeHelpTimerRef.current);
+                    setOutcomeHelpOpen(true);
+                }}
+                onMouseLeave={() => {
+                    outcomeHelpTimerRef.current = setTimeout(() => setOutcomeHelpOpen(false), 120);
+                }}
+            >
+                <button
+                    type="button"
+                    onClick={() => setOutcomeHelpOpen((prev) => !prev)}
+                    aria-label="Call outcome labels guide"
+                    className={`inline-flex items-center justify-center h-7 w-7 rounded-lg border transition-colors cursor-pointer ${
+                        outcomeHelpOpen
+                            ? 'border-orange-500/50 bg-orange-500/10 text-orange-600 dark:text-orange-400'
+                            : 'border-border bg-background hover:bg-muted/60 text-muted-foreground hover:text-foreground'
+                    }`}
+                >
+                    <HelpCircle className="h-3.5 w-3.5" />
+                </button>
+                {outcomeHelpOpen && (
+                    <div className="absolute bottom-full right-0 mb-2.5 w-80 rounded-xl border border-border bg-popover/98 backdrop-blur-xl shadow-[0_16px_44px_-8px_rgba(0,0,0,0.22)] dark:shadow-[0_18px_50px_rgba(0,0,0,0.85)] p-3 text-left z-50 animate-in fade-in-0 zoom-in-95 duration-150">
+                        <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-border/70">
+                            <span className="text-xs font-semibold text-foreground">Call Outcome Labels</span>
+                            <span className="text-[10px] text-muted-foreground">Legend</span>
+                        </div>
+                        <div className="space-y-2 text-[11px]">
+                            {[
+                                { dot: 'bg-emerald-500', title: 'Call Completed / Transferred', desc: 'Call finished its goal, ended by agent, or transferred to a person.' },
+                                { dot: 'bg-indigo-500', title: 'Partial / Incomplete', desc: 'Caller spoke and engaged, but hung up before completion.' },
+                                { dot: 'bg-zinc-400', title: 'No Caller Speech', desc: 'Call connected, but the caller stayed silent or hung up immediately.' },
+                                { dot: 'bg-amber-500', title: 'Voicemail / No Answer / Busy', desc: 'Recipient didn’t pick up, line was busy, or went to voicemail.' },
+                                { dot: 'bg-orange-500', title: 'In Progress', desc: 'Live call currently ringing or speaking.' },
+                                { dot: 'bg-rose-500', title: 'Call Failed / Error / DNC', desc: 'Dial failed, network/carrier error, or blocked by Do Not Call.' },
+                            ].map((item) => (
+                                <div key={item.title} className="flex items-start gap-2">
+                                    <span className={`mt-1.5 h-1.5 w-1.5 rounded-full shrink-0 ${item.dot}`} />
+                                    <div className="min-w-0">
+                                        <div className="font-medium text-foreground leading-tight">{item.title}</div>
+                                        <div className="text-muted-foreground leading-snug">{item.desc}</div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                        <div className="absolute -bottom-1.5 right-2.5 h-3 w-3 rotate-45 border-r border-b border-border bg-popover/98" />
+                    </div>
+                )}
+            </div>
         </div>
     );
 
@@ -632,40 +685,88 @@ export function WorkflowRunsTable({
     );
 
     return (
-        <div className="space-y-3">
-
+        <div className="min-h-[calc(100vh-2.75rem)] flex flex-col justify-between gap-3">
+            <div className="flex-1 min-w-0">
             {/* Loading / Error States */}
             {loading || isExecutingFilters ? (
-                <div className="relative w-full rounded-lg border border-border bg-card overflow-hidden">
-                    <div className="bg-muted/20 border-b border-border px-3.5 py-3 grid grid-cols-12 gap-3">
-                        <Skeleton className="h-3.5 col-span-3" />
-                        <Skeleton className="h-3.5 col-span-3" />
-                        <Skeleton className="h-3.5 col-span-2" />
-                        <Skeleton className="h-3.5 col-span-2" />
-                        <Skeleton className="h-3.5 col-span-2" />
+                <div className="flex items-start">
+                    <div className="flex-1 min-w-0 rounded-lg border border-border bg-card overflow-hidden">
+                        <div className="bg-muted/20 border-b border-border px-3 py-2.5 grid grid-cols-12 gap-3">
+                            <Skeleton className="h-3 col-span-3" />
+                            <Skeleton className="h-3 col-span-3" />
+                            <Skeleton className="h-3 col-span-2" />
+                            <Skeleton className="h-3 col-span-2" />
+                            <Skeleton className="h-3 col-span-2" />
+                        </div>
+                        <div className="divide-y divide-border/50">
+                            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => (
+                                <div key={i} className="px-3 py-2.5 flex items-center justify-between gap-3">
+                                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                        <Skeleton className="h-3.5 w-3.5 rounded-sm shrink-0" />
+                                        <Skeleton className="h-3.5 w-28" />
+                                        <Skeleton className="h-3 w-20 hidden sm:block" />
+                                    </div>
+                                    {!workflowId && <Skeleton className="h-3.5 w-36 hidden md:block" />}
+                                    <div className="flex items-center gap-2 w-28">
+                                        <Skeleton className="h-2 w-2 rounded-full shrink-0" />
+                                        <Skeleton className="h-3.5 w-20" />
+                                    </div>
+                                    <Skeleton className="h-3.5 w-11" />
+                                    <Skeleton className="h-3.5 w-10 hidden sm:block" />
+                                    <Skeleton className="h-3 w-14" />
+                                    <Skeleton className="h-7 w-7 rounded-lg shrink-0" />
+                                </div>
+                            ))}
+                        </div>
                     </div>
-                    <div className="divide-y divide-border">
-                        {[1, 2, 3, 4, 5, 6].map((i) => (
-                            <div key={i} className="px-3.5 py-3 flex items-center justify-between gap-4">
-                                <div className="flex items-center gap-3 min-w-0 flex-1">
-                                    <Skeleton className="h-3.5 w-3.5 rounded-sm shrink-0" />
-                                    <div className="space-y-1.5 flex-1 max-w-[180px]">
-                                        <Skeleton className="h-3.5 w-32" />
-                                        <Skeleton className="h-2.5 w-24" />
+
+                    {splitMounted && (
+                        <div
+                            className={`hidden xl:block shrink-0 sticky top-4 overflow-hidden transition-[width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                                splitOpenAnim
+                                    ? "xl:w-[450px] 2xl:w-[500px] ml-4 opacity-100"
+                                    : "w-0 xl:w-0 2xl:w-0 ml-0 opacity-0 pointer-events-none"
+                            }`}
+                        >
+                            <aside className="flex w-full xl:w-[450px] 2xl:w-[500px] h-[calc(100vh-90px)] rounded-xl border border-border bg-card flex-col overflow-hidden shadow-xs">
+                                <div className="shrink-0 px-4 py-3 border-b border-border bg-muted/20 flex items-center justify-between gap-2">
+                                    <div className="space-y-1.5">
+                                        <div className="flex items-center gap-2">
+                                            <Skeleton className="h-4 w-28" />
+                                            <Skeleton className="h-3 w-14" />
+                                        </div>
+                                        <Skeleton className="h-3 w-40" />
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                        <Skeleton className="h-7 w-14 rounded-md" />
+                                        <Skeleton className="h-7 w-7 rounded-md" />
                                     </div>
                                 </div>
-                                {!workflowId && <Skeleton className="h-3.5 w-36 hidden md:block" />}
-                                <div className="flex items-center gap-2 w-32">
-                                    <Skeleton className="h-2 w-2 rounded-full shrink-0" />
-                                    <Skeleton className="h-3.5 w-24" />
+                                <div className="shrink-0 px-4 py-3 border-b border-border space-y-2.5">
+                                    <Skeleton className="h-14 w-full rounded-lg" />
+                                    <div className="flex items-center justify-between">
+                                        <Skeleton className="h-3 w-20" />
+                                        <div className="flex items-center gap-1.5">
+                                            <Skeleton className="h-6 w-6 rounded-full" />
+                                            <Skeleton className="h-7 w-7 rounded-full" />
+                                            <Skeleton className="h-6 w-6 rounded-full" />
+                                        </div>
+                                    </div>
                                 </div>
-                                <Skeleton className="h-3.5 w-12" />
-                                <Skeleton className="h-3.5 w-10 hidden sm:block" />
-                                <Skeleton className="h-3.5 w-14" />
-                                <Skeleton className="h-6 w-6 rounded-md shrink-0" />
-                            </div>
-                        ))}
-                    </div>
+                                <div className="shrink-0 px-4 py-2.5 border-b border-border flex items-center gap-5">
+                                    <Skeleton className="h-3.5 w-16" />
+                                    <Skeleton className="h-3.5 w-16" />
+                                </div>
+                                <div className="flex-1 p-4 space-y-3 overflow-hidden">
+                                    <Skeleton className="h-12 w-3/4 rounded-xl" />
+                                    <Skeleton className="h-10 w-2/3 rounded-xl ml-auto" />
+                                    <Skeleton className="h-16 w-4/5 rounded-xl" />
+                                    <Skeleton className="h-10 w-1/2 rounded-xl ml-auto" />
+                                    <Skeleton className="h-14 w-3/4 rounded-xl" />
+                                </div>
+                            </aside>
+                        </div>
+                    )}
                 </div>
             ) : error ? (
                 <div className="rounded-xl bg-destructive/10 border border-destructive/20 p-4 text-xs text-destructive font-medium">
@@ -987,9 +1088,10 @@ export function WorkflowRunsTable({
                     })()}
                 </div>
             )}
+            </div>
 
             {/* Floating Bottom Command Bar (Tabs + Filters + Pagination + Split + Refresh) */}
-            <div className="sticky bottom-4 z-30 flex justify-center pointer-events-none pt-1">
+            <div className="mt-auto sticky bottom-4 z-30 flex justify-center pointer-events-none pt-1">
                 {showFilters ? (
                     <FilterBuilder
                         variant="pill"

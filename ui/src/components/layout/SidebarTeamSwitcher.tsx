@@ -29,7 +29,7 @@ import { useAuth } from "@/lib/auth";
 import { reloadApp } from "@/lib/browserReload";
 import logger from "@/lib/logger";
 
-export function SidebarTeamSwitcher() {
+export function SidebarTeamSwitcher({ compact = false }: { compact?: boolean } = {}) {
   const { provider, user } = useAuth();
 
   // Guard for stack context/user loading states
@@ -37,10 +37,10 @@ export function SidebarTeamSwitcher() {
     return null;
   }
 
-  return <SidebarTeamSwitcherContent user={user as CurrentUser} />;
+  return <SidebarTeamSwitcherContent user={user as CurrentUser} compact={compact} />;
 }
 
-function SidebarTeamSwitcherContent({ user }: { user: CurrentUser }) {
+function SidebarTeamSwitcherContent({ user, compact = false }: { user: CurrentUser; compact?: boolean }) {
   const [isSwitching, setIsSwitching] = useState(false);
 
   const handleChange = async (team: Team | null) => {
@@ -88,15 +88,21 @@ function SidebarTeamSwitcherContent({ user }: { user: CurrentUser }) {
         <DropdownMenuTrigger asChild>
           <Button
             variant="outline"
-            className="w-full justify-between h-10 border-border/50 bg-background text-foreground text-xs font-semibold rounded-lg px-3 shadow-xs hover:bg-accent"
+            className={compact
+              ? "h-7 max-w-[170px] justify-between border-border/70 bg-background text-foreground text-xs font-medium rounded-lg px-2 hover:bg-muted/60"
+              : "w-full justify-between h-10 border-border/50 bg-background text-foreground text-xs font-semibold rounded-lg px-3 shadow-xs hover:bg-accent"
+            }
           >
-            <div className="flex items-center gap-2 truncate">
-              <div className="w-5 h-5 rounded bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
-                <UserRound className="w-3.5 h-3.5" />
+            <div className="flex items-center gap-1.5 truncate">
+              <div className={compact
+                ? "w-4 h-4 rounded bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0"
+                : "w-5 h-5 rounded bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0"
+              }>
+                <UserRound className={compact ? "w-2.5 h-2.5" : "w-3.5 h-3.5"} />
               </div>
               <span className="truncate">{selectedTeam?.displayName || "Select Agent"}</span>
             </div>
-            <ChevronsUpDown className="w-3.5 h-3.5 text-muted-foreground shrink-0 ml-2" />
+            <ChevronsUpDown className="w-3 h-3 text-muted-foreground shrink-0 ml-1" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-56 bg-popover border-border/85 text-popover-foreground rounded-lg p-1 shadow-md" align="start">

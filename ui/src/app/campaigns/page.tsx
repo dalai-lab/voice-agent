@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Copy, Loader2, Megaphone, Pause, Pencil, Play, Plus, Search, X } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Copy, Loader2, Megaphone, PanelRight, Pause, Pencil, Play, Plus, Search, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import {
@@ -10,12 +10,16 @@ import {
     pauseCampaignApiV1CampaignCampaignIdPausePost,
     resumeCampaignApiV1CampaignCampaignIdResumePost,
 } from '@/client/sdk.gen';
-import type { CampaignsResponse } from '@/client/types.gen';
+import type { CampaignResponse, CampaignsResponse, WorkflowRunResponseSchema } from '@/client/types.gen';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useOptionalSidebar } from '@/components/ui/sidebar';
 import { useOrganizationTimezone } from '@/hooks/useOrganizationTimezone';
 import { useAuth } from '@/lib/auth';
 import { CampaignDetailSheet } from '@/components/campaigns/CampaignDetailSheet';
 import { CampaignEditSheet } from '@/components/campaigns/CampaignEditSheet';
+import { CampaignSplitPane } from '@/components/campaigns/CampaignSplitPane';
+import { RunDetailSheet } from '@/components/workflow-runs/RunDetailSheet';
 import { getSwrCache, setSwrCache } from '@/lib/swrCache';
 import { formatDate } from '@/lib/dateTime';
 
@@ -68,8 +72,43 @@ export default function CampaignsPage() {
     const [togglingId, setTogglingId] = useState<number | null>(null);
     const [inspectedCampaignId, setInspectedCampaignId] = useState<number | null>(null);
     const [editingCampaignId, setEditingCampaignId] = useState<number | null>(null);
+    const [inspectedRun, setInspectedRun] = useState<{ run: WorkflowRunResponseSchema; runs: WorkflowRunResponseSchema[] } | null>(null);
+    const sidebar = useOptionalSidebar();
+    const sidebarCollapsed = sidebar?.state === 'collapsed';
+    const [splitView, setSplitView] = useState(() => sidebarCollapsed);
+    const [splitMounted, setSplitMounted] = useState(() => sidebarCollapsed);
+    const [splitOpenAnim, setSplitOpenAnim] = useState(() => sidebarCollapsed);
+    const [splitCampaignId, setSplitCampaignId] = useState<number | null>(null);
+    const prevSidebarCollapsedRef = useRef<boolean>(sidebarCollapsed);
     const [currentPage, setCurrentPage] = useState(1);
     const PAGE_SIZE = 15;
+
+    useEffect(() => {
+        if (prevSidebarCollapsedRef.current !== sidebarCollapsed) {
+            prevSidebarCollapsedRef.current = sidebarCollapsed;
+            setSplitView(sidebarCollapsed);
+        }
+    }, [sidebarCollapsed]);
+
+    useEffect(() => {
+        if (splitView) {
+            setSplitMounted(true);
+            let raf2 = 0;
+            const raf1 = requestAnimationFrame(() => {
+                raf2 = requestAnimationFrame(() => {
+                    setSplitOpenAnim(true);
+                });
+            });
+            return () => {
+                cancelAnimationFrame(raf1);
+                if (raf2) cancelAnimationFrame(raf2);
+            };
+        } else {
+            setSplitOpenAnim(false);
+            const timer = setTimeout(() => setSplitMounted(false), 300);
+            return () => clearTimeout(timer);
+        }
+    }, [splitView]);
 
     useEffect(() => {
         if (!loading && !user) {
@@ -242,157 +281,31 @@ export default function CampaignsPage() {
     }, [searchQuery, statusFilter, dateRange, sortBy]);
 
     return (
-        <div className="w-full px-4 sm:px-6 lg:px-10 py-5 space-y-4 bg-background text-foreground">
-            {/* Compact Header */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                    <Megaphone className="h-4 w-4 text-orange-500 shrink-0" />
-                    <h1 className="text-lg font-semibold tracking-tight text-foreground">
-                        Campaigns
-                    </h1>
-                </div>
-                <Button
-                    size="sm"
-                    onClick={() => router.push('/campaigns/new')}
-                    className="h-8 px-3 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-medium cursor-pointer"
-                >
-                    <Plus className="h-3.5 w-3.5 mr-1.5" />
-                    New Campaign
-                </Button>
-            </div>
-
-            {/* Filter Tabs & Search */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-0">
-                <div className="flex items-center gap-5 overflow-x-auto overflow-y-hidden">
-                    {(
-                        [
-                            { id: 'all', label: 'All', count: stats.total },
-                            { id: 'active', label: 'Active', count: stats.active },
-                            { id: 'paused', label: 'Paused', count: stats.paused },
-                            { id: 'completed', label: 'Completed', count: stats.completed },
-                            { id: 'draft', label: 'Draft', count: stats.draft },
-                        ] as const
-                    ).map((tab) => {
-                        const active = statusFilter === tab.id;
-                        return (
-                            <button
-                                key={tab.id}
-                                type="button"
-                                onClick={() => setStatusFilter(tab.id)}
-                                className={`pb-2.5 text-xs font-medium whitespace-nowrap transition-colors border-b-2 -mb-px flex items-center gap-1.5 cursor-pointer ${active
-                                    ? 'border-orange-500 text-foreground'
-                                    : 'border-transparent text-muted-foreground hover:text-foreground'
-                                    }`}
-                            >
-                                {tab.label}
-                                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
-                                    {tab.count}
-                                </span>
-                            </button>
-                        );
-                    })}
-                </div>
-
-                <div className="flex items-center gap-1.5 w-full sm:w-auto shrink-0">
-                    <div className="relative flex-1 sm:w-44">
-                        <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
-                        <input
-                            type="text"
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Search..."
-                            className="w-full h-8 pl-8 pr-7 rounded-lg border border-border bg-card text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-foreground/20"
-                        />
-                        {searchQuery && (
-                            <button
-                                type="button"
-                                onClick={() => setSearchQuery('')}
-                                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                            >
-                                <X className="h-3.5 w-3.5" />
-                            </button>
-                        )}
-                    </div>
-
-                    <div className="relative">
-                        <select
-                            value={dateRange}
-                            onChange={(e) => setDateRange(e.target.value as 'all' | 'today' | '7d' | '30d')}
-                            aria-label="Filter by date range"
-                            className="h-8 pl-2.5 pr-7 rounded-lg border border-border bg-card text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-foreground/20 cursor-pointer appearance-none"
-                        >
-                            <option value="all">All Time</option>
-                            <option value="today">Today</option>
-                            <option value="7d">7 Days</option>
-                            <option value="30d">30 Days</option>
-                        </select>
-                        <ChevronDown className="h-3 w-3 text-muted-foreground absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    </div>
-
-                    <div className="relative">
-                        <select
-                            value={sortBy}
-                            onChange={(e) => setSortBy(e.target.value as 'newest' | 'active' | 'completion' | 'name')}
-                            aria-label="Sort campaigns"
-                            className="h-8 pl-2.5 pr-7 rounded-lg border border-border bg-card text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-foreground/20 cursor-pointer appearance-none"
-                        >
-                            <option value="newest">Newest</option>
-                            <option value="active">Active</option>
-                            <option value="completion">Completion %</option>
-                            <option value="name">Name</option>
-                        </select>
-                        <ChevronDown className="h-3 w-3 text-muted-foreground absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    </div>
-
-                    {paginatedCampaigns.length > 0 && (
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            onClick={handleToggleExpandAll}
-                            className="h-8 w-8 rounded-lg shrink-0"
-                            title={allVisibleExpanded ? 'Collapse all rows' : 'Expand all rows'}
-                            aria-label={allVisibleExpanded ? 'Collapse all rows' : 'Expand all rows'}
-                        >
-                            <ChevronsUpDown className="h-3.5 w-3.5" />
-                        </Button>
-                    )}
-                    {totalPages > 1 && (
-                        <div className="hidden sm:inline-flex items-center rounded-lg border border-border bg-card px-1 h-8 text-xs text-muted-foreground">
-                            <Button
-                                size="icon"
-                                variant="ghost"
-                                className="h-6 w-6 cursor-pointer"
-                                disabled={safePage <= 1}
-                                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                                title="Previous page"
-                            >
-                                <ChevronLeft className="h-3.5 w-3.5" />
-                            </Button>
-                            <span className="px-1.5 text-[11px] tabular-nums">
-                                {safePage} / {totalPages}
-                            </span>
-                            <Button
-                                size="icon"
-                                variant="ghost"
-                                className="h-6 w-6 cursor-pointer"
-                                disabled={safePage >= totalPages}
-                                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                                title="Next page"
-                            >
-                                <ChevronRight className="h-3.5 w-3.5" />
-                            </Button>
-                        </div>
-                    )}
-                </div>
-            </div>
-
-            {/* Clean List Card (single natural page scroll) */}
-            <div className="rounded-lg border border-border bg-card overflow-x-clip">
+        <div className="w-full px-4 sm:px-6 lg:px-10 py-5 min-h-[calc(100vh-2.75rem)] flex flex-col justify-between gap-3 bg-background text-foreground">
+            <div className="flex-1 min-w-0">
+            {/* Clean List Card + Auto-Dynamic Split Side Panel */}
+            <div className="flex items-start">
+            <div className="flex-1 min-w-0 rounded-lg border border-border bg-card overflow-x-clip">
                 {isLoading ? (
-                    <div className="p-5 space-y-3">
-                        {Array.from({ length: 5 }).map((_, i) => (
-                            <div key={i} className="h-14 rounded bg-muted/60 animate-pulse" />
+                    <div className="divide-y divide-border/50">
+                        {Array.from({ length: 8 }).map((_, i) => (
+                            <div key={i} className="px-4 py-3.5 flex items-center justify-between gap-4">
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                    <Skeleton className="h-3.5 w-3.5 rounded-sm shrink-0" />
+                                    <Skeleton className="h-2 w-2 rounded-full shrink-0" />
+                                    <div className="space-y-1.5 flex-1 max-w-[260px]">
+                                        <Skeleton className="h-3.5 w-44" />
+                                        <Skeleton className="h-3 w-32" />
+                                    </div>
+                                </div>
+                                <div className="flex items-center gap-3 shrink-0">
+                                    <div className="w-36 space-y-1.5 hidden sm:block">
+                                        <Skeleton className="h-3 w-20 ml-auto" />
+                                        <Skeleton className="h-1 w-full rounded-full" />
+                                    </div>
+                                    <Skeleton className="h-7 w-7 rounded-lg" />
+                                </div>
+                            </div>
                         ))}
                     </div>
                 ) : filteredCampaigns.length === 0 ? (
@@ -452,30 +365,43 @@ export default function CampaignsPage() {
                             };
 
                             const isExpanded = expandedIds.has(campaign.id);
+                            const activeSplitId = splitCampaignId && paginatedCampaigns.some((c) => c.id === splitCampaignId) ? splitCampaignId : (paginatedCampaigns[0]?.id ?? null);
+                            const isSplitSelected = splitView && activeSplitId === campaign.id;
                             const canTogglePause = campaign.state === 'running' || campaign.state === 'paused';
                             const canEdit = ['created', 'running', 'paused'].includes(campaign.state);
 
                             return (
                                 <div key={campaign.id} className="group transition-colors">
                                     {showDateHeader && (
-                                        <div className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs border-b border-border/70 px-5 py-1.5 text-[11px] font-medium text-muted-foreground">
+                                        <div className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs border-b border-border/70 px-4 py-1.5 text-[11px] font-medium text-muted-foreground">
                                             {dateLabel}
                                         </div>
                                     )}
                                     <div
                                         role="button"
                                         tabIndex={0}
-                                        onClick={() => toggleExpand(campaign.id)}
+                                        onClick={() => {
+                                            if (splitView) {
+                                                setSplitCampaignId(campaign.id);
+                                                return;
+                                            }
+                                            toggleExpand(campaign.id);
+                                        }}
                                         onKeyDown={(e) => {
                                             if (e.key === 'Enter' || e.key === ' ') {
                                                 e.preventDefault();
-                                                toggleExpand(campaign.id);
+                                                if (splitView) {
+                                                    setSplitCampaignId(campaign.id);
+                                                } else {
+                                                    toggleExpand(campaign.id);
+                                                }
                                             }
                                         }}
-                                        className={`px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors cursor-pointer ${isExpanded
-                                            ? 'bg-orange-500/10 border-l-2 border-l-orange-500'
-                                            : 'hover:bg-muted/30'
-                                            }`}
+                                        className={`px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 transition-colors cursor-pointer ${
+                                            isExpanded || isSplitSelected
+                                                ? 'bg-orange-500/12 hover:bg-orange-500/18 border-l-2 border-l-orange-500'
+                                                : 'hover:bg-muted/75 dark:hover:bg-muted/60'
+                                        }`}
                                     >
                                         {/* Left: Chevron + Status Dot + Campaign + Agent + Date */}
                                         <div className="min-w-0 flex-1 flex items-start gap-2.5">
@@ -701,36 +627,231 @@ export default function CampaignsPage() {
                         })}
                     </div>
                 )}
-                {filteredCampaigns.length > PAGE_SIZE && (
-                    <div className="flex items-center justify-between border-t border-border px-5 py-3 text-xs text-muted-foreground">
-                        <span className="tabular-nums">
-                            Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filteredCampaigns.length)} of {filteredCampaigns.length}
-                        </span>
-                        <div className="flex items-center gap-2">
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={safePage <= 1}
-                                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                                className="h-7 px-2.5 text-xs"
-                            >
-                                Previous
-                            </Button>
-                            <span className="tabular-nums text-[11px]">
-                                Page {safePage} of {totalPages}
-                            </span>
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={safePage >= totalPages}
-                                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                                className="h-7 px-2.5 text-xs"
-                            >
-                                Next
-                            </Button>
+            </div>
+
+            {splitMounted && (isLoading ? (
+                <div
+                    className={`hidden xl:block shrink-0 sticky top-4 overflow-hidden transition-[width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        splitOpenAnim
+                            ? 'xl:w-[450px] 2xl:w-[500px] ml-4 opacity-100'
+                            : 'w-0 xl:w-0 2xl:w-0 ml-0 opacity-0 pointer-events-none'
+                    }`}
+                >
+                    <aside className="flex w-full xl:w-[450px] 2xl:w-[500px] h-[calc(100vh-90px)] rounded-xl border border-border bg-card flex-col overflow-hidden shadow-xs">
+                        <div className="shrink-0 px-4 py-3 border-b border-border bg-muted/20 flex items-center justify-between">
+                            <div className="space-y-1.5">
+                                <Skeleton className="h-4 w-40" />
+                                <Skeleton className="h-3 w-48" />
+                            </div>
+                            <Skeleton className="h-7 w-16 rounded-md" />
                         </div>
+                        <div className="shrink-0 px-4 py-3 border-b border-border space-y-3">
+                            <Skeleton className="h-2 w-full rounded-full" />
+                            <div className="grid grid-cols-4 gap-2">
+                                <Skeleton className="h-11 rounded-lg" />
+                                <Skeleton className="h-11 rounded-lg" />
+                                <Skeleton className="h-11 rounded-lg" />
+                                <Skeleton className="h-11 rounded-lg" />
+                            </div>
+                        </div>
+                        <div className="flex-1 p-4 space-y-3">
+                            {Array.from({ length: 6 }).map((_, i) => (
+                                <Skeleton key={i} className="h-10 w-full rounded-lg" />
+                            ))}
+                        </div>
+                    </aside>
+                </div>
+            ) : (() => {
+                const idx = paginatedCampaigns.findIndex((c) => c.id === splitCampaignId);
+                const activeIdx = idx >= 0 ? idx : 0;
+                const activeSplitCampaign = paginatedCampaigns[activeIdx] || null;
+                if (!activeSplitCampaign) return null;
+                return (
+                    <div
+                        className={`hidden xl:block shrink-0 sticky top-4 overflow-hidden transition-[width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                            splitOpenAnim
+                                ? 'xl:w-[450px] 2xl:w-[500px] ml-4 opacity-100'
+                                : 'w-0 xl:w-0 2xl:w-0 ml-0 opacity-0 pointer-events-none'
+                        }`}
+                    >
+                        <CampaignSplitPane
+                            campaign={activeSplitCampaign}
+                            canPrev={activeIdx > 0}
+                            canNext={activeIdx < paginatedCampaigns.length - 1}
+                            onStep={(dir) => {
+                                const next = paginatedCampaigns[activeIdx + dir];
+                                if (next) setSplitCampaignId(next.id);
+                            }}
+                            onOpenFull={(id) => setInspectedCampaignId(id)}
+                            onEdit={(id) => setEditingCampaignId(id)}
+                            onClone={(id) => router.push(`/campaigns/new?cloneFrom=${id}`)}
+                            onTogglePause={(c) => void handleTogglePause({ stopPropagation: () => {} } as React.MouseEvent, c)}
+                            togglingPause={togglingId === activeSplitCampaign.id}
+                            onSelectRun={(run, runs) => setInspectedRun({ run, runs })}
+                            onClose={() => setSplitView(false)}
+                        />
                     </div>
-                )}
+                );
+            })())}
+            </div>
+            </div>
+
+            {/* Floating Bottom Command Bar (Tabs + Search + Date/Sort + Pagination + Split + New Campaign) */}
+            <div className="mt-auto sticky bottom-4 z-30 flex justify-center pointer-events-none pt-1">
+                <div className="pointer-events-auto max-w-full rounded-xl border border-border bg-card/95 ring-1 ring-black/5 shadow-[0_14px_38px_-6px_rgba(15,23,42,0.22),0_4px_12px_-2px_rgba(15,23,42,0.08)] dark:border-zinc-700/90 dark:bg-zinc-900/95 dark:ring-white/10 dark:shadow-[0_18px_50px_rgba(0,0,0,0.85)] backdrop-blur-md px-2 py-1.5 flex flex-wrap items-center justify-center gap-1.5">
+                    <div className="flex items-center gap-0.5 rounded-lg bg-muted/70 p-0.5 border border-border/60 overflow-x-auto">
+                        {(
+                            [
+                                { id: 'all', label: 'All', count: stats.total },
+                                { id: 'active', label: 'Active', count: stats.active },
+                                { id: 'paused', label: 'Paused', count: stats.paused },
+                                { id: 'completed', label: 'Completed', count: stats.completed },
+                                { id: 'draft', label: 'Draft', count: stats.draft },
+                            ] as const
+                        ).map((tab) => {
+                            const active = statusFilter === tab.id;
+                            return (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    onClick={() => setStatusFilter(tab.id)}
+                                    className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] transition-all cursor-pointer whitespace-nowrap ${
+                                        active
+                                            ? 'bg-orange-500 text-white font-semibold shadow-xs'
+                                            : 'text-muted-foreground hover:text-foreground hover:bg-background/60 font-medium'
+                                    }`}
+                                >
+                                    <span>{tab.label}</span>
+                                    <span className={`text-[10px] tabular-nums ${active ? 'text-white/85 font-medium' : 'text-muted-foreground/80'}`}>
+                                        {tab.count}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    <div className="relative w-32 sm:w-36">
+                        <Search className="h-3 w-3 text-muted-foreground absolute left-2 top-1/2 -translate-y-1/2" />
+                        <input
+                            type="text"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            placeholder="Search..."
+                            className="w-full h-7 pl-6.5 pr-6 rounded-lg border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-foreground/20"
+                        />
+                        {searchQuery && (
+                            <button
+                                type="button"
+                                onClick={() => setSearchQuery('')}
+                                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                                <X className="h-3 w-3" />
+                            </button>
+                        )}
+                    </div>
+
+                    <div className="relative">
+                        <select
+                            value={dateRange}
+                            onChange={(e) => setDateRange(e.target.value as 'all' | 'today' | '7d' | '30d')}
+                            aria-label="Filter by date range"
+                            className="h-7 pl-2 pr-6 rounded-lg border border-border bg-background text-xs text-foreground focus:outline-none cursor-pointer appearance-none"
+                        >
+                            <option value="all">All Time</option>
+                            <option value="today">Today</option>
+                            <option value="7d">7 Days</option>
+                            <option value="30d">30 Days</option>
+                        </select>
+                        <ChevronDown className="h-3 w-3 text-muted-foreground absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
+
+                    <div className="relative">
+                        <select
+                            value={sortBy}
+                            onChange={(e) => setSortBy(e.target.value as 'newest' | 'active' | 'completion' | 'name')}
+                            aria-label="Sort campaigns"
+                            className="h-7 pl-2 pr-6 rounded-lg border border-border bg-background text-xs text-foreground focus:outline-none cursor-pointer appearance-none"
+                        >
+                            <option value="newest">Newest</option>
+                            <option value="active">Active</option>
+                            <option value="completion">Completion %</option>
+                            <option value="name">Name</option>
+                        </select>
+                        <ChevronDown className="h-3 w-3 text-muted-foreground absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
+
+                    <div className="flex items-center gap-1.5 pl-1.5 border-l border-border/80">
+                        {paginatedCampaigns.length > 0 && !splitView && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                onClick={handleToggleExpandAll}
+                                className="h-7 w-7 rounded-lg shrink-0 cursor-pointer"
+                                title={allVisibleExpanded ? 'Collapse all rows' : 'Expand all rows'}
+                            >
+                                <ChevronsUpDown className="h-3.5 w-3.5" />
+                            </Button>
+                        )}
+                        {totalPages > 1 && (
+                            <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-background px-1 h-7 text-xs text-muted-foreground">
+                                <button
+                                    type="button"
+                                    disabled={safePage <= 1}
+                                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                                    className="inline-flex items-center justify-center h-5 w-5 rounded-md hover:bg-muted hover:text-foreground disabled:opacity-40 cursor-pointer"
+                                    title="Previous page"
+                                >
+                                    <ChevronLeft className="h-3.5 w-3.5" />
+                                </button>
+                                <span className="px-1.5 text-[11px] tabular-nums font-medium text-foreground/85">
+                                    {safePage} / {totalPages}
+                                </span>
+                                <button
+                                    type="button"
+                                    disabled={safePage >= totalPages}
+                                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                                    className="inline-flex items-center justify-center h-5 w-5 rounded-md hover:bg-muted hover:text-foreground disabled:opacity-40 cursor-pointer"
+                                    title="Next page"
+                                >
+                                    <ChevronRight className="h-3.5 w-3.5" />
+                                </button>
+                            </div>
+                        )}
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                                setSplitView((prev) => {
+                                    const next = !prev;
+                                    if (next && !splitCampaignId && paginatedCampaigns.length > 0) {
+                                        setSplitCampaignId(paginatedCampaigns[0].id);
+                                    }
+                                    return next;
+                                });
+                            }}
+                            className={`hidden xl:inline-flex h-7 px-2.5 rounded-lg text-xs font-medium gap-1.5 transition-colors cursor-pointer ${
+                                splitView
+                                    ? 'border-orange-500/50 bg-orange-500/10 text-orange-600 dark:text-orange-400'
+                                    : 'border-border bg-background hover:bg-muted/60 text-muted-foreground hover:text-foreground'
+                            }`}
+                            title="Toggle wide-screen split preview"
+                        >
+                            <PanelRight className="h-3.5 w-3.5" />
+                            <span>Split</span>
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => router.push('/campaigns/new')}
+                            className="h-7 px-2.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold cursor-pointer gap-1"
+                        >
+                            <Plus className="h-3.5 w-3.5" />
+                            <span>New</span>
+                        </Button>
+                    </div>
+                </div>
             </div>
             <CampaignDetailSheet
                 open={Boolean(inspectedCampaignId)}
@@ -746,6 +867,15 @@ export default function CampaignsPage() {
                 }}
                 campaignId={editingCampaignId}
                 onSaved={() => void fetchCampaigns(true)}
+            />
+            <RunDetailSheet
+                open={Boolean(inspectedRun)}
+                onOpenChange={(next) => {
+                    if (!next) setInspectedRun(null);
+                }}
+                run={inspectedRun?.run ?? null}
+                runs={inspectedRun?.runs ?? []}
+                onSelectRun={(r) => setInspectedRun((prev) => (prev ? { ...prev, run: r } : null))}
             />
         </div>
     );

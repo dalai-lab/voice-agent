@@ -7,8 +7,10 @@ import {
     ChevronRight,
     Download,
     Loader2,
+    PanelRight,
     RefreshCw,
     Search,
+    X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -42,12 +44,16 @@ import {
 } from "@/lib/dispositionLabels";
 import { PciRowDrawer } from "./pci";
 import { RunDetailSheet } from "./RunDetailSheet";
+import { RunSplitPane } from "./RunSplitPane";
+import { useOptionalSidebar } from "@/components/ui/sidebar";
 
 interface CampaignContactsProps {
     campaignId: number;
     workflowId: number;
     sourceType?: string | null;
     campaignState?: string;
+    onSplitChange?: (open: boolean) => void;
+    extraDockSlot?: React.ReactNode;
 }
 
 type ContactFilter = "all" | "completed" | "unreached" | "pending" | "in_progress";
@@ -109,6 +115,8 @@ export function CampaignContacts({
     workflowId,
     sourceType,
     campaignState,
+    onSplitChange,
+    extraDockSlot,
 }: CampaignContactsProps) {
     const router = useRouter();
     const { isAuthenticated, getAccessToken } = useAuth();
@@ -124,6 +132,44 @@ export function CampaignContacts({
     const [page, setPage] = useState(1);
     const [expandedRowIdx, setExpandedRowIdx] = useState<number | null>(null);
     const [inspectedRun, setInspectedRun] = useState<WorkflowRunResponseSchema | null>(null);
+    const sidebar = useOptionalSidebar();
+    const sidebarCollapsed = sidebar?.state === "collapsed";
+    const [splitView, setSplitView] = useState(() => sidebarCollapsed);
+    const [splitMounted, setSplitMounted] = useState(() => sidebarCollapsed);
+    const [splitOpenAnim, setSplitOpenAnim] = useState(() => sidebarCollapsed);
+    const [splitRunId, setSplitRunId] = useState<number | null>(null);
+    const prevSidebarCollapsedRef = React.useRef<boolean>(sidebarCollapsed);
+
+    useEffect(() => {
+        if (prevSidebarCollapsedRef.current !== sidebarCollapsed) {
+            prevSidebarCollapsedRef.current = sidebarCollapsed;
+            setSplitView(sidebarCollapsed);
+        }
+    }, [sidebarCollapsed]);
+
+    useEffect(() => {
+        onSplitChange?.(splitView);
+    }, [splitView, onSplitChange]);
+
+    useEffect(() => {
+        if (splitView) {
+            setSplitMounted(true);
+            let raf2 = 0;
+            const raf1 = requestAnimationFrame(() => {
+                raf2 = requestAnimationFrame(() => {
+                    setSplitOpenAnim(true);
+                });
+            });
+            return () => {
+                cancelAnimationFrame(raf1);
+                if (raf2) cancelAnimationFrame(raf2);
+            };
+        } else {
+            setSplitOpenAnim(false);
+            const timer = setTimeout(() => setSplitMounted(false), 300);
+            return () => clearTimeout(timer);
+        }
+    }, [splitView]);
 
     // Fetch post-call extraction schema once for PciRowDrawer
     useEffect(() => {
@@ -400,48 +446,63 @@ export function CampaignContacts({
 
     if (loading) {
         return (
-            <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-1.5">
-                        {[1, 2, 3, 4].map((i) => (
-                            <Skeleton key={i} className="h-7 w-20 rounded-lg" />
-                        ))}
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <Skeleton className="h-8 w-52 rounded-md" />
-                        <Skeleton className="h-8 w-8 rounded-md" />
-                        <Skeleton className="h-8 w-20 rounded-md" />
-                    </div>
-                </div>
-                <div className="rounded-lg border border-border bg-card overflow-hidden">
-                    <div className="bg-muted/20 border-b border-border px-3.5 py-3 grid grid-cols-12 gap-3">
-                        <Skeleton className="h-3.5 col-span-3" />
-                        <Skeleton className="h-3.5 col-span-3" />
-                        <Skeleton className="h-3.5 col-span-2" />
-                        <Skeleton className="h-3.5 col-span-2" />
-                        <Skeleton className="h-3.5 col-span-2" />
-                    </div>
-                    <div className="divide-y divide-border">
-                        {[1, 2, 3, 4, 5, 6].map((i) => (
-                            <div key={i} className="px-3.5 py-3 flex items-center justify-between gap-4">
-                                <div className="flex items-center gap-3 flex-1">
-                                    <Skeleton className="h-3.5 w-3.5 rounded-sm shrink-0" />
-                                    <div className="space-y-1.5">
+            <div className="min-h-[calc(100vh-14rem)] flex flex-col justify-between gap-3">
+                <div className="flex items-start">
+                    <div className="flex-1 min-w-0 rounded-lg border border-border bg-card overflow-hidden">
+                        <div className="bg-muted/20 border-b border-border px-3 py-2.5 grid grid-cols-12 gap-3">
+                            <Skeleton className="h-3 col-span-3" />
+                            <Skeleton className="h-3 col-span-3" />
+                            <Skeleton className="h-3 col-span-2" />
+                            <Skeleton className="h-3 col-span-2" />
+                            <Skeleton className="h-3 col-span-2" />
+                        </div>
+                        <div className="divide-y divide-border/50">
+                            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => (
+                                <div key={i} className="px-3 py-2.5 flex items-center justify-between gap-3">
+                                    <div className="flex items-center gap-2.5 flex-1">
+                                        <Skeleton className="h-3.5 w-3.5 rounded-sm shrink-0" />
                                         <Skeleton className="h-3.5 w-28" />
-                                        <Skeleton className="h-2.5 w-20" />
+                                        <Skeleton className="h-3 w-20 hidden sm:block" />
                                     </div>
+                                    <div className="flex items-center gap-2 w-28">
+                                        <Skeleton className="h-2 w-2 rounded-full shrink-0" />
+                                        <Skeleton className="h-3.5 w-20" />
+                                    </div>
+                                    <Skeleton className="h-3.5 w-11" />
+                                    <Skeleton className="h-3.5 w-11" />
+                                    <Skeleton className="h-3 w-20 hidden sm:block" />
+                                    <Skeleton className="h-7 w-7 rounded-lg shrink-0" />
                                 </div>
-                                <div className="flex items-center gap-2 w-32">
-                                    <Skeleton className="h-2 w-2 rounded-full shrink-0" />
-                                    <Skeleton className="h-3.5 w-24" />
-                                </div>
-                                <Skeleton className="h-3.5 w-12" />
-                                <Skeleton className="h-3.5 w-12" />
-                                <Skeleton className="h-3.5 w-24 hidden sm:block" />
-                                <Skeleton className="h-6 w-6 rounded-md shrink-0" />
-                            </div>
-                        ))}
+                            ))}
+                        </div>
                     </div>
+                    {splitMounted && (
+                        <div
+                            className={`hidden xl:block shrink-0 sticky top-4 overflow-hidden transition-[width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                                splitOpenAnim
+                                    ? "xl:w-[450px] 2xl:w-[500px] ml-4 opacity-100"
+                                    : "w-0 xl:w-0 2xl:w-0 ml-0 opacity-0 pointer-events-none"
+                            }`}
+                        >
+                            <aside className="flex w-full xl:w-[450px] 2xl:w-[500px] h-[calc(100vh-90px)] rounded-xl border border-border bg-card flex-col overflow-hidden shadow-xs">
+                                <div className="shrink-0 px-4 py-3 border-b border-border bg-muted/20 flex items-center justify-between">
+                                    <div className="space-y-1.5">
+                                        <Skeleton className="h-4 w-28" />
+                                        <Skeleton className="h-3 w-40" />
+                                    </div>
+                                    <Skeleton className="h-7 w-14 rounded-md" />
+                                </div>
+                                <div className="shrink-0 px-4 py-3 border-b border-border space-y-2.5">
+                                    <Skeleton className="h-14 w-full rounded-lg" />
+                                </div>
+                                <div className="flex-1 p-4 space-y-3 overflow-hidden">
+                                    <Skeleton className="h-12 w-3/4 rounded-xl" />
+                                    <Skeleton className="h-10 w-2/3 rounded-xl ml-auto" />
+                                    <Skeleton className="h-16 w-4/5 rounded-xl" />
+                                </div>
+                            </aside>
+                        </div>
+                    )}
                 </div>
             </div>
         );
@@ -468,124 +529,30 @@ export function CampaignContacts({
             : []),
     ];
 
+    const contactRuns = pageRows
+        .map((r) => r.winningRun)
+        .filter((r): r is WorkflowRunResponseSchema => Boolean(r));
+    const activeSplitRunId =
+        splitRunId && contactRuns.some((r) => r.id === splitRunId)
+            ? splitRunId
+            : (contactRuns[0]?.id ?? null);
+
     return (
-        <div className="space-y-3">
-            {/* Compact Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                    {filterTabs.map((t) => {
-                        const active = filter === t.id;
-                        return (
-                            <button
-                                key={t.id}
-                                type="button"
-                                onClick={() => {
-                                    setFilter(t.id);
-                                    setPage(1);
-                                    setExpandedRowIdx(null);
-                                }}
-                                className={`h-7 px-2.5 rounded-lg text-xs font-medium transition-colors border cursor-pointer inline-flex items-center gap-1.5 ${
-                                    active
-                                        ? "bg-foreground text-background border-foreground"
-                                        : "bg-background text-muted-foreground border-border hover:text-foreground"
-                                }`}
-                            >
-                                <span>{t.label}</span>
-                                <span className={`text-[10px] tabular-nums ${active ? "opacity-80" : "text-muted-foreground/70"}`}>
-                                    {t.count.toLocaleString()}
-                                </span>
-                            </button>
-                        );
-                    })}
-                </div>
-
-                <div className="flex items-center gap-2">
-                    <div className="relative w-52">
-                        <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
-                        <Input
-                            value={search}
-                            onChange={(e) => {
-                                setSearch(e.target.value);
-                                setPage(1);
-                                setExpandedRowIdx(null);
-                            }}
-                            placeholder="Search phone or name..."
-                            className="h-8 pl-8 text-xs"
-                        />
-                    </div>
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        className="group h-8 px-3 rounded-lg border-border bg-card hover:bg-muted/60 text-xs font-medium text-foreground/85 hover:text-foreground gap-1.5 transition-all cursor-pointer"
-                        onClick={() => void loadData()}
-                        disabled={loading}
-                        title="Refresh Contacts"
-                    >
-                        {loading ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-                        ) : (
-                            <RefreshCw className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-300 group-hover:rotate-45" />
-                        )}
-                        <span>{loading ? "Refreshing" : "Refresh"}</span>
-                    </Button>
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-8 text-xs gap-1.5"
-                        onClick={handleExportCsv}
-                        disabled={filteredContacts.length === 0}
-                    >
-                        <Download className="h-3.5 w-3.5" />
-                        <span>Export</span>
-                    </Button>
-                    {totalPages > 1 && (
-                        <div className="hidden sm:inline-flex items-center rounded-lg border border-border bg-card px-1 h-8 text-xs text-muted-foreground">
-                            <Button
-                                size="icon"
-                                variant="ghost"
-                                className="h-6 w-6 cursor-pointer"
-                                disabled={safePage <= 1}
-                                onClick={() => {
-                                    setPage((p) => Math.max(1, p - 1));
-                                    setExpandedRowIdx(null);
-                                }}
-                                title="Previous page"
-                            >
-                                <ChevronLeft className="h-3.5 w-3.5" />
-                            </Button>
-                            <span className="px-1.5 text-[11px] tabular-nums">
-                                {safePage} / {totalPages}
-                            </span>
-                            <Button
-                                size="icon"
-                                variant="ghost"
-                                className="h-6 w-6 cursor-pointer"
-                                disabled={safePage >= totalPages}
-                                onClick={() => {
-                                    setPage((p) => Math.min(totalPages, p + 1));
-                                    setExpandedRowIdx(null);
-                                }}
-                                title="Next page"
-                            >
-                                <ChevronRight className="h-3.5 w-3.5" />
-                            </Button>
-                        </div>
-                    )}
-                </div>
-            </div>
-
+        <div className="min-h-[calc(100vh-14rem)] flex flex-col justify-between gap-3">
+            <div className="flex-1 min-w-0">
+            <div className="flex items-start">
             {/* Framed Table Container (single natural page scroll) */}
-            <div className="relative w-full rounded-lg border border-border bg-card overflow-x-auto [&_[data-slot=table-container]]:overflow-visible">
+            <div className="relative flex-1 min-w-0 rounded-lg border border-border bg-card overflow-x-auto [&_[data-slot=table-container]]:overflow-visible">
                 <Table>
                     <TableHeader>
                         <TableRow className="bg-muted/20 border-b border-border hover:bg-transparent">
-                            <TableHead className="w-8 py-3 px-2 text-center" />
-                            <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap">Contact</TableHead>
-                            <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap">Status</TableHead>
-                            <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap">Attempts</TableHead>
-                            <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap">Duration</TableHead>
-                            <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap">Last Dialed</TableHead>
-                            <TableHead className="w-10 py-3 px-2" />
+                            <TableHead className="w-8 py-2.5 px-2 text-center" />
+                            <TableHead className="font-medium text-xs text-muted-foreground py-2.5 px-3 whitespace-nowrap">Contact</TableHead>
+                            <TableHead className="font-medium text-xs text-muted-foreground py-2.5 px-3 whitespace-nowrap">Status</TableHead>
+                            <TableHead className="font-medium text-xs text-muted-foreground py-2.5 px-3 whitespace-nowrap">Attempts</TableHead>
+                            <TableHead className="font-medium text-xs text-muted-foreground py-2.5 px-3 whitespace-nowrap">Duration</TableHead>
+                            <TableHead className="font-medium text-xs text-muted-foreground py-2.5 px-3 whitespace-nowrap">Last Dialed</TableHead>
+                            <TableHead className="w-10 py-2.5 px-2" />
                         </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -599,16 +566,36 @@ export function CampaignContacts({
                             pageRows.map((c) => {
                                 const isExpandable = Boolean(c.winningRun);
                                 const isExpanded = expandedRowIdx === c.rowIndex;
+                                const isSplitSelected = Boolean(splitView && c.winningRun && activeSplitRunId === c.winningRun.id);
                                 return (
                                     <React.Fragment key={c.rowIndex}>
                                         <TableRow
-                                            className={isExpandable ? "cursor-pointer hover:bg-muted/30" : ""}
+                                            className={`transition-colors ${
+                                                isExpandable ? "cursor-pointer " : ""
+                                            }${
+                                                isExpanded || isSplitSelected
+                                                    ? "bg-orange-500/12 hover:bg-orange-500/18 border-l-2 border-l-orange-500"
+                                                    : isExpandable
+                                                        ? "hover:bg-muted/75 dark:hover:bg-muted/60"
+                                                        : ""
+                                            }`}
                                             onClick={() => {
-                                                if (!isExpandable) return;
+                                                if (!isExpandable || !c.winningRun) return;
+                                                if (splitView) {
+                                                    setSplitRunId(c.winningRun.id);
+                                                    return;
+                                                }
                                                 setExpandedRowIdx(isExpanded ? null : c.rowIndex);
                                             }}
                                         >
-                                            <TableCell className="w-8 py-2.5 px-2 text-center">
+                                            <TableCell
+                                                className="w-8 py-2 px-2 text-center"
+                                                onClick={(e) => {
+                                                    if (!isExpandable) return;
+                                                    e.stopPropagation();
+                                                    setExpandedRowIdx(isExpanded ? null : c.rowIndex);
+                                                }}
+                                            >
                                                 {isExpandable ? (
                                                     isExpanded ? (
                                                         <ChevronDown className="h-3.5 w-3.5 text-muted-foreground mx-auto" />
@@ -679,69 +666,181 @@ export function CampaignContacts({
                 </Table>
             </div>
 
-            {/* Fixed-Size Pagination */}
-            {totalPages > 1 && (
-                <div className="flex items-center justify-between text-xs text-muted-foreground pt-1">
-                    <span className="tabular-nums">
-                        Showing {((safePage - 1) * PAGE_SIZE + 1).toLocaleString()}–
-                        {Math.min(safePage * PAGE_SIZE, filteredContacts.length).toLocaleString()} of{" "}
-                        {filteredContacts.length.toLocaleString()}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-xs"
-                            disabled={safePage <= 1}
-                            onClick={() => {
+            {splitMounted && (() => {
+                const idx = contactRuns.findIndex((r) => r.id === activeSplitRunId);
+                const activeIdx = idx >= 0 ? idx : 0;
+                const activeSplitRun = contactRuns[activeIdx] || null;
+                if (!activeSplitRun) return null;
+                return (
+                    <div
+                        className={`hidden xl:block shrink-0 sticky top-4 overflow-hidden transition-[width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                            splitOpenAnim
+                                ? "xl:w-[450px] 2xl:w-[500px] ml-4 opacity-100"
+                                : "w-0 xl:w-0 2xl:w-0 ml-0 opacity-0 pointer-events-none"
+                        }`}
+                    >
+                        <RunSplitPane
+                            run={activeSplitRun}
+                            schema={postCallSchema}
+                            canPrev={activeIdx > 0}
+                            canNext={activeIdx < contactRuns.length - 1}
+                            onStep={(dir) => {
+                                const next = contactRuns[activeIdx + dir];
+                                if (next) setSplitRunId(next.id);
+                            }}
+                            onOpenFull={(r) => setInspectedRun(r)}
+                            onClose={() => setSplitView(false)}
+                        />
+                    </div>
+                );
+            })()}
+            </div>
+            </div>
+
+            {/* Floating Bottom Command Bar (Tabs + Search + Pagination + Split + Refresh + Export) */}
+            <div className="mt-auto sticky bottom-4 z-30 flex justify-center pointer-events-none pt-1">
+                <div className="pointer-events-auto max-w-full rounded-xl border border-border bg-card/95 ring-1 ring-black/5 shadow-[0_14px_38px_-6px_rgba(15,23,42,0.22),0_4px_12px_-2px_rgba(15,23,42,0.08)] dark:border-zinc-700/90 dark:bg-zinc-900/95 dark:ring-white/10 dark:shadow-[0_18px_50px_rgba(0,0,0,0.85)] backdrop-blur-md px-2 py-1.5 flex flex-wrap items-center justify-center gap-1.5">
+                    <div className="flex items-center gap-0.5 rounded-lg bg-muted/70 p-0.5 border border-border/60 overflow-x-auto">
+                        {filterTabs.map((t) => {
+                            const active = filter === t.id;
+                            return (
+                                <button
+                                    key={t.id}
+                                    type="button"
+                                    onClick={() => {
+                                        setFilter(t.id);
+                                        setPage(1);
+                                        setExpandedRowIdx(null);
+                                    }}
+                                    className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] transition-all cursor-pointer whitespace-nowrap ${
+                                        active
+                                            ? "bg-orange-500 text-white font-semibold shadow-xs"
+                                            : "text-muted-foreground hover:text-foreground hover:bg-background/60 font-medium"
+                                    }`}
+                                >
+                                    <span>{t.label}</span>
+                                    <span className={`text-[10px] tabular-nums ${active ? "text-white/85 font-medium" : "text-muted-foreground/80"}`}>
+                                        {t.count.toLocaleString()}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    <div className="relative w-36 sm:w-44">
+                        <Search className="h-3 w-3 text-muted-foreground absolute left-2 top-1/2 -translate-y-1/2" />
+                        <input
+                            value={search}
+                            onChange={(e) => {
+                                setSearch(e.target.value);
                                 setPage(1);
                                 setExpandedRowIdx(null);
                             }}
-                        >
-                            First
-                        </Button>
+                            placeholder="Search phone or name..."
+                            className="h-7 w-full rounded-lg border border-border bg-background pl-6.5 pr-6 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-foreground/20"
+                        />
+                        {search && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setSearch("");
+                                    setPage(1);
+                                    setExpandedRowIdx(null);
+                                }}
+                                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                                <X className="h-3 w-3" />
+                            </button>
+                        )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 pl-1.5 border-l border-border/80">
+                        {totalPages > 1 && (
+                            <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-background px-1 h-7 text-xs text-muted-foreground">
+                                <button
+                                    type="button"
+                                    disabled={safePage <= 1}
+                                    onClick={() => {
+                                        setPage((p) => Math.max(1, p - 1));
+                                        setExpandedRowIdx(null);
+                                    }}
+                                    className="inline-flex items-center justify-center h-5 w-5 rounded-md hover:bg-muted hover:text-foreground disabled:opacity-40 cursor-pointer"
+                                    title="Previous page"
+                                >
+                                    <ChevronLeft className="h-3.5 w-3.5" />
+                                </button>
+                                <span className="px-1.5 text-[11px] tabular-nums font-medium text-foreground/85">
+                                    {safePage.toLocaleString()} / {totalPages.toLocaleString()}
+                                </span>
+                                <button
+                                    type="button"
+                                    disabled={safePage >= totalPages}
+                                    onClick={() => {
+                                        setPage((p) => Math.min(totalPages, p + 1));
+                                        setExpandedRowIdx(null);
+                                    }}
+                                    className="inline-flex items-center justify-center h-5 w-5 rounded-md hover:bg-muted hover:text-foreground disabled:opacity-40 cursor-pointer"
+                                    title="Next page"
+                                >
+                                    <ChevronRight className="h-3.5 w-3.5" />
+                                </button>
+                            </div>
+                        )}
                         <Button
+                            type="button"
                             size="sm"
                             variant="outline"
-                            className="h-7 text-xs"
-                            disabled={safePage <= 1}
+                            className={`hidden xl:inline-flex h-7 px-2.5 rounded-lg text-xs font-medium gap-1.5 transition-colors cursor-pointer ${
+                                splitView
+                                    ? "border-orange-500/50 bg-orange-500/10 text-orange-600 dark:text-orange-400"
+                                    : "border-border bg-background hover:bg-muted/60 text-muted-foreground hover:text-foreground"
+                            }`}
                             onClick={() => {
-                                setPage((p) => Math.max(1, p - 1));
-                                setExpandedRowIdx(null);
+                                setSplitView((prev) => {
+                                    const next = !prev;
+                                    if (next && !splitRunId && contactRuns.length > 0) {
+                                        setSplitRunId(contactRuns[0].id);
+                                    }
+                                    return next;
+                                });
                             }}
+                            title="Toggle wide-screen split preview"
                         >
-                            Previous
-                        </Button>
-                        <span className="px-2 tabular-nums">
-                            {safePage.toLocaleString()} / {totalPages.toLocaleString()}
-                        </span>
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-xs"
-                            disabled={safePage >= totalPages}
-                            onClick={() => {
-                                setPage((p) => Math.min(totalPages, p + 1));
-                                setExpandedRowIdx(null);
-                            }}
-                        >
-                            Next
+                            <PanelRight className="h-3.5 w-3.5" />
+                            <span>Split</span>
                         </Button>
                         <Button
+                            type="button"
                             size="sm"
                             variant="outline"
-                            className="h-7 text-xs"
-                            disabled={safePage >= totalPages}
-                            onClick={() => {
-                                setPage(totalPages);
-                                setExpandedRowIdx(null);
-                            }}
+                            className="group h-7 px-2.5 rounded-lg border-border bg-background hover:bg-muted/60 text-xs font-medium text-foreground/85 hover:text-foreground gap-1.5 transition-all cursor-pointer"
+                            onClick={() => void loadData()}
+                            disabled={loading}
+                            title="Refresh Contacts"
                         >
-                            Last
+                            {loading ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                            ) : (
+                                <RefreshCw className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-300 group-hover:rotate-45" />
+                            )}
+                            <span>{loading ? "Refreshing" : "Refresh"}</span>
                         </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2.5 rounded-lg border-border bg-background hover:bg-muted/60 text-xs font-medium gap-1.5 cursor-pointer"
+                            onClick={handleExportCsv}
+                            disabled={filteredContacts.length === 0}
+                            title="Export contacts CSV"
+                        >
+                            <Download className="h-3.5 w-3.5" />
+                            <span>Export</span>
+                        </Button>
+                        {extraDockSlot}
                     </div>
                 </div>
-            )}
+            </div>
             <RunDetailSheet
                 open={Boolean(inspectedRun)}
                 onOpenChange={(next) => {

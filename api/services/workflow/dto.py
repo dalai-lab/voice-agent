@@ -1,6 +1,10 @@
 from enum import Enum
 from typing import Any, Literal, Union
 
+from api.schemas.workflow_configurations import (
+    MAX_TURN_SILENCE_TIMEOUT_SECS,
+    MIN_TURN_SILENCE_TIMEOUT_SECS,
+)
 from api.services.integrations import (
     all_packages,
 )
@@ -114,6 +118,21 @@ class _PromptedNodeDataMixin(BaseModel):
         display_name="Allow Interruption",
         description="When true, the user can interrupt the agent mid-utterance.",
     )
+    turn_silence_timeout_secs: float | None = spec_field(
+        default=None,
+        ge=MIN_TURN_SILENCE_TIMEOUT_SECS,
+        le=MAX_TURN_SILENCE_TIMEOUT_SECS,
+        min_value=MIN_TURN_SILENCE_TIMEOUT_SECS,
+        max_value=MAX_TURN_SILENCE_TIMEOUT_SECS,
+        ui_type=PropertyType.number,
+        display_name="Silence Timeout (sec)",
+        description=(
+            "Optional per-node silence timeout before ending the user's turn "
+            f"({MIN_TURN_SILENCE_TIMEOUT_SECS}–{MAX_TURN_SILENCE_TIMEOUT_SECS}s). "
+            "Leave blank to use the workflow's default Turn Detection setting."
+        ),
+        placeholder="Workflow default",
+    )
     add_global_prompt: bool = spec_field(
         default=True,
         ui_type=PropertyType.boolean,
@@ -123,6 +142,13 @@ class _PromptedNodeDataMixin(BaseModel):
             "node's prompt at runtime."
         ),
     )
+
+    @field_validator("turn_silence_timeout_secs", mode="before")
+    @classmethod
+    def _coerce_empty_silence_timeout(cls, v: Any) -> Any:
+        if v == "":
+            return None
+        return v
 
 
 class _ExtractionNodeDataMixin(BaseModel):
@@ -208,6 +234,7 @@ class _ToolDocumentRefsMixin(BaseModel):
         "greeting_recording_id",
         "prompt",
         "allow_interrupt",
+        "turn_silence_timeout_secs",
         "add_global_prompt",
         "delayed_start",
         "delayed_start_duration",
@@ -384,6 +411,7 @@ class StartCallNodeData(
         "name",
         "prompt",
         "allow_interrupt",
+        "turn_silence_timeout_secs",
         "add_global_prompt",
         "extraction_enabled",
         "extraction_prompt",
@@ -457,6 +485,7 @@ class AgentNodeData(
         "prompt",
         "allow_interrupt",
         "add_global_prompt",
+        "turn_silence_timeout_secs",
         "extraction_enabled",
         "extraction_prompt",
         "extraction_variables",
@@ -578,6 +607,7 @@ class EndCallNodeData(
             ),
         },
         "allow_interrupt": {"spec_exclude": True},
+        "turn_silence_timeout_secs": {"spec_exclude": True},
         "add_global_prompt": {"spec_exclude": True},
     },
 )

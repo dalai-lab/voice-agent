@@ -93,6 +93,8 @@ export interface WorkflowRunsTableProps {
     hideHeader?: boolean;
     showFilters?: boolean;
     emptyMessage?: string;
+    onSplitChange?: (open: boolean) => void;
+    extraDockSlot?: React.ReactNode;
     /**
      * Controls visibility of the Usage column.
      * Defaulted to false per design preference: HIDE USAGE COLUMN DONT REMOVE.
@@ -221,6 +223,8 @@ export function WorkflowRunsTable({
     isAdmin: isAdminProp,
     postCallSchema,
     defaultView,
+    onSplitChange,
+    extraDockSlot,
 }: WorkflowRunsTableProps) {
     const router = useRouter();
     const [selectedRowId, setSelectedRowId] = useState<number | null>(null);
@@ -258,6 +262,10 @@ export function WorkflowRunsTable({
     }, [sidebarCollapsed]);
 
     useEffect(() => {
+        onSplitChange?.(splitView);
+    }, [splitView, onSplitChange]);
+
+    useEffect(() => {
         if (splitView) {
             setSplitMounted(true);
             let raf2 = 0;
@@ -284,15 +292,15 @@ export function WorkflowRunsTable({
             const headers = container.querySelectorAll<HTMLElement>('[data-date-section]');
             let current: string | null = null;
             headers.forEach((el) => {
-                if (el.getBoundingClientRect().top <= 0) {
+                if (el.getBoundingClientRect().bottom <= 0) {
                     current = el.getAttribute('data-date-section');
                 }
             });
             setActiveDateSection(current);
         };
-        window.addEventListener('scroll', updateStickyDate, { passive: true });
+        window.addEventListener('scroll', updateStickyDate, { passive: true, capture: true });
         updateStickyDate();
-        return () => window.removeEventListener('scroll', updateStickyDate);
+        return () => window.removeEventListener('scroll', updateStickyDate, { capture: true });
     }, [runs, activeTab]);
 
     const toggleRowExpand = (e: React.MouseEvent, runId: number) => {
@@ -540,7 +548,7 @@ export function WorkflowRunsTable({
                 <PanelRight className="h-3.5 w-3.5" />
                 <span>Split</span>
             </Button>
-            {!hideHeader && onReload && (
+            {onReload && (
                 <Button
                     variant="outline"
                     size="sm"
@@ -607,6 +615,7 @@ export function WorkflowRunsTable({
                     </div>
                 )}
             </div>
+            {extraDockSlot}
         </div>
     );
 

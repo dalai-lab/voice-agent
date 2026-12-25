@@ -15,9 +15,11 @@ interface CampaignRunsProps {
     workflowId: number;
     searchParams?: URLSearchParams;
     campaignState?: string;
+    onSplitChange?: (open: boolean) => void;
+    extraDockSlot?: React.ReactNode;
 }
 
-export function CampaignRuns({ campaignId, workflowId, searchParams, campaignState }: CampaignRunsProps) {
+export function CampaignRuns({ campaignId, workflowId, searchParams, campaignState, onSplitChange, extraDockSlot }: CampaignRunsProps) {
     const router = useRouter();
     const { isAuthenticated } = useAuth();
     const [runs, setRuns] = useState<WorkflowRunResponseSchema[]>([]);
@@ -267,6 +269,8 @@ export function CampaignRuns({ campaignId, workflowId, searchParams, campaignSta
             onSort={handleSort}
             workflowId={workflowId}
             onReload={handleReload}
+            onSplitChange={onSplitChange}
+            extraDockSlot={extraDockSlot}
             hideHeader
             emptyMessage="No calls recorded for this campaign yet"
         />

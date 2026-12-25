@@ -4,6 +4,7 @@ import { format } from 'date-fns';
 import {
     ArrowLeft,
     ArrowUpRight,
+    BarChart3,
     Bot,
     CalendarIcon,
     Clock,
@@ -20,6 +21,7 @@ import {
     Search,
     ShieldCheck,
     SlidersHorizontal,
+    Users,
     X,
 } from 'lucide-react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
@@ -141,6 +143,9 @@ export function CampaignDetailContent({
     const [campaign, setCampaign] = useState<CampaignResponse | null>(null);
     const [isLoadingCampaign, setIsLoadingCampaign] = useState(true);
     const [mainView, setMainView] = useState<'calls' | 'contacts' | 'analytics'>('calls');
+    const [tableSplitOpen, setTableSplitOpen] = useState(false);
+    const [infoPopoverOpen, setInfoPopoverOpen] = useState(false);
+    const isSidebarAutoHidden = tableSplitOpen && mainView !== 'analytics';
     const [showAllLogs, setShowAllLogs] = useState(false);
 
     const [isExecutingAction, setIsExecutingAction] = useState(false);
@@ -867,225 +872,10 @@ export function CampaignDetailContent({
                 </div>
             </div>
 
-            {/* 2-Column Smart Workspace */}
-            <div className="grid grid-cols-1 lg:grid-cols-[1fr_268px] gap-5 items-start">
-                {/* Main Column: Progress + Calls / Contacts / Analytics */}
-                <div className="space-y-6 min-w-0">
-                    {/* Segmented Health & Progress Card */}
-                    <div className="rounded-lg border border-border bg-card overflow-hidden divide-y divide-border">
-                        <div className="p-5 space-y-3">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex items-center gap-2">
-                                    <span className="text-sm font-medium text-foreground">
-                                        Outreach Progress
-                                    </span>
-                                    {activeCount > 0 && (
-                                        <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/10 border border-orange-500/20 px-2 py-0.5 text-[11px] font-medium text-orange-600 dark:text-orange-400">
-                                            <span className="h-1.5 w-1.5 rounded-full bg-orange-500 animate-[pulse_3s_ease-in-out_infinite]" />
-                                            {activeCount} live
-                                        </span>
-                                    )}
-                                </div>
-                                <span className="text-sm font-semibold tabular-nums text-foreground">
-                                    {overallPct}%
-                                </span>
-                            </div>
-
-                            {/* Segmented Bar */}
-                            <div className="h-3.5 w-full rounded-lg border border-border/60 bg-muted/70 p-0.5 overflow-hidden flex gap-0.5">
-                                {connectedPct > 0 && (
-                                    <div
-                                        className="h-full rounded-[5px] bg-emerald-500 transition-all duration-300"
-                                        style={{ width: `${connectedPct}%` }}
-                                    />
-                                )}
-                                {activePct > 0 && (
-                                    <div
-                                        className="h-full rounded-[5px] bg-sky-500 animate-[pulse_3s_ease-in-out_infinite] transition-all duration-300"
-                                        style={{ width: `${activePct}%` }}
-                                    />
-                                )}
-                                {retriesPct > 0 && (
-                                    <div
-                                        className="h-full rounded-[5px] bg-amber-500 transition-all duration-300"
-                                        style={{ width: `${retriesPct}%` }}
-                                    />
-                                )}
-                                {unreachedPct > 0 && (
-                                    <div
-                                        className="h-full rounded-[5px] bg-rose-500 transition-all duration-300"
-                                        style={{ width: `${unreachedPct}%` }}
-                                    />
-                                )}
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground">
-                                <span className="inline-flex items-center gap-1.5">
-                                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                                    Answered ({connectedContacts})
-                                </span>
-                                {activeCount > 0 && (
-                                    <span className="inline-flex items-center gap-1.5">
-                                        <span className="h-2 w-2 rounded-full bg-sky-500" />
-                                        In Progress ({activeCount})
-                                    </span>
-                                )}
-                                {retriesInCooldown > 0 && (
-                                    <span className="inline-flex items-center gap-1.5">
-                                        <span className="h-2 w-2 rounded-full bg-amber-500" />
-                                        Retry Queued ({retriesInCooldown})
-                                    </span>
-                                )}
-                                <span className="inline-flex items-center gap-1.5">
-                                    <span className="h-2 w-2 rounded-full bg-rose-500" />
-                                    Unreached ({unreachedContacts})
-                                </span>
-                                <span className="inline-flex items-center gap-1.5">
-                                    <span className="h-2 w-2 rounded-full bg-muted-foreground/30" />
-                                    Remaining ({remainingContacts})
-                                </span>
-                            </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border">
-                            <div className="p-4 space-y-0.5">
-                                <span className="text-xs text-muted-foreground">Total contacts</span>
-                                <p className="text-xl font-semibold tabular-nums text-foreground">
-                                    {totalContacts.toLocaleString()}
-                                </p>
-                                <p className="text-[11px] text-muted-foreground tabular-nums">
-                                    {resolvedContacts.toLocaleString()} finished
-                                </p>
-                            </div>
-                            <div className="p-4 space-y-0.5">
-                                <span className="text-xs text-muted-foreground">Answered</span>
-                                <p className="text-xl font-semibold tabular-nums text-foreground">
-                                    {connectedContacts.toLocaleString()}
-                                </p>
-                                <p className="text-[11px] text-muted-foreground tabular-nums">
-                                    {retriesInCooldown > 0 ? `${retriesInCooldown} in retry queue` : 'Unique contacts'}
-                                </p>
-                            </div>
-                            <div className="p-4 space-y-0.5">
-                                <span className="text-xs text-muted-foreground">Unreached</span>
-                                <p className="text-xl font-semibold tabular-nums text-foreground">
-                                    {unreachedContacts.toLocaleString()}
-                                </p>
-                                <p className="text-[11px] text-muted-foreground tabular-nums">
-                                    {failedDials} failed · {unansweredDials} unanswered
-                                </p>
-                            </div>
-                            <div className="p-4 space-y-0.5">
-                                <span className="text-xs text-muted-foreground">Total dials</span>
-                                <p className="text-xl font-semibold tabular-nums text-foreground">
-                                    {totalDials.toLocaleString()}
-                                </p>
-                                <p className="text-[11px] text-muted-foreground tabular-nums">
-                                    {initialDials} initial · {retryAttempts} redials
-                                </p>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Live Status & Schedule Strip */}
-                    <div className="rounded-lg border border-border bg-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-                        <div className="flex flex-wrap items-center gap-5 tabular-nums">
-                            <div className="flex items-center gap-2">
-                                <span className={`h-2 w-2 rounded-full ${activeCount > 0 ? 'bg-orange-500 animate-pulse' : 'bg-zinc-400'}`} />
-                                <span className="text-muted-foreground">In-Flight:</span>
-                                <span className="font-semibold text-foreground">{activeCount}</span>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                                <span className="text-muted-foreground">Remaining:</span>
-                                <span className="font-semibold text-foreground">
-                                    {Math.max(0, totalContacts - resolvedContacts).toLocaleString()}
-                                </span>
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                                <span className="text-muted-foreground">Retries Queued:</span>
-                                <span className="font-semibold text-foreground">{retriesInCooldown}</span>
-                            </div>
-                            {(() => {
-                                const remaining = Math.max(0, totalContacts - resolvedContacts);
-                                const avgSec = (campaign as CampaignResponse & { avg_connected_duration_seconds?: number }).avg_connected_duration_seconds ?? 0;
-                                const concurrency = Math.max(1, campaign.max_concurrency ?? 1);
-                                if (remaining <= 0 || avgSec <= 0) return null;
-                                const etaMinutes = Math.max(1, Math.ceil((remaining * avgSec) / concurrency / 60));
-                                const etaLabel = etaMinutes >= 60
-                                    ? `~${Math.floor(etaMinutes / 60)}h ${etaMinutes % 60}m`
-                                    : `~${etaMinutes}m`;
-                                return (
-                                    <div className="flex items-center gap-1.5">
-                                        <span className="text-muted-foreground">Est. Remaining:</span>
-                                        <span className="font-semibold text-foreground">{etaLabel}</span>
-                                    </div>
-                                );
-                            })()}
-                        </div>
-                        <div className="flex items-center gap-1.5 text-muted-foreground">
-                            <span>Calling Hours:</span>
-                            <span className="font-medium text-foreground">
-                                {campaign.schedule_config?.enabled && campaign.schedule_config.slots?.length
-                                    ? `${campaign.schedule_config.slots.length} window${campaign.schedule_config.slots.length > 1 ? 's' : ''} (${organizationTimezone})`
-                                    : `24/7 (${organizationTimezone})`}
-                            </span>
-                        </div>
-                    </div>
-
-                    {/* Calls / Analytics Switcher */}
-                    <div className="space-y-4">
-                        <div className="border-b border-border flex items-center gap-6">
-                            {(
-                                [
-                                    { id: 'calls', label: 'Call History' },
-                                    { id: 'contacts', label: 'Contacts' },
-                                    { id: 'analytics', label: 'Performance Analytics' },
-                                ] as const
-                            ).map((tab) => {
-                                const active = mainView === tab.id;
-                                return (
-                                    <button
-                                        key={tab.id}
-                                        type="button"
-                                        onClick={() => setMainView(tab.id)}
-                                        className={`pb-2.5 text-xs font-medium transition-colors border-b-2 -mb-px cursor-pointer ${
-                                            active
-                                                ? 'border-orange-500 text-foreground'
-                                                : 'border-transparent text-muted-foreground hover:text-foreground'
-                                        }`}
-                                    >
-                                        {tab.label}
-                                    </button>
-                                );
-                            })}
-                        </div>
-
-                        {mainView === 'calls' ? (
-                            <CampaignRuns
-                                campaignId={campaignId}
-                                workflowId={campaign.workflow_id}
-                                searchParams={searchParams}
-                                campaignState={campaign.state}
-                            />
-                        ) : mainView === 'contacts' ? (
-                            <CampaignContacts
-                                campaignId={campaignId}
-                                workflowId={campaign.workflow_id}
-                                sourceType={campaign.source_type}
-                                campaignState={campaign.state}
-                            />
-                        ) : (
-                            <CampaignAnalytics
-                                campaignId={campaignId}
-                                campaign={campaign}
-                                showContactOutcomes
-                            />
-                        )}
-                    </div>
-                </div>
-
-                {/* Right Column: Controls, Setup & Activity Sidebar */}
-                <aside className="lg:sticky lg:top-6 space-y-3.5">
+            {/* 2-Column Smart Workspace (auto-hides right sidebar when Split Preview is open) */}
+            {(() => {
+                const sidebarCards = (
+                    <>
                     {/* Direct Primary Action Buttons */}
                     {(['created', 'running', 'paused', 'completed', 'failed'].includes(campaign.state)) && (
                         <div className="flex flex-col gap-2">
@@ -1338,8 +1128,273 @@ export function CampaignDetailContent({
                             </div>
                         )}
                     </div>
-                </aside>
+                    </>
+                );
+
+                return (
+            <div className={`grid grid-cols-1 gap-5 items-start ${isSidebarAutoHidden ? 'lg:grid-cols-1' : 'lg:grid-cols-[1fr_268px]'}`}>
+                {/* Main Column: Progress + Calls / Contacts / Analytics */}
+                <div className="space-y-6 min-w-0">
+                    {/* Segmented Health & Progress Card */}
+                    <div className="rounded-lg border border-border bg-card overflow-hidden divide-y divide-border">
+                        <div className="p-5 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <span className="text-sm font-medium text-foreground">
+                                        Outreach Progress
+                                    </span>
+                                    {activeCount > 0 && (
+                                        <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/10 border border-orange-500/20 px-2 py-0.5 text-[11px] font-medium text-orange-600 dark:text-orange-400">
+                                            <span className="h-1.5 w-1.5 rounded-full bg-orange-500 animate-[pulse_3s_ease-in-out_infinite]" />
+                                            {activeCount} live
+                                        </span>
+                                    )}
+                                </div>
+                                <span className="text-sm font-semibold tabular-nums text-foreground">
+                                    {overallPct}%
+                                </span>
+                            </div>
+
+                            {/* Segmented Bar */}
+                            <div className="h-3.5 w-full rounded-lg border border-border/60 bg-muted/70 p-0.5 overflow-hidden flex gap-0.5">
+                                {connectedPct > 0 && (
+                                    <div
+                                        className="h-full rounded-[5px] bg-emerald-500 transition-all duration-300"
+                                        style={{ width: `${connectedPct}%` }}
+                                    />
+                                )}
+                                {activePct > 0 && (
+                                    <div
+                                        className="h-full rounded-[5px] bg-sky-500 animate-[pulse_3s_ease-in-out_infinite] transition-all duration-300"
+                                        style={{ width: `${activePct}%` }}
+                                    />
+                                )}
+                                {retriesPct > 0 && (
+                                    <div
+                                        className="h-full rounded-[5px] bg-amber-500 transition-all duration-300"
+                                        style={{ width: `${retriesPct}%` }}
+                                    />
+                                )}
+                                {unreachedPct > 0 && (
+                                    <div
+                                        className="h-full rounded-[5px] bg-rose-500 transition-all duration-300"
+                                        style={{ width: `${unreachedPct}%` }}
+                                    />
+                                )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-4 text-[11px] text-muted-foreground">
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                                    Answered ({connectedContacts})
+                                </span>
+                                {activeCount > 0 && (
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <span className="h-2 w-2 rounded-full bg-sky-500" />
+                                        In Progress ({activeCount})
+                                    </span>
+                                )}
+                                {retriesInCooldown > 0 && (
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <span className="h-2 w-2 rounded-full bg-amber-500" />
+                                        Retry Queued ({retriesInCooldown})
+                                    </span>
+                                )}
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="h-2 w-2 rounded-full bg-rose-500" />
+                                    Unreached ({unreachedContacts})
+                                </span>
+                                <span className="inline-flex items-center gap-1.5">
+                                    <span className="h-2 w-2 rounded-full bg-muted-foreground/30" />
+                                    Remaining ({remainingContacts})
+                                </span>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border">
+                            <div className="p-4 space-y-0.5">
+                                <span className="text-xs text-muted-foreground">Total contacts</span>
+                                <p className="text-xl font-semibold tabular-nums text-foreground">
+                                    {totalContacts.toLocaleString()}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground tabular-nums">
+                                    {resolvedContacts.toLocaleString()} finished
+                                </p>
+                            </div>
+                            <div className="p-4 space-y-0.5">
+                                <span className="text-xs text-muted-foreground">Answered</span>
+                                <p className="text-xl font-semibold tabular-nums text-foreground">
+                                    {connectedContacts.toLocaleString()}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground tabular-nums">
+                                    {retriesInCooldown > 0 ? `${retriesInCooldown} in retry queue` : 'Unique contacts'}
+                                </p>
+                            </div>
+                            <div className="p-4 space-y-0.5">
+                                <span className="text-xs text-muted-foreground">Unreached</span>
+                                <p className="text-xl font-semibold tabular-nums text-foreground">
+                                    {unreachedContacts.toLocaleString()}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground tabular-nums">
+                                    {failedDials} failed · {unansweredDials} unanswered
+                                </p>
+                            </div>
+                            <div className="p-4 space-y-0.5">
+                                <span className="text-xs text-muted-foreground">Total dials</span>
+                                <p className="text-xl font-semibold tabular-nums text-foreground">
+                                    {totalDials.toLocaleString()}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground tabular-nums">
+                                    {initialDials} initial · {retryAttempts} redials
+                                </p>
+                            </div>
+                        </div>
+
+                        {/* Live Status & Schedule Footer (unified inside Progress card) */}
+                        <div className="bg-muted/20 px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div className="flex flex-wrap items-center gap-5 tabular-nums">
+                            <div className="flex items-center gap-2">
+                                <span className={`h-2 w-2 rounded-full ${activeCount > 0 ? 'bg-orange-500 animate-pulse' : 'bg-zinc-400'}`} />
+                                <span className="text-muted-foreground">In-Flight:</span>
+                                <span className="font-semibold text-foreground">{activeCount}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                                <span className="text-muted-foreground">Remaining:</span>
+                                <span className="font-semibold text-foreground">
+                                    {Math.max(0, totalContacts - resolvedContacts).toLocaleString()}
+                                </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                                <span className="text-muted-foreground">Retries Queued:</span>
+                                <span className="font-semibold text-foreground">{retriesInCooldown}</span>
+                            </div>
+                            {(() => {
+                                const remaining = Math.max(0, totalContacts - resolvedContacts);
+                                const avgSec = (campaign as CampaignResponse & { avg_connected_duration_seconds?: number }).avg_connected_duration_seconds ?? 0;
+                                const concurrency = Math.max(1, campaign.max_concurrency ?? 1);
+                                if (remaining <= 0 || avgSec <= 0) return null;
+                                const etaMinutes = Math.max(1, Math.ceil((remaining * avgSec) / concurrency / 60));
+                                const etaLabel = etaMinutes >= 60
+                                    ? `~${Math.floor(etaMinutes / 60)}h ${etaMinutes % 60}m`
+                                    : `~${etaMinutes}m`;
+                                return (
+                                    <div className="flex items-center gap-1.5">
+                                        <span className="text-muted-foreground">Est. Remaining:</span>
+                                        <span className="font-semibold text-foreground">{etaLabel}</span>
+                                    </div>
+                                );
+                            })()}
+                        </div>
+                        <div className="flex items-center gap-1.5 text-muted-foreground">
+                            <span>Calling Hours:</span>
+                            <span className="font-medium text-foreground">
+                                {campaign.schedule_config?.enabled && campaign.schedule_config.slots?.length
+                                    ? `${campaign.schedule_config.slots.length} window${campaign.schedule_config.slots.length > 1 ? 's' : ''} (${organizationTimezone})`
+                                    : `24/7 (${organizationTimezone})`}
+                            </span>
+                        </div>
+                    </div>
+                    </div>
+
+                    {/* Calls / Analytics Switcher */}
+                    <div className="space-y-4">
+                        <div className="inline-flex items-center gap-1 rounded-lg bg-muted/75 p-1 border border-border/70">
+                            {(
+                                [
+                                    { id: 'calls', label: 'Call History', icon: PhoneCall },
+                                    { id: 'contacts', label: 'Contacts', icon: Users },
+                                    { id: 'analytics', label: 'Performance Analytics', icon: BarChart3 },
+                                ] as const
+                            ).map((tab) => {
+                                const active = mainView === tab.id;
+                                const Icon = tab.icon;
+                                return (
+                                    <button
+                                        key={tab.id}
+                                        type="button"
+                                        onClick={() => setMainView(tab.id)}
+                                        className={`inline-flex items-center gap-1.5 h-7 px-3 rounded-md text-xs transition-all cursor-pointer whitespace-nowrap ${
+                                            active
+                                                ? 'bg-orange-500 text-white font-semibold shadow-xs'
+                                                : 'text-muted-foreground hover:text-foreground hover:bg-background/70 font-medium'
+                                        }`}
+                                    >
+                                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                                        <span>{tab.label}</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        {(() => {
+                            const campaignDockActions = isSidebarAutoHidden ? (
+                                <div className="relative">
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        onClick={() => setInfoPopoverOpen((prev) => !prev)}
+                                        className={`h-7 px-2.5 rounded-lg text-xs font-semibold gap-1.5 cursor-pointer transition-all shadow-xs bg-orange-500 hover:bg-orange-600 text-white ${
+                                            infoPopoverOpen ? 'ring-2 ring-orange-500/35 bg-orange-600' : ''
+                                        }`}
+                                    >
+                                        <SlidersHorizontal className="h-3 w-3" />
+                                        <span>Info</span>
+                                    </Button>
+                                    {infoPopoverOpen && (
+                                        <>
+                                            <div
+                                                className="fixed inset-0 z-40 bg-transparent"
+                                                onClick={() => setInfoPopoverOpen(false)}
+                                            />
+                                            <div className="absolute bottom-full right-0 mb-2.5 w-[310px] rounded-xl border border-border bg-popover/98 backdrop-blur-xl shadow-[0_16px_44px_-8px_rgba(0,0,0,0.22)] dark:shadow-[0_18px_50px_rgba(0,0,0,0.85)] p-3 text-left z-50 animate-in fade-in-0 zoom-in-95 duration-150">
+                                                <div className="max-h-[68vh] overflow-y-auto space-y-3 pr-0.5">
+                                                    {sidebarCards}
+                                                </div>
+                                                <div className="absolute -bottom-1.5 right-5 h-3 w-3 rotate-45 border-r border-b border-border bg-popover/98" />
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
+                            ) : undefined;
+
+                            return mainView === 'calls' ? (
+                                <CampaignRuns
+                                    campaignId={campaignId}
+                                    workflowId={campaign.workflow_id}
+                                    searchParams={searchParams}
+                                    campaignState={campaign.state}
+                                    onSplitChange={setTableSplitOpen}
+                                    extraDockSlot={campaignDockActions}
+                                />
+                            ) : mainView === 'contacts' ? (
+                                <CampaignContacts
+                                    campaignId={campaignId}
+                                    workflowId={campaign.workflow_id}
+                                    sourceType={campaign.source_type}
+                                    campaignState={campaign.state}
+                                    onSplitChange={setTableSplitOpen}
+                                    extraDockSlot={campaignDockActions}
+                                />
+                            ) : (
+                                <CampaignAnalytics
+                                    campaignId={campaignId}
+                                    campaign={campaign}
+                                    showContactOutcomes
+                                />
+                            );
+                        })()}
+                    </div>
+                </div>
+
+                {/* Right Column: Controls, Setup & Activity Sidebar */}
+                {!isSidebarAutoHidden && (
+                    <aside className="lg:sticky lg:top-6 space-y-3.5">
+                        {sidebarCards}
+                    </aside>
+                )}
             </div>
+                );
+            })()}
 
             {/* Redial Dialog */}
             <Dialog open={isRedialDialogOpen} onOpenChange={setIsRedialDialogOpen}>

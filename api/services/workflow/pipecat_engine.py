@@ -3,6 +3,11 @@ from typing import TYPE_CHECKING, Any, Literal, Optional, Union
 
 from api.db import db_client
 from api.enums import ToolCategory
+from api.schemas.workflow_configurations import (
+    DEFAULT_TURN_SILENCE_TIMEOUT_SECS,
+    MAX_TURN_SILENCE_TIMEOUT_SECS,
+    MIN_TURN_SILENCE_TIMEOUT_SECS,
+)
 from api.services.pipecat.audio_playback import play_audio
 from api.services.workflow.workflow_graph import Node, WorkflowGraph
 from pipecat.adapters.schemas.tools_schema import ToolsSchema
@@ -91,6 +96,9 @@ class PipecatEngine:
         enable_dtmf: bool = False,
         cross_node_variable_injection_enabled: bool = False,
         pipeline_metrics_aggregator: Any | None = None,
+        base_turn_silence_timeout_secs: float = DEFAULT_TURN_SILENCE_TIMEOUT_SECS,
+        stack_tier: str | None = None,
+        silence_timeout_callback: Callable[[float], None] | None = None,
     ):
         self.task = task
         self.llm = llm
@@ -109,6 +117,9 @@ class PipecatEngine:
         self._call_context_vars = call_context_vars
         self._workflow_run_id = workflow_run_id
         self._node_transition_callback = node_transition_callback
+        self._base_turn_silence_timeout_secs: float = float(base_turn_silence_timeout_secs)
+        self._stack_tier: str | None = stack_tier
+        self._silence_timeout_callback: Callable[[float], None] | None = silence_timeout_callback
         self._initialized = False
         self._call_disposed = False
         self._current_node: Node | None = None
@@ -815,6 +826,31 @@ class PipecatEngine:
         )
         await self._update_llm_context(system_prompt, functions)
 
+    def set_silence_timeout_callback(
+        self,
+        callback: Callable[[float], None] | None,
+        *,
+        base_turn_silence_timeout_secs: float | None = None,
+        stack_tier: str | None = None,
+    ) -> None:
+        """Attach runtime callback invoked on node transitions to update silence timeout."""
+        self._silence_timeout_callback = callback
+        if base_turn_silence_timeout_secs is not None:
+            self._base_turn_silence_timeout_secs = float(base_turn_silence_timeout_secs)
+        if stack_tier is not None:
+            self._stack_tier = stack_tier
+
+    def _resolve_node_silence_timeout(self, node: Node) -> float:
+        """Resolve effective turn silence timeout for a node, preserving bounds and tier floors."""
+        raw = getattr(node, "turn_silence_timeout_secs", None)
+        effective = float(raw) if raw is not None else self._base_turn_silence_timeout_secs
+        if self._stack_tier == "standard":
+            effective = max(effective, 1.2)
+        return max(
+            MIN_TURN_SILENCE_TIMEOUT_SECS,
+            min(MAX_TURN_SILENCE_TIMEOUT_SECS, effective),
+        )
+
     async def set_node(self, node_id: str, emit_transition_event: bool = True):
         """
         Simplified set_node implementation according to v2 PRD.
@@ -837,6 +873,13 @@ class PipecatEngine:
 
         # Set current node for all nodes (including static ones) so STT mute filter works
         self._current_node = node
+
+        if self._silence_timeout_callback is not None:
+            try:
+                target_silence = self._resolve_node_silence_timeout(node)
+                self._silence_timeout_callback(target_silence)
+            except Exception as e:
+                logger.warning(f"Failed to update silence timeout for node '{node.name}': {e}")
 
         # Track visited nodes in gathered context for call tags
         nodes_visited = self._gathered_context.setdefault("nodes_visited", [])

@@ -1814,8 +1814,8 @@ export function RunDetailContent({
                                 />
                             )}
 
-                            {/* Live-Synced Conversation Flow Nodes */}
-                            {flowNodes.length > 0 && (
+                            {/* Live-Synced Conversation Flow Nodes (hidden per user request; kept intact) */}
+                            {false && flowNodes.length > 0 && (
                                 <CallFlowSyncCard
                                     nodes={flowNodes}
                                     edges={flowEdges}

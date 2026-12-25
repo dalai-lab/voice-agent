@@ -15,6 +15,7 @@ from api.schemas.workflow_configurations import (
     DEFAULT_TURN_START_MIN_WORDS,
     DEFAULT_TURN_START_STRATEGY,
     DEFAULT_USER_TURN_STOP_TIMEOUT,
+    MAX_USER_TURN_STOP_TIMEOUT,
     DEFAULT_VAD_CONFIDENCE,
     DEFAULT_VAD_MIN_VOLUME,
     DEFAULT_VAD_START_SECS,
@@ -1284,6 +1285,54 @@ async def _run_pipeline_impl(
         assistant_params=assistant_params,
         user_params=user_params,
         realtime_service_mode=is_realtime,
+    )
+
+    _raw_turn_silence = run_configs.get("turn_silence_timeout_secs")
+    _base_silence_secs = (
+        0.6
+        if is_realtime
+        else max(
+            float(
+                _raw_turn_silence
+                if _raw_turn_silence is not None
+                else DEFAULT_TURN_SILENCE_TIMEOUT_SECS
+            ),
+            1.2 if stack_tier == "standard" else 0.0,
+        )
+    )
+    _raw_smart_turn_stop = run_configs.get("smart_turn_stop_secs")
+    _smart_turn_stop_secs = float(
+        _raw_smart_turn_stop
+        if _raw_smart_turn_stop is not None
+        else DEFAULT_SMART_TURN_STOP_SECS
+    )
+
+    def _apply_node_silence_timeout(target_silence_secs: float) -> None:
+        user_controller = context_aggregator.user().user_turn_controller
+        stop_strategies = user_controller.user_turn_strategies.stop or []
+        has_turn_analyzer = any(
+            isinstance(s, TurnAnalyzerUserTurnStopStrategy) for s in stop_strategies
+        )
+        for s in stop_strategies:
+            if isinstance(s, TurnAnalyzerUserTurnStopStrategy):
+                s.user_speech_timeout = target_silence_secs
+            elif isinstance(s, SpeechTimeoutUserTurnStopStrategy):
+                if has_turn_analyzer:
+                    s.user_speech_timeout = max(
+                        target_silence_secs + 0.6, _smart_turn_stop_secs + 0.5
+                    )
+                else:
+                    s.user_speech_timeout = target_silence_secs
+        if not uses_external_turns and not is_realtime:
+            user_controller.user_turn_stop_timeout = min(
+                MAX_USER_TURN_STOP_TIMEOUT,
+                max(user_turn_stop_timeout, target_silence_secs + 0.8),
+            )
+
+    engine.set_silence_timeout_callback(
+        _apply_node_silence_timeout,
+        base_turn_silence_timeout_secs=_base_silence_secs,
+        stack_tier=stack_tier,
     )
 
     async def _logged_llm_text_frame_callback(text: str):

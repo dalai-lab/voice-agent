@@ -8,6 +8,8 @@ import {
     ChevronUp,
     Copy,
     Download,
+    FileSpreadsheet,
+    FileText,
     Loader2,
     Maximize2,
     Pause,
@@ -22,17 +24,31 @@ import {
     X,
 } from "lucide-react";
 
+import { toast } from "sonner";
+
 import {
+    downloadCampaignReportApiV1CampaignCampaignIdReportGet,
     getCampaignApiV1CampaignCampaignIdGet,
     getCampaignRunsApiV1CampaignCampaignIdRunsGet,
     getCampaignSourceDownloadUrlApiV1CampaignCampaignIdSourceDownloadUrlGet,
 } from "@/client/sdk.gen";
 import type { CampaignResponse, WorkflowRunResponseSchema } from "@/client/types.gen";
 import { Button } from "@/components/ui/button";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useOrgConfig } from "@/context/OrgConfigContext";
 import { useOrganizationTimezone } from "@/hooks/useOrganizationTimezone";
 import { useAuth } from "@/lib/auth";
+import { openCampaignExecutivePdfReport } from "@/lib/campaignPdfReport";
 import { parseCsvPreview, type CsvPreviewData } from "@/lib/csvPreview";
+import { fetchUsageByRuns } from "@/lib/usageCost";
 import { formatDate, formatDateTime } from "@/lib/dateTime";
 import {
     getDispositionBadge,
@@ -91,6 +107,7 @@ export function CampaignSplitPane({
     onClose,
 }: CampaignSplitPaneProps) {
     const { getAccessToken } = useAuth();
+    const { orgContext } = useOrgConfig();
     const organizationTimezone = useOrganizationTimezone();
 
     const [activeTab, setActiveTab] = useState<"calls" | "contacts" | "insights">("calls");
@@ -188,6 +205,97 @@ export function CampaignSplitPane({
             if (downloadUrl) {
                 window.open(downloadUrl, "_blank", "noopener,noreferrer");
             }
+        } finally {
+            setDownloadingCsv(false);
+        }
+    };
+
+    const handleDownloadCsvReport = async () => {
+        setDownloadingCsv(true);
+        try {
+            const accessToken = await getAccessToken();
+            const response = await downloadCampaignReportApiV1CampaignCampaignIdReportGet({
+                path: { campaign_id: campaign.id },
+                query: {},
+                headers: { Authorization: `Bearer ${accessToken}` },
+                parseAs: "blob",
+            });
+            if (response.data) {
+                const blob = response.data as Blob;
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `campaign_${campaign.id}_report.csv`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.URL.revokeObjectURL(url);
+                toast.success("CSV report downloaded");
+            } else {
+                toast.error("Failed to download report");
+            }
+        } catch {
+            toast.error("Failed to download report");
+        } finally {
+            setDownloadingCsv(false);
+        }
+    };
+
+    const handleDownloadPdfReport = async () => {
+        setDownloadingCsv(true);
+        try {
+            const firstRes = await getCampaignRunsApiV1CampaignCampaignIdRunsGet({
+                path: { campaign_id: campaign.id },
+                query: { page: 1, limit: 100 },
+            });
+            let allRuns = (firstRes.data?.runs || []) as unknown as WorkflowRunResponseSchema[];
+            const totalPages = firstRes.data?.total_pages || 1;
+            for (let start = 2; start <= totalPages; start += 5) {
+                const end = Math.min(totalPages, start + 4);
+                const batch = await Promise.all(
+                    Array.from({ length: end - start + 1 }, (_, i) =>
+                        getCampaignRunsApiV1CampaignCampaignIdRunsGet({
+                            path: { campaign_id: campaign.id },
+                            query: { page: start + i, limit: 100 },
+                        })
+                    )
+                );
+                for (const r of batch) {
+                    if (r.data?.runs) {
+                        allRuns = allRuns.concat(r.data.runs as unknown as WorkflowRunResponseSchema[]);
+                    }
+                }
+            }
+
+            let totalSpendPaise: number | null = null;
+            let chargedRunsCount: number | null = null;
+            if (orgContext?.organization_id && allRuns.length > 0) {
+                try {
+                    const usage = await fetchUsageByRuns(
+                        orgContext.organization_id,
+                        allRuns.map((r) => r.id)
+                    );
+                    if (usage) {
+                        totalSpendPaise = usage.total_spend_paise;
+                        chargedRunsCount = usage.charged_runs_count;
+                    }
+                } catch {
+                    // optional spend enrichment
+                }
+            }
+
+            openCampaignExecutivePdfReport({
+                campaignId: campaign.id,
+                campaignName: effectiveCampaign.name,
+                workflowName: effectiveCampaign.workflow_name || "",
+                totalContacts: effectiveCampaign.total_rows || 0,
+                runs: allRuns,
+                totalSpendPaise,
+                chargedRunsCount,
+                timezone: organizationTimezone,
+            });
+        } catch {
+            toast.error("Failed to generate PDF report");
         } finally {
             setDownloadingCsv(false);
         }
@@ -495,17 +603,39 @@ export function CampaignSplitPane({
                         >
                             <Copy className="h-3 w-3" />
                         </Button>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            disabled={downloadingCsv}
-                            onClick={() => void handleDownloadCsv()}
-                            className="h-6.5 w-6.5 cursor-pointer"
-                            title="Download source CSV"
-                        >
-                            {downloadingCsv ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
-                        </Button>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="icon"
+                                    disabled={downloadingCsv}
+                                    className="h-6.5 w-6.5 cursor-pointer"
+                                    title="Export report or source CSV"
+                                >
+                                    {downloadingCsv ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-48">
+                                <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                                    Export &amp; Downloads
+                                </DropdownMenuLabel>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem onClick={() => void handleDownloadPdfReport()} className="text-xs gap-2 cursor-pointer">
+                                    <FileText className="h-3.5 w-3.5 text-orange-500" />
+                                    <span>Executive PDF Report</span>
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => void handleDownloadCsvReport()} className="text-xs gap-2 cursor-pointer">
+                                    <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                                    <span>CSV Report</span>
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem onClick={() => void handleDownloadCsv()} className="text-xs gap-2 cursor-pointer">
+                                    <Download className="h-3.5 w-3.5 text-muted-foreground" />
+                                    <span>Source Contacts CSV</span>
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
                     </div>
                 </div>
             </div>

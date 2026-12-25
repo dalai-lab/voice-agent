@@ -85,6 +85,126 @@ function isLikelyPhone(raw: string): boolean {
   return /^\d{7,15}$/.test(digits);
 }
 
+export function validatePhoneColumn(
+  rawRows: string[][],
+  phoneColumnIndex: number
+): {
+  validCount: number;
+  invalidCount: number;
+  missingPlusCount: number;
+  duplicateCount: number;
+  invalidRowIndices: Set<number>;
+} {
+  let validCount = 0;
+  let invalidCount = 0;
+  let missingPlusCount = 0;
+  let duplicateCount = 0;
+  const seen = new Set<string>();
+  const invalidRowIndices = new Set<number>();
+
+  if (phoneColumnIndex < 0) {
+    return { validCount, invalidCount, missingPlusCount, duplicateCount, invalidRowIndices };
+  }
+
+  rawRows.forEach((r, idx) => {
+    const rawPhone = (r[phoneColumnIndex] ?? '').trim();
+    if (!isLikelyPhone(rawPhone)) {
+      invalidCount += 1;
+      invalidRowIndices.add(idx);
+      return;
+    }
+    if (!rawPhone.startsWith('+')) {
+      missingPlusCount += 1;
+    }
+    const key = normalizePhone(rawPhone).replace(/^\+/, '');
+    if (seen.has(key)) {
+      duplicateCount += 1;
+    } else {
+      seen.add(key);
+    }
+    validCount += 1;
+  });
+
+  return { validCount, invalidCount, missingPlusCount, duplicateCount, invalidRowIndices };
+}
+
+function escapeCsvCell(value: string): string {
+  if (/[",\r\n]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+  return value;
+}
+
+/**
+ * Rewrite CSV headers & column selection according to explicit user mappings
+ * (`targetFieldName -> sourceHeaderName`).
+ */
+export function buildMappedCsvText(
+  rawText: string,
+  mappings: Record<string, string>,
+  keepUnmapped: boolean = true,
+  countryCodePrefix: string = ''
+): string {
+  const matrix = parseCsvMatrix(rawText);
+  if (matrix.length === 0) return rawText;
+
+  const sourceHeaders = matrix[0];
+  const sourceRows = matrix.slice(1);
+  const headerIndexMap = new Map<string, number>();
+  sourceHeaders.forEach((h, i) => {
+    if (!headerIndexMap.has(h)) headerIndexMap.set(h, i);
+  });
+
+  const outputColumns: Array<{ outHeader: string; sourceIdx: number }> = [];
+  const usedTargetNames = new Set<string>();
+  const mappedSourceHeaders = new Set<string>();
+
+  // 1. Mapped target fields (phone_number first if present)
+  const orderedTargets = Object.keys(mappings).sort((a, b) =>
+    a === 'phone_number' ? -1 : b === 'phone_number' ? 1 : 0
+  );
+  for (const target of orderedTargets) {
+    const cleanTarget = target.trim().toLowerCase();
+    const srcHeader = mappings[target];
+    if (!cleanTarget || !srcHeader) continue;
+    const srcIdx = headerIndexMap.get(srcHeader);
+    if (srcIdx === undefined || usedTargetNames.has(cleanTarget)) continue;
+    outputColumns.push({ outHeader: cleanTarget, sourceIdx: srcIdx });
+    usedTargetNames.add(cleanTarget);
+    mappedSourceHeaders.add(srcHeader);
+  }
+
+  // 2. Remaining unmapped columns (optional pass-through)
+  if (keepUnmapped) {
+    sourceHeaders.forEach((h, idx) => {
+      const normalized = h.trim().toLowerCase();
+      if (mappedSourceHeaders.has(h)) return;
+      if (usedTargetNames.has(normalized)) return;
+      outputColumns.push({ outHeader: h.trim(), sourceIdx: idx });
+      usedTargetNames.add(normalized);
+    });
+  }
+
+  const cleanPrefix = countryCodePrefix.trim();
+  const lines: string[] = [
+    outputColumns.map((c) => escapeCsvCell(c.outHeader)).join(','),
+    ...sourceRows.map((row) =>
+      outputColumns
+        .map((c) => {
+          let val = (row[c.sourceIdx] ?? '').trim();
+          if (c.outHeader === 'phone_number' && val && !val.startsWith('+') && cleanPrefix) {
+            const normalizedPrefix = cleanPrefix.startsWith('+') ? cleanPrefix : `+${cleanPrefix}`;
+            val = `${normalizedPrefix}${val.replace(/^0+/, '')}`;
+          }
+          return escapeCsvCell(val);
+        })
+        .join(',')
+    ),
+  ];
+
+  return lines.join('\n');
+}
+
 export function parseCsvPreview(text: string): CsvPreviewData {
   const matrix = parseCsvMatrix(text);
   if (matrix.length === 0) {

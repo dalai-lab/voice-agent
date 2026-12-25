@@ -10,6 +10,7 @@ import {
     createCampaignApiV1CampaignCreatePost,
     getCampaignApiV1CampaignCampaignIdGet,
     getCampaignDefaultsApiV1OrganizationsCampaignDefaultsGet,
+    getWorkflowApiV1WorkflowFetchWorkflowIdGet,
     getWorkflowsSummaryApiV1WorkflowSummaryGet,
     listTelephonyConfigurationsApiV1OrganizationsTelephonyConfigsGet,
 } from '@/client/sdk.gen';
@@ -48,6 +49,7 @@ export default function NewCampaignPage() {
 
     // Workflows state
     const [workflows, setWorkflows] = useState<WorkflowSummaryResponse[]>([]);
+    const [agentVariables, setAgentVariables] = useState<string[]>([]);
     const [isLoadingWorkflows, setIsLoadingWorkflows] = useState(true);
 
     // Telephony configurations state
@@ -401,6 +403,72 @@ export default function NewCampaignPage() {
     };
 
     const selectedWorkflow = workflows.find((w) => String(w.id) === selectedWorkflowId);
+
+    useEffect(() => {
+        if (!selectedWorkflowId || !user) {
+            setAgentVariables([]);
+            return;
+        }
+        let cancelled = false;
+        const SYSTEM_VARS = new Set([
+            'current_time',
+            'current_weekday',
+            'called_number',
+            'caller_number',
+            'phone_number',
+            'gathered_context',
+            'initial_context',
+        ]);
+        const regex = /\{\{\s*(?:initial_context\.)?([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:\|[^}]*)?\}\}/g;
+        const scanStrings = (val: unknown, found: Set<string>) => {
+            if (typeof val === 'string') {
+                let match: RegExpExecArray | null;
+                regex.lastIndex = 0;
+                while ((match = regex.exec(val)) !== null) {
+                    const varName = match[1];
+                    if (varName && !SYSTEM_VARS.has(varName)) {
+                        found.add(varName);
+                    }
+                }
+            } else if (Array.isArray(val)) {
+                val.forEach((item) => scanStrings(item, found));
+            } else if (val && typeof val === 'object') {
+                Object.values(val as Record<string, unknown>).forEach((v) => scanStrings(v, found));
+            }
+        };
+
+        (async () => {
+            try {
+                const accessToken = await getAccessToken();
+                const res = await getWorkflowApiV1WorkflowFetchWorkflowIdGet({
+                    headers: { Authorization: `Bearer ${accessToken}` },
+                    path: { workflow_id: parseInt(selectedWorkflowId, 10) },
+                });
+                if (cancelled) return;
+                const wf = res.data as Record<string, any> | undefined;
+                const found = new Set<string>();
+                const tplVars = wf?.template_context_variables;
+                if (tplVars && typeof tplVars === 'object') {
+                    Object.keys(tplVars).forEach((k) => {
+                        const clean = k.trim();
+                        if (clean && !SYSTEM_VARS.has(clean)) found.add(clean);
+                    });
+                }
+                const nodes = wf?.workflow_definition?.nodes;
+                if (Array.isArray(nodes)) {
+                    for (const node of nodes) {
+                        if (node?.data) scanStrings(node.data, found);
+                    }
+                }
+                setAgentVariables(Array.from(found));
+            } catch {
+                if (!cancelled) setAgentVariables([]);
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [selectedWorkflowId, user, getAccessToken]);
     const isReady = Boolean(campaignName && selectedWorkflowId && sourceId && selectedTelephonyConfigId);
 
     return (
@@ -533,6 +601,8 @@ export default function NewCampaignPage() {
                         <CsvUploadSelector
                             onFileUploaded={handleFileUploaded}
                             selectedFileName={selectedFileName}
+                            agentVariables={agentVariables}
+                            hasSelectedAgent={Boolean(selectedWorkflowId)}
                         />
                     </section>
 

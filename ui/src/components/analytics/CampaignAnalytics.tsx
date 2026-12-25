@@ -15,6 +15,7 @@ import {
 } from "@/lib/dispositionLabels";
 import { PeakHoursChart } from "@/components/analytics/BusinessCharts";
 import { ExtractionAndQaAnalytics } from "@/components/analytics/ExtractionAndQaAnalytics";
+import { Skeleton } from "@/components/ui/skeleton";
 
 const PALETTE = [
     "#f97316", // orange-500 (Talkar accent)
@@ -281,8 +282,38 @@ export function CampaignAnalytics({
     if (loading) {
         return (
             <div className="space-y-4">
-                <div className="h-24 rounded-lg border border-border bg-card animate-pulse" />
-                <div className="h-64 rounded-lg border border-border bg-card animate-pulse" />
+                <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border rounded-lg border border-border bg-card">
+                    {[1, 2, 3, 4].map((i) => (
+                        <div key={i} className="p-4 space-y-2">
+                            <Skeleton className="h-3 w-20" />
+                            <Skeleton className="h-6 w-16" />
+                            <Skeleton className="h-2.5 w-24" />
+                        </div>
+                    ))}
+                </div>
+                <div className="rounded-lg border border-border bg-card p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                        <Skeleton className="h-4 w-32" />
+                        <Skeleton className="h-7 w-28 rounded-md" />
+                    </div>
+                    {[1, 2, 3, 4, 5].map((i) => (
+                        <div key={i} className="space-y-1.5">
+                            <div className="flex justify-between">
+                                <Skeleton className="h-3 w-28" />
+                                <Skeleton className="h-3 w-12" />
+                            </div>
+                            <Skeleton className="h-2 w-full rounded-full" />
+                        </div>
+                    ))}
+                </div>
+                <div className="rounded-lg border border-border bg-card p-4 space-y-3">
+                    <Skeleton className="h-4 w-44" />
+                    <div className="h-32 flex items-end gap-2 pt-2">
+                        {[40, 65, 90, 55, 75, 45, 30, 60, 80, 50, 35, 25].map((h, i) => (
+                            <Skeleton key={i} className="flex-1 rounded-t-sm" style={{ height: `${h}%` }} />
+                        ))}
+                    </div>
+                </div>
             </div>
         );
     }

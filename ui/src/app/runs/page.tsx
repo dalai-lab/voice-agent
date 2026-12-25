@@ -8,26 +8,41 @@ import { WorkflowRunResponseSchema } from "@/client/types.gen";
 import { WorkflowRunsTable } from "@/components/workflow-runs";
 import { useAuth } from '@/lib/auth';
 import { decodeFiltersFromURL, encodeFiltersToURL } from "@/lib/filters";
+import { getSwrCache, setSwrCache } from "@/lib/swrCache";
 import { ActiveFilter, availableAttributes, FilterAttribute } from "@/types/filters";
+
+interface CachedRunsPage {
+    runs: WorkflowRunResponseSchema[];
+    totalPages: number;
+    totalCount: number;
+}
 
 function RunsView() {
     const router = useRouter();
     const searchParams = useSearchParams();
 
-    const [workflowRuns, setWorkflowRuns] = useState<WorkflowRunResponseSchema[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
     const [currentPage, setCurrentPage] = useState(() => {
         const pageParam = searchParams.get('page');
         return pageParam ? parseInt(pageParam, 10) : 1;
     });
-    const [totalPages, setTotalPages] = useState(1);
-    const [totalCount, setTotalCount] = useState(0);
+    const [activeTab, setActiveTab] = useState<'all' | 'completed' | 'in_progress' | 'telephony' | 'web'>('all');
+    const [sortBy, setSortBy] = useState<string | null>(() => searchParams.get('sort_by') || null);
+    const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>(() => searchParams.get('sort_order') === 'asc' ? 'asc' : 'desc');
+    const [activeFilters, setActiveFilters] = useState<ActiveFilter[]>(() => decodeFiltersFromURL(searchParams, availableAttributes));
+    const [appliedFilters, setAppliedFilters] = useState<ActiveFilter[]>(() => decodeFiltersFromURL(searchParams, availableAttributes));
+
+    const initialCacheKey = `runs_v1:${activeTab}:${currentPage}:${sortBy || ''}:${sortOrder}:${JSON.stringify(appliedFilters.map(f => ({ id: f.attribute.id, value: f.value })))}`;
+    const initialCached = getSwrCache<CachedRunsPage>(initialCacheKey);
+
+    const [workflowRuns, setWorkflowRuns] = useState<WorkflowRunResponseSchema[]>(initialCached?.runs ?? []);
+    const [loading, setLoading] = useState(!initialCached);
+    const [error, setError] = useState<string | null>(null);
+    const [totalPages, setTotalPages] = useState(initialCached?.totalPages ?? 1);
+    const [totalCount, setTotalCount] = useState(initialCached?.totalCount ?? 0);
     const [isExecutingFilters, setIsExecutingFilters] = useState(false);
     const [configuredAttributes, setConfiguredAttributes] = useState<FilterAttribute[]>(availableAttributes);
     const [autoRefresh, setAutoRefresh] = useState(true);
-    const [activeTab, setActiveTab] = useState<'all' | 'completed' | 'in_progress' | 'telephony' | 'web'>('all');
-    const restoredSnapshotRef = useRef(false);
+    const restoredSnapshotRef = useRef(Boolean(initialCached));
 
     useEffect(() => {
         if (typeof window === 'undefined' || restoredSnapshotRef.current) return;
@@ -62,15 +77,6 @@ function RunsView() {
     isExecutingFiltersRef.current = isExecutingFilters;
     const fetchSeqRef = useRef(0);
 
-    // Sort state (initialized from URL)
-    const [sortBy, setSortBy] = useState<string | null>(() => {
-        return searchParams.get('sort_by') || null;
-    });
-    const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>(() => {
-        const order = searchParams.get('sort_order');
-        return order === 'asc' ? 'asc' : 'desc';
-    });
-
     const { isAuthenticated } = useAuth();
 
     const [workflowsList, setWorkflowsList] = useState<Array<{ id: number; name: string; status: string }>>([]);
@@ -97,16 +103,6 @@ function RunsView() {
             })
             .catch(() => {});
     }, [isAuthenticated]);
-
-    // Initialize filters from URL
-    const [activeFilters, setActiveFilters] = useState<ActiveFilter[]>(() => {
-        return decodeFiltersFromURL(searchParams, availableAttributes);
-    });
-
-    // Applied filters are the ones actually used for fetching (only updated on Apply click)
-    const [appliedFilters, setAppliedFilters] = useState<ActiveFilter[]>(() => {
-        return decodeFiltersFromURL(searchParams, availableAttributes);
-    });
 
     const getEffectiveFilters = useCallback((filters: ActiveFilter[], tab: string): ActiveFilter[] => {
         const result = filters.filter((f) => f.attribute.id !== 'costRange');
@@ -148,11 +144,20 @@ function RunsView() {
     ) => {
         if (!isAuthenticated) return;
         const seq = ++fetchSeqRef.current;
+        const currentTab = tabParam ?? activeTab;
+        const cacheKey = `runs_v1:${currentTab}:${page}:${sortByParam || ''}:${sortOrderParam || 'desc'}:${JSON.stringify((filters || []).map(f => ({ id: f.attribute.id, value: f.value })))}`;
+        const cachedPage = getSwrCache<CachedRunsPage>(cacheKey);
+        const shouldShowLoader = !isBackground && !restoredSnapshotRef.current && !cachedPage;
         try {
-            if (!isBackground && !restoredSnapshotRef.current) {
+            if (cachedPage && !isBackground) {
+                setWorkflowRuns(cachedPage.runs);
+                setTotalPages(cachedPage.totalPages);
+                setTotalCount(cachedPage.totalCount);
+                setLoading(false);
+            }
+            if (shouldShowLoader) {
                 setLoading(true);
             }
-            const currentTab = tabParam ?? activeTab;
             const effectiveFilters = getEffectiveFilters(filters || appliedFilters, currentTab);
 
             // Prepare filter data for API
@@ -201,10 +206,19 @@ function RunsView() {
 
             if (response.data) {
                 const data = response.data as any;
-                setWorkflowRuns(data.runs || []);
-                setTotalPages(data.total_pages || 1);
-                setTotalCount(data.total_count || 0);
+                const nextRuns = data.runs || [];
+                const nextTotalPages = data.total_pages || 1;
+                const nextTotalCount = data.total_count || 0;
+                setWorkflowRuns(nextRuns);
+                setTotalPages(nextTotalPages);
+                setTotalCount(nextTotalCount);
                 setCurrentPage(data.page || 1);
+                const cacheKey = `runs_v1:${activeTab}:${page}:${sortByParam || ''}:${sortOrderParam || 'desc'}:${JSON.stringify((filters || []).map(f => ({ id: f.attribute.id, value: f.value })))}`;
+                setSwrCache<CachedRunsPage>(cacheKey, {
+                    runs: nextRuns,
+                    totalPages: nextTotalPages,
+                    totalCount: nextTotalCount,
+                });
             }
             setError(null);
         } catch (err) {
@@ -214,7 +228,7 @@ function RunsView() {
                 setError("Failed to load workflow runs");
             }
         } finally {
-            if (seq === fetchSeqRef.current && !isBackground) {
+            if (seq === fetchSeqRef.current && (!isBackground || shouldShowLoader)) {
                 setLoading(false);
             }
             if (seq === fetchSeqRef.current) {
@@ -332,7 +346,7 @@ function RunsView() {
     }, [fetchWorkflowRuns, currentPage, appliedFilters, sortBy, sortOrder]);
 
     return (
-        <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 bg-background text-foreground">
+        <div className="w-full px-4 sm:px-6 lg:px-10 py-5 space-y-4 bg-background text-foreground">
             <WorkflowRunsTable
                 runs={workflowRuns}
                 loading={loading}

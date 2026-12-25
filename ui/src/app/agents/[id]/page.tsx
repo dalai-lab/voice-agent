@@ -220,7 +220,7 @@ export default function CustomerAgentDetailPage() {
 
     if (overviewLoading) {
         return (
-            <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+            <div className="w-full px-4 sm:px-6 lg:px-10 py-8 space-y-6">
                 <div className="h-12 w-64 rounded-lg bg-muted/50 animate-pulse" />
                 <div className="h-24 rounded-lg border border-border bg-muted/30 animate-pulse" />
                 <div className="h-56 rounded-lg border border-border bg-muted/30 animate-pulse" />
@@ -230,7 +230,7 @@ export default function CustomerAgentDetailPage() {
 
     if (overviewError || !agent) {
         return (
-            <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            <div className="w-full px-4 sm:px-6 lg:px-10 py-8">
                 <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-4 text-xs font-medium text-destructive">
                     {overviewError || "Agent not found"}
                 </div>
@@ -241,7 +241,7 @@ export default function CustomerAgentDetailPage() {
     const isActive = agent.status === "active";
 
     return (
-        <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 bg-background text-foreground">
+        <div className="w-full px-4 sm:px-6 lg:px-10 py-8 space-y-8 bg-background text-foreground">
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
                 <div className="space-y-1.5 min-w-0">

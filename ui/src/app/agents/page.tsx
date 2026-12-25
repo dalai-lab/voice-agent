@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { client } from "@/client/client.gen";
 import { useAuth } from "@/lib/auth";
+import { getSwrCache, setSwrCache } from "@/lib/swrCache";
 
 interface AgentListItem {
     id: number;
@@ -24,8 +25,9 @@ interface AgentListItem {
 
 export default function CustomerAgentsPage() {
     const { isAuthenticated } = useAuth();
-    const [agents, setAgents] = useState<AgentListItem[]>([]);
-    const [loading, setLoading] = useState(true);
+    const cachedAgents = getSwrCache<AgentListItem[]>("agents_list_v1");
+    const [agents, setAgents] = useState<AgentListItem[]>(cachedAgents ?? []);
+    const [loading, setLoading] = useState(!cachedAgents);
     const [error, setError] = useState<string | null>(null);
     const [searchQuery, setSearchQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState<"all" | "active" | "setup">("all");
@@ -35,17 +37,19 @@ export default function CustomerAgentsPage() {
         let cancelled = false;
 
         async function loadAgents() {
+            const hasCache = Boolean(getSwrCache<AgentListItem[]>("agents_list_v1"));
             try {
-                setLoading(true);
+                if (!hasCache) setLoading(true);
                 const res = await client.get<AgentListItem[]>({
                     url: "/api/v1/workflow/fetch",
                 });
                 if (!cancelled && res.data) {
-                    const list = Array.isArray(res.data) ? res.data : [];
-                    setAgents(list.filter((a) => a.status !== "archived"));
+                    const list = (Array.isArray(res.data) ? res.data : []).filter((a) => a.status !== "archived");
+                    setAgents(list);
+                    setSwrCache("agents_list_v1", list);
                 }
             } catch (err: any) {
-                if (!cancelled) {
+                if (!cancelled && !hasCache) {
                     setError(err?.message || "Failed to load voice agents");
                 }
             } finally {
@@ -78,7 +82,7 @@ export default function CustomerAgentsPage() {
     }, [agents, searchQuery, statusFilter]);
 
     return (
-        <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 bg-background text-foreground">
+        <div className="w-full px-4 sm:px-6 lg:px-10 py-8 space-y-6 bg-background text-foreground">
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
                 <div className="space-y-1">

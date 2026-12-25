@@ -11,6 +11,8 @@ import {
     ChevronLeft,
     ChevronRight,
     Globe,
+    Loader2,
+    PanelRight,
     Phone,
     PhoneCall,
     RefreshCw,
@@ -22,7 +24,7 @@ import { WorkflowRunResponseSchema } from "@/client/types.gen";
 import { CallTypeCell } from "@/components/CallTypeCell";
 import { FilterBuilder } from "@/components/filters/FilterBuilder";
 import { MediaPreviewButton, MediaPreviewDialog } from "@/components/MediaPreviewDialog";
-import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import {
     Table,
@@ -41,6 +43,9 @@ import { useOrgConfig } from "@/context/OrgConfigContext";
 import { useTalkarCustomer } from "@/context/TalkarCustomerContext";
 import { fetchUsageByRuns, formatInrFromPaise } from "@/lib/usageCost";
 import { PciRowDrawer } from "./pci";
+import { RunDetailSheet } from "./RunDetailSheet";
+import { RunSplitPane } from "./RunSplitPane";
+import { useOptionalSidebar } from "@/components/ui/sidebar";
 
 export interface WorkflowRunsTableProps {
     // Data
@@ -230,9 +235,62 @@ export function WorkflowRunsTable({
     };
 
     const [expandedRowIds, setExpandedRowIds] = useState<Set<number>>(new Set());
+    const [inspectedRun, setInspectedRun] = useState<WorkflowRunResponseSchema | null>(null);
+    const sidebar = useOptionalSidebar();
+    const sidebarCollapsed = sidebar?.state === "collapsed";
+    const [splitView, setSplitView] = useState(() => sidebarCollapsed);
+    const [splitMounted, setSplitMounted] = useState(() => sidebarCollapsed);
+    const [splitOpenAnim, setSplitOpenAnim] = useState(() => sidebarCollapsed);
+    const [splitRunId, setSplitRunId] = useState<number | null>(null);
+    const prevSidebarCollapsedRef = React.useRef<boolean>(sidebarCollapsed);
     const [activeDateSection, setActiveDateSection] = useState<string | null>(null);
     const tableScrollRef = React.useRef<HTMLDivElement>(null);
     const organizationTimezone = useOrganizationTimezone();
+
+    useEffect(() => {
+        if (prevSidebarCollapsedRef.current !== sidebarCollapsed) {
+            prevSidebarCollapsedRef.current = sidebarCollapsed;
+            setSplitView(sidebarCollapsed);
+        }
+    }, [sidebarCollapsed]);
+
+    useEffect(() => {
+        if (splitView) {
+            setSplitMounted(true);
+            let raf2 = 0;
+            const raf1 = requestAnimationFrame(() => {
+                raf2 = requestAnimationFrame(() => {
+                    setSplitOpenAnim(true);
+                });
+            });
+            return () => {
+                cancelAnimationFrame(raf1);
+                if (raf2) cancelAnimationFrame(raf2);
+            };
+        } else {
+            setSplitOpenAnim(false);
+            const timer = setTimeout(() => setSplitMounted(false), 300);
+            return () => clearTimeout(timer);
+        }
+    }, [splitView]);
+
+    useEffect(() => {
+        const updateStickyDate = () => {
+            const container = tableScrollRef.current;
+            if (!container) return;
+            const headers = container.querySelectorAll<HTMLElement>('[data-date-section]');
+            let current: string | null = null;
+            headers.forEach((el) => {
+                if (el.getBoundingClientRect().top <= 0) {
+                    current = el.getAttribute('data-date-section');
+                }
+            });
+            setActiveDateSection(current);
+        };
+        window.addEventListener('scroll', updateStickyDate, { passive: true });
+        updateStickyDate();
+        return () => window.removeEventListener('scroll', updateStickyDate);
+    }, [runs, activeTab]);
 
     const toggleRowExpand = (e: React.MouseEvent, runId: number) => {
         e.stopPropagation();
@@ -278,6 +336,25 @@ export function WorkflowRunsTable({
             return selectedAgentNames.has(name);
         });
     }, [runs, selectedAgentNames]);
+
+    useEffect(() => {
+        if (!splitView) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+            const tag = (e.target as HTMLElement | null)?.tagName;
+            if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+            if (visibleRuns.length === 0) return;
+            e.preventDefault();
+            const currIdx = visibleRuns.findIndex((r) => r.id === splitRunId);
+            const nextIdx =
+                e.key === "ArrowDown"
+                    ? Math.min(visibleRuns.length - 1, currIdx < 0 ? 0 : currIdx + 1)
+                    : Math.max(0, currIdx < 0 ? 0 : currIdx - 1);
+            setSplitRunId(visibleRuns[nextIdx].id);
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [splitView, splitRunId, visibleRuns]);
 
     useEffect(() => {
         const orgId = orgContext?.organization_id;
@@ -412,141 +489,183 @@ export function WorkflowRunsTable({
         router.push(`/workflow/${runWorkflowId}/run/${runId}`);
     };
 
-    return (
-        <div className="space-y-6">
-            {/* Title and Filters */}
-            {showFilters && (
-                <div className="space-y-4">
-                    {!hideHeader && (
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
-                            <div className="space-y-1">
-                                <div className="flex items-center gap-2.5">
-                                    <PhoneCall className="h-5 w-5 text-orange-500 shrink-0" />
-                                    <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
-                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-muted text-muted-foreground tabular-nums">
-                                        {(isAdmin ? totalCount : visibleRuns.length).toLocaleString()} {(isAdmin ? totalCount : visibleRuns.length) === 1 ? 'call' : 'calls'}
-                                    </span>
-                                </div>
-                                <p className="text-xs text-muted-foreground">
-                                    {subtitle || (isAdmin
-                                        ? `Showing ${runs.length} of ${totalCount} total calls across all active agents`
-                                        : `Showing ${visibleRuns.length} calls across active agents`)}
-                                </p>
-                            </div>
-                            <div className="flex items-center gap-2 self-start sm:self-auto">
-                                {onReload && (
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        className="h-9 px-3.5 rounded-lg border-border bg-card hover:bg-muted gap-1.5 text-xs font-medium cursor-pointer"
-                                        onClick={onReload}
-                                        disabled={loading}
-                                        title="Refresh Call Records"
-                                    >
-                                        <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-                                        <span>Refresh</span>
-                                    </Button>
-                                )}
-                            </div>
-                        </div>
-                    )}
-                    <FilterBuilder
-                        availableAttributes={availableAttributes}
-                        activeFilters={activeFilters}
-                        onFiltersChange={onFiltersChange}
-                        onApplyFilters={onApplyFilters}
-                        onClearFilters={onClearFilters}
-                        isExecuting={isExecutingFilters}
-                        hasAppliedFilters={hasAppliedFilters}
-                    />
+    const rightDockControls = (
+        <div className="flex items-center gap-1.5 pl-1.5 border-l border-border/80">
+            {totalPages > 1 && (
+                <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-background px-1 h-7 text-xs text-muted-foreground">
+                    <button
+                        type="button"
+                        className="inline-flex items-center justify-center h-5 w-5 rounded-md hover:bg-muted hover:text-foreground disabled:opacity-40 cursor-pointer disabled:cursor-default transition-colors"
+                        onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+                        disabled={currentPage <= 1 || loading}
+                        title="Previous page"
+                    >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <span className="px-1.5 text-[11px] tabular-nums font-medium text-foreground/85">
+                        {currentPage} / {totalPages}
+                    </span>
+                    <button
+                        type="button"
+                        className="inline-flex items-center justify-center h-5 w-5 rounded-md hover:bg-muted hover:text-foreground disabled:opacity-40 cursor-pointer disabled:cursor-default transition-colors"
+                        onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
+                        disabled={currentPage >= totalPages || loading}
+                        title="Next page"
+                    >
+                        <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
                 </div>
             )}
+            <Button
+                variant="outline"
+                size="sm"
+                className={`hidden xl:inline-flex h-7 px-2.5 rounded-lg text-xs font-medium gap-1.5 transition-colors cursor-pointer ${splitView
+                    ? 'border-orange-500/50 bg-orange-500/10 text-orange-600 dark:text-orange-400'
+                    : 'border-border bg-background hover:bg-muted/60 text-muted-foreground hover:text-foreground'
+                    }`}
+                onClick={() => {
+                    setSplitView((prev) => {
+                        const next = !prev;
+                        if (next && !splitRunId && visibleRuns.length > 0) {
+                            setSplitRunId(visibleRuns[0].id);
+                        }
+                        return next;
+                    });
+                }}
+                title="Toggle wide-screen split preview"
+            >
+                <PanelRight className="h-3.5 w-3.5" />
+                <span>Split</span>
+            </Button>
+            {!hideHeader && onReload && (
+                <Button
+                    variant="outline"
+                    size="sm"
+                    className="group h-7 px-2.5 rounded-lg border-border bg-background hover:bg-muted/60 text-xs font-medium text-foreground/85 hover:text-foreground gap-1.5 transition-all cursor-pointer"
+                    onClick={onReload}
+                    disabled={loading}
+                    title="Refresh Call Records"
+                >
+                    {loading ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                    ) : (
+                        <RefreshCw className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-300 group-hover:rotate-45" />
+                    )}
+                    <span>{loading ? 'Refreshing' : 'Refresh'}</span>
+                </Button>
+            )}
+        </div>
+    );
 
-            {/* Underline Tab Bar (always visible, even when empty or loading) */}
-            <div className="border-b border-border flex items-center gap-6 overflow-x-auto overflow-y-hidden">
-                {(() => {
-                    const isPaginatedClientFallback = !onTabChange && totalCount !== undefined && totalCount > visibleRuns.length;
-                    return (
-                        [
-                            {
-                                id: 'all' as const,
-                                label: 'All Calls',
-                                count: onTabChange
-                                    ? (activeTab === 'all' ? (totalCount ?? visibleRuns.length) : undefined)
-                                    : (totalCount ?? visibleRuns.length),
-                            },
-                            {
-                                id: 'completed' as const,
-                                label: 'Completed',
-                                count: onTabChange
-                                    ? (activeTab === 'completed' ? (totalCount ?? visibleRuns.filter(r => r.is_completed).length) : undefined)
-                                    : isPaginatedClientFallback ? undefined : visibleRuns.filter(r => r.is_completed).length,
-                            },
-                            {
-                                id: 'in_progress' as const,
-                                label: 'In Progress',
-                                count: onTabChange
-                                    ? (activeTab === 'in_progress' ? (totalCount ?? visibleRuns.filter(r => !r.is_completed).length) : undefined)
-                                    : isPaginatedClientFallback ? undefined : visibleRuns.filter(r => !r.is_completed).length,
-                            },
-                            ...(!hideWebCallsTab
-                                ? [
-                                    {
-                                        id: 'telephony' as const,
-                                        label: 'Telephony',
-                                        count: onTabChange
-                                            ? (activeTab === 'telephony' ? (totalCount ?? visibleRuns.filter(r => !isWebCall(r)).length) : undefined)
-                                            : isPaginatedClientFallback ? undefined : visibleRuns.filter(r => !isWebCall(r)).length,
-                                    },
-                                    {
-                                        id: 'web' as const,
-                                        label: 'Web Calls',
-                                        count: onTabChange
-                                            ? (activeTab === 'web' ? (totalCount ?? visibleRuns.filter(r => isWebCall(r)).length) : undefined)
-                                            : isPaginatedClientFallback ? undefined : visibleRuns.filter(r => isWebCall(r)).length,
-                                    },
-                                ]
-                                : []),
-                        ]
-                    );
-                })().map((tab) => {
-                    const isActive = activeTab === tab.id;
-                    const isTabBusy = isActive && (loading || isExecutingFilters);
-                    return (
-                        <button
-                            key={tab.id}
-                            type="button"
-                            onClick={() => handleTabClick(tab.id)}
-                            className={`inline-flex items-center gap-2 pb-2.5 -mb-px text-xs transition-colors cursor-pointer whitespace-nowrap border-b-2 ${isActive
-                                ? "border-foreground text-foreground font-semibold"
-                                : "border-transparent text-muted-foreground hover:text-foreground font-medium"
-                                }`}
-                        >
-                            <span>{tab.label}</span>
-                            {isTabBusy ? (
-                                <span
-                                    aria-label="Loading"
-                                    className="inline-block h-3.5 w-3.5 rounded-full border-2 border-orange-500/25 border-t-orange-500 animate-spin"
-                                />
-                            ) : tab.count !== undefined ? (
-                                <span className={`text-[11px] px-1.5 py-0.5 rounded-md tabular-nums ${isActive
-                                    ? "bg-muted text-foreground font-medium"
-                                    : "text-muted-foreground/80"
-                                    }`}>
-                                    {tab.count}
-                                </span>
-                            ) : null}
-                        </button>
-                    );
-                })}
-            </div>
+    const dockTabs = (() => {
+        const isPaginatedClientFallback = !onTabChange && totalCount !== undefined && totalCount > visibleRuns.length;
+        return [
+            {
+                id: 'all' as const,
+                label: 'All Calls',
+                count: onTabChange
+                    ? (activeTab === 'all' ? (totalCount ?? visibleRuns.length) : undefined)
+                    : (totalCount ?? visibleRuns.length),
+            },
+            {
+                id: 'completed' as const,
+                label: 'Completed',
+                count: onTabChange
+                    ? (activeTab === 'completed' ? (totalCount ?? visibleRuns.filter(r => r.is_completed).length) : undefined)
+                    : isPaginatedClientFallback ? undefined : visibleRuns.filter(r => r.is_completed).length,
+            },
+            {
+                id: 'in_progress' as const,
+                label: 'In Progress',
+                count: onTabChange
+                    ? (activeTab === 'in_progress' ? (totalCount ?? visibleRuns.filter(r => !r.is_completed).length) : undefined)
+                    : isPaginatedClientFallback ? undefined : visibleRuns.filter(r => !r.is_completed).length,
+            },
+            ...(!hideWebCallsTab
+                ? [
+                    {
+                        id: 'telephony' as const,
+                        label: 'Telephony',
+                        count: onTabChange
+                            ? (activeTab === 'telephony' ? (totalCount ?? visibleRuns.filter(r => !isWebCall(r)).length) : undefined)
+                            : isPaginatedClientFallback ? undefined : visibleRuns.filter(r => !isWebCall(r)).length,
+                    },
+                    {
+                        id: 'web' as const,
+                        label: 'Web Calls',
+                        count: onTabChange
+                            ? (activeTab === 'web' ? (totalCount ?? visibleRuns.filter(r => isWebCall(r)).length) : undefined)
+                            : isPaginatedClientFallback ? undefined : visibleRuns.filter(r => isWebCall(r)).length,
+                    },
+                ]
+                : []),
+        ];
+    })();
+
+    const tabsStrip = (
+        <div className="flex items-center gap-0.5 rounded-lg bg-muted/70 p-0.5 border border-border/60 overflow-x-auto mr-0.5">
+            {dockTabs.map((tab) => {
+                const isActive = activeTab === tab.id;
+                const isTabBusy = isActive && (loading || isExecutingFilters);
+                return (
+                    <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => handleTabClick(tab.id)}
+                        className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] transition-all cursor-pointer whitespace-nowrap ${isActive
+                            ? "bg-orange-500 text-white font-semibold shadow-xs"
+                            : "text-muted-foreground hover:text-foreground hover:bg-background/60 font-medium"
+                            }`}
+                    >
+                        <span>{tab.label}</span>
+                        {isTabBusy ? (
+                            <Loader2 className={`h-2.5 w-2.5 animate-spin ${isActive ? "text-white/90" : "text-muted-foreground"}`} />
+                        ) : tab.count !== undefined ? (
+                            <span className={`text-[10px] tabular-nums ${isActive ? "text-white/85 font-medium" : "text-muted-foreground/80"}`}>
+                                {tab.count}
+                            </span>
+                        ) : null}
+                    </button>
+                );
+            })}
+        </div>
+    );
+
+    return (
+        <div className="space-y-3">
 
             {/* Loading / Error States */}
-            {loading && runs.length === 0 ? (
-                <div className="space-y-3">
-                    {[1, 2, 3, 4].map((i) => (
-                        <div key={i} className="h-12 rounded-lg bg-muted/40 border border-border/50" />
-                    ))}
+            {loading || isExecutingFilters ? (
+                <div className="relative w-full rounded-lg border border-border bg-card overflow-hidden">
+                    <div className="bg-muted/20 border-b border-border px-3.5 py-3 grid grid-cols-12 gap-3">
+                        <Skeleton className="h-3.5 col-span-3" />
+                        <Skeleton className="h-3.5 col-span-3" />
+                        <Skeleton className="h-3.5 col-span-2" />
+                        <Skeleton className="h-3.5 col-span-2" />
+                        <Skeleton className="h-3.5 col-span-2" />
+                    </div>
+                    <div className="divide-y divide-border">
+                        {[1, 2, 3, 4, 5, 6].map((i) => (
+                            <div key={i} className="px-3.5 py-3 flex items-center justify-between gap-4">
+                                <div className="flex items-center gap-3 min-w-0 flex-1">
+                                    <Skeleton className="h-3.5 w-3.5 rounded-sm shrink-0" />
+                                    <div className="space-y-1.5 flex-1 max-w-[180px]">
+                                        <Skeleton className="h-3.5 w-32" />
+                                        <Skeleton className="h-2.5 w-24" />
+                                    </div>
+                                </div>
+                                {!workflowId && <Skeleton className="h-3.5 w-36 hidden md:block" />}
+                                <div className="flex items-center gap-2 w-32">
+                                    <Skeleton className="h-2 w-2 rounded-full shrink-0" />
+                                    <Skeleton className="h-3.5 w-24" />
+                                </div>
+                                <Skeleton className="h-3.5 w-12" />
+                                <Skeleton className="h-3.5 w-10 hidden sm:block" />
+                                <Skeleton className="h-3.5 w-14" />
+                                <Skeleton className="h-6 w-6 rounded-md shrink-0" />
+                            </div>
+                        ))}
+                    </div>
                 </div>
             ) : error ? (
                 <div className="rounded-xl bg-destructive/10 border border-destructive/20 p-4 text-xs text-destructive font-medium">
@@ -559,327 +678,355 @@ export function WorkflowRunsTable({
                     <p className="text-xs text-muted-foreground leading-relaxed mt-1">{emptyMessage}</p>
                 </div>
             ) : (
-                <div className={`space-y-4 transition-opacity duration-150 ${loading || isExecutingFilters ? "opacity-60 pointer-events-none" : ""}`}>
+                <div className="flex items-start">
+                    <div className={`flex-1 min-w-0 space-y-4 transition-opacity duration-150 ${loading || isExecutingFilters ? "opacity-60 pointer-events-none" : ""}`}>
 
-                    {/* Framed Modern Table Container */}
-                    <div
-                        ref={tableScrollRef}
-                        onScroll={(e) => {
-                            const container = e.currentTarget;
-                            const headers = container.querySelectorAll<HTMLElement>('[data-date-section]');
-                            const top = container.getBoundingClientRect().top;
-                            let current: string | null = null;
-                            headers.forEach((el) => {
-                                if (el.getBoundingClientRect().top < top) {
-                                    current = el.getAttribute('data-date-section');
-                                }
-                            });
-                            if (current !== activeDateSection) {
-                                setActiveDateSection(current);
-                            }
-                        }}
-                        className="relative w-full rounded-lg border border-border bg-card max-h-[calc(100vh-260px)] overflow-y-auto overflow-x-auto [&_[data-slot=table-container]]:overflow-visible"
-                    >
-                        {activeDateSection && (
-                            <div className="sticky top-0 z-20 bg-orange-500/15 backdrop-blur-xs border-b border-orange-500/40 border-l-4 border-l-orange-500 px-4 py-2.5 flex items-center gap-2 text-xs">
-                                <span className="font-semibold text-orange-600 dark:text-orange-400">
-                                    {activeDateSection}
-                                </span>
-                            </div>
-                        )}
-                        <div>
-                            <Table>
-                                <TableHeader>
-                                    <TableRow className="bg-muted/20 border-b border-border hover:bg-transparent">
-                                        <TableHead className="w-8 py-3 px-2 text-center"></TableHead>
-                                        <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap">Contact</TableHead>
-                                        {!workflowId && (
-                                            <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5">
-                                                Agent
-                                            </TableHead>
-                                        )}
-                                        <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap">Outcome</TableHead>
-                                        <TableHead
-                                            className="font-medium text-xs text-muted-foreground py-3 px-3.5 cursor-pointer hover:text-foreground select-none whitespace-nowrap"
-                                            onClick={() => onSort?.('duration')}
-                                        >
-                                            <div className="flex items-center gap-1">
-                                                Duration
-                                                {sortBy === 'duration' ? (
-                                                    sortOrder === 'asc' ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />
-                                                ) : (
-                                                    <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />
-                                                )}
-                                            </div>
-                                        </TableHead>
-                                        <TableHead
-                                            className="font-medium text-xs text-muted-foreground py-3 px-3.5 cursor-pointer hover:text-foreground select-none whitespace-nowrap"
-                                            onClick={() => {
-                                                if (onSort) {
-                                                    onSort('cost');
-                                                } else {
-                                                    setCostSortOrder((prev) =>
-                                                        prev === null ? 'desc' : prev === 'desc' ? 'asc' : null
-                                                    );
-                                                }
-                                            }}
-                                        >
-                                            <div className="flex items-center gap-1">
-                                                Cost
-                                                {(onSort ? sortBy === 'cost' && sortOrder === 'asc' : costSortOrder === 'asc') ? (
-                                                    <ArrowUp className="h-3.5 w-3.5" />
-                                                ) : (onSort ? sortBy === 'cost' && sortOrder === 'desc' : costSortOrder === 'desc') ? (
-                                                    <ArrowDown className="h-3.5 w-3.5" />
-                                                ) : (
-                                                    <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />
-                                                )}
-                                            </div>
-                                        </TableHead>
-                                        <TableHead className="font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap">Time</TableHead>
-
-                                        {/* Usage Column: Hidden per user preference (DO NOT REMOVE) */}
-                                        <TableHead className={showUsageColumn ? "font-medium text-xs text-muted-foreground py-3 px-3.5 whitespace-nowrap" : "hidden"}>
-                                            Usage
-                                        </TableHead>
-                                        <TableHead className="py-3 px-3.5 text-right pr-4 w-20"></TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {filteredRuns.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan={40} className="py-16 text-center">
-                                                <div className="flex flex-col items-center justify-center max-w-sm mx-auto space-y-2">
-                                                    <Phone className="h-7 w-7 text-muted-foreground/30 stroke-1" />
-                                                    <p className="text-sm font-medium text-foreground">No calls match this filter</p>
-                                                    <p className="text-xs text-muted-foreground">
-                                                        Try selecting another filter tab or clearing search criteria.
-                                                    </p>
+                        {/* Framed Modern Table Container (single natural page scroll) */}
+                        <div
+                            ref={tableScrollRef}
+                            className="relative w-full rounded-lg border border-border bg-card overflow-x-clip [&_[data-slot=table-container]]:overflow-visible"
+                        >
+                            {activeDateSection && (
+                                <div className="sticky top-0 z-20 h-0 overflow-visible pointer-events-none">
+                                    <div className="bg-background/95 backdrop-blur-sm border-b border-orange-500/40 border-l-4 border-l-orange-500 px-3.5 py-2 flex items-center gap-2 text-xs shadow-2xs">
+                                        <span className="font-semibold text-orange-600 dark:text-orange-400">
+                                            {activeDateSection}
+                                        </span>
+                                    </div>
+                                </div>
+                            )}
+                            <div>
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow className="bg-muted/20 border-b border-border hover:bg-transparent">
+                                            <TableHead className="w-8 py-2.5 px-2 text-center"></TableHead>
+                                            <TableHead className="font-medium text-xs text-muted-foreground py-2.5 px-3 whitespace-nowrap">Contact</TableHead>
+                                            {!workflowId && (
+                                                <TableHead className="font-medium text-xs text-muted-foreground py-2.5 px-3">
+                                                    Agent
+                                                </TableHead>
+                                            )}
+                                            <TableHead className="font-medium text-xs text-muted-foreground py-2.5 px-3 whitespace-nowrap">Outcome</TableHead>
+                                            <TableHead
+                                                className="font-medium text-xs text-muted-foreground py-2.5 px-3 cursor-pointer hover:text-foreground select-none whitespace-nowrap"
+                                                onClick={() => onSort?.('duration')}
+                                            >
+                                                <div className="flex items-center gap-1">
+                                                    Duration
+                                                    {sortBy === 'duration' ? (
+                                                        sortOrder === 'asc' ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />
+                                                    ) : (
+                                                        <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />
+                                                    )}
                                                 </div>
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        groupedRuns.map((group, groupIdx) => (
-                                            <React.Fragment key={`${group.dateSection || 'flat'}-${groupIdx}`}>
-                                                {group.dateSection && (
-                                                    <TableRow data-date-section={group.dateSection} className="hover:bg-transparent border-y border-orange-500/30">
-                                                        <TableCell colSpan={40} className="bg-orange-500/10 py-2.5 px-4 border-l-4 border-l-orange-500">
-                                                            <div className="flex items-center gap-2 text-xs">
-                                                                <span className="font-semibold text-orange-600 dark:text-orange-400">
-                                                                    {group.dateSection}
-                                                                </span>
-                                                                <span className="text-muted-foreground tabular-nums">
-                                                                    · {group.items.length} {group.items.length === 1 ? 'call' : 'calls'}
-                                                                </span>
-                                                            </div>
-                                                        </TableCell>
-                                                    </TableRow>
-                                                )}
-                                                {group.items.map((run) => {
-                                                    const callerNumber = getCallerNumber(run);
-                                                    const calledNumber = getCalledNumber(run);
-                                                    const durationSecs = getCallDuration(run);
-                                                    const isWebMode = run.mode === 'web' || run.mode === 'webrtc' || run.mode === 'smallwebrtc';
-                                                    const isExpanded = expandedRowIds.has(run.id);
-                                                    const hasRunPci = run.extracted_data && Object.keys(run.extracted_data).length > 0;
+                                            </TableHead>
+                                            <TableHead
+                                                className="font-medium text-xs text-muted-foreground py-2.5 px-3 cursor-pointer hover:text-foreground select-none whitespace-nowrap"
+                                                onClick={() => {
+                                                    if (onSort) {
+                                                        onSort('cost');
+                                                    } else {
+                                                        setCostSortOrder((prev) =>
+                                                            prev === null ? 'desc' : prev === 'desc' ? 'asc' : null
+                                                        );
+                                                    }
+                                                }}
+                                            >
+                                                <div className="flex items-center gap-1">
+                                                    Cost
+                                                    {(onSort ? sortBy === 'cost' && sortOrder === 'asc' : costSortOrder === 'asc') ? (
+                                                        <ArrowUp className="h-3.5 w-3.5" />
+                                                    ) : (onSort ? sortBy === 'cost' && sortOrder === 'desc' : costSortOrder === 'desc') ? (
+                                                        <ArrowDown className="h-3.5 w-3.5" />
+                                                    ) : (
+                                                        <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />
+                                                    )}
+                                                </div>
+                                            </TableHead>
+                                            <TableHead className="font-medium text-xs text-muted-foreground py-2.5 px-3 whitespace-nowrap">Time</TableHead>
 
-                                                    return (
-                                                        <React.Fragment key={run.id}>
-                                                            <TableRow
-                                                                className={`cursor-pointer hover:bg-muted/40 transition-colors border-b border-border/40 last:border-none ${selectedRowId === run.id || isExpanded ? "bg-orange-500/10 border-l-2 border-l-orange-500" : ""}`}
-                                                                onClick={(e) => toggleRowExpand(e, run.id)}
-                                                            >
-                                                                {/* Expand Chevron Toggle */}
-                                                                <TableCell
-                                                                    className="w-8 py-3 px-2 text-center"
+                                            {/* Usage Column: Hidden per user preference (DO NOT REMOVE) */}
+                                            <TableHead className={showUsageColumn ? "font-medium text-xs text-muted-foreground py-2.5 px-3 whitespace-nowrap" : "hidden"}>
+                                                Usage
+                                            </TableHead>
+                                            <TableHead className="py-2.5 px-3 text-right pr-3.5 w-14"></TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {filteredRuns.length === 0 ? (
+                                            <TableRow>
+                                                <TableCell colSpan={40} className="py-16 text-center">
+                                                    <div className="flex flex-col items-center justify-center max-w-sm mx-auto space-y-2">
+                                                        <Phone className="h-7 w-7 text-muted-foreground/30 stroke-1" />
+                                                        <p className="text-sm font-medium text-foreground">No calls match this filter</p>
+                                                        <p className="text-xs text-muted-foreground">
+                                                            Try selecting another filter tab or clearing search criteria.
+                                                        </p>
+                                                    </div>
+                                                </TableCell>
+                                            </TableRow>
+                                        ) : (
+                                            groupedRuns.map((group, groupIdx) => (
+                                                <React.Fragment key={`${group.dateSection || 'flat'}-${groupIdx}`}>
+                                                    {group.dateSection && (
+                                                        <TableRow data-date-section={group.dateSection} className="hover:bg-transparent border-y border-orange-500/30">
+                                                            <TableCell colSpan={40} className="bg-orange-500/10 py-2 px-3.5 border-l-4 border-l-orange-500">
+                                                                <div className="flex items-center gap-2 text-xs">
+                                                                    <span className="font-semibold text-orange-600 dark:text-orange-400">
+                                                                        {group.dateSection}
+                                                                    </span>
+                                                                    <span className="text-muted-foreground tabular-nums">
+                                                                        · {group.items.length} {group.items.length === 1 ? 'call' : 'calls'}
+                                                                    </span>
+                                                                </div>
+                                                            </TableCell>
+                                                        </TableRow>
+                                                    )}
+                                                    {group.items.map((run) => {
+                                                        const callerNumber = getCallerNumber(run);
+                                                        const calledNumber = getCalledNumber(run);
+                                                        const durationSecs = getCallDuration(run);
+                                                        const isWebMode = run.mode === 'web' || run.mode === 'webrtc' || run.mode === 'smallwebrtc';
+                                                        const isExpanded = expandedRowIds.has(run.id);
+                                                        const activeSplitRunId = splitRunId && visibleRuns.some((r) => r.id === splitRunId) ? splitRunId : (visibleRuns[0]?.id ?? null);
+                                                        const isSplitSelected = splitView && activeSplitRunId === run.id;
+                                                        const hasRunPci = run.extracted_data && Object.keys(run.extracted_data).length > 0;
+
+                                                        return (
+                                                            <React.Fragment key={run.id}>
+                                                                <TableRow
+                                                                    className={`cursor-pointer transition-colors border-b border-border/40 last:border-none ${selectedRowId === run.id || isExpanded || isSplitSelected
+                                                                            ? "bg-orange-500/12 hover:bg-orange-500/18 border-l-2 border-l-orange-500"
+                                                                            : "hover:bg-muted/75 dark:hover:bg-muted/60"
+                                                                        }`}
                                                                     onClick={(e) => {
-                                                                        if (hasRunPci) {
-                                                                            toggleRowExpand(e, run.id);
+                                                                        if (splitView) {
+                                                                            setSplitRunId(run.id);
+                                                                            return;
                                                                         }
+                                                                        toggleRowExpand(e, run.id);
                                                                     }}
                                                                 >
-                                                                    {run.is_completed && hasRunPci ? (
-                                                                        <button
-                                                                            type="button"
-                                                                            className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                                                                            title={isExpanded ? "Collapse summary" : "Expand quick summary"}
-                                                                        >
-                                                                            {isExpanded ? (
-                                                                                <ChevronDown className="h-3.5 w-3.5 text-foreground" />
-                                                                            ) : (
-                                                                                <ChevronRight className="h-3.5 w-3.5" />
-                                                                            )}
-                                                                        </button>
-                                                                    ) : (
-                                                                        <span className="w-3.5 h-3.5 inline-block opacity-0" />
-                                                                    )}
-                                                                </TableCell>
-
-                                                                {/* Contact: Customer number + Direction · #ID */}
-                                                                <TableCell className="py-2.5 px-3.5 whitespace-nowrap">
-                                                                    <div className="flex flex-col gap-0.5">
-                                                                        <span className="text-[13px] font-medium text-foreground tabular-nums select-all">
-                                                                            {isWebMode ? "Web User" : (calledNumber || callerNumber || "—")}
-                                                                        </span>
-                                                                        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums">
-                                                                            <span>{isWebMode ? "Web" : run.call_type === "inbound" ? "Inbound" : "Outbound"}</span>
-                                                                            <span>·</span>
-                                                                            <span>#{run.id}</span>
-                                                                            {(() => {
-                                                                                const initCtx = run.initial_context as Record<string, any> | undefined;
-                                                                                const attempt = initCtx?.retry_attempt;
-                                                                                if (initCtx?.is_retry || attempt) {
-                                                                                    return (
-                                                                                        <span className="text-amber-600 dark:text-amber-400">
-                                                                                            · Retry #{attempt || 1}
-                                                                                        </span>
-                                                                                    );
-                                                                                }
-                                                                                return null;
-                                                                            })()}
-                                                                        </div>
-                                                                    </div>
-                                                                </TableCell>
-
-                                                                {/* Agent Name */}
-                                                                {!workflowId && (
-                                                                    <TableCell className="py-2.5 px-3.5 max-w-[260px]">
-                                                                        <span
-                                                                            className="text-[13px] font-medium text-foreground truncate block hover:text-primary transition-colors"
-                                                                            title={(run as any).workflow_name || `Agent #${run.workflow_id}`}
-                                                                        >
-                                                                            {(run as any).workflow_name || `Agent #${run.workflow_id}`}
-                                                                        </span>
+                                                                    {/* Expand Chevron Toggle */}
+                                                                    <TableCell
+                                                                        className="w-8 py-2 px-2 text-center"
+                                                                        onClick={(e) => {
+                                                                            if (hasRunPci) {
+                                                                                toggleRowExpand(e, run.id);
+                                                                            }
+                                                                        }}
+                                                                    >
+                                                                        {run.is_completed && hasRunPci ? (
+                                                                            <button
+                                                                                type="button"
+                                                                                className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                                                                                title={isExpanded ? "Collapse summary" : "Expand quick summary"}
+                                                                            >
+                                                                                {isExpanded ? (
+                                                                                    <ChevronDown className="h-3.5 w-3.5 text-foreground" />
+                                                                                ) : (
+                                                                                    <ChevronRight className="h-3.5 w-3.5" />
+                                                                                )}
+                                                                            </button>
+                                                                        ) : (
+                                                                            <span className="w-3.5 h-3.5 inline-block opacity-0" />
+                                                                        )}
                                                                     </TableCell>
-                                                                )}
 
-                                                                {/* Outcome (Status dot + Disposition) */}
-                                                                <TableCell className="py-2.5 px-3.5 whitespace-nowrap">
-                                                                    {(() => {
-                                                                        const rawDisp = resolveCanonicalOutcome(
-                                                                            run.gathered_context,
-                                                                            (run as any).disposition as string | undefined,
-                                                                        );
-                                                                        const badge = rawDisp
-                                                                            ? getDispositionBadge(rawDisp)
-                                                                            : run.is_completed
-                                                                                ? getDispositionBadge("completed")
-                                                                                : { label: "In Progress", dotClass: "bg-orange-500 animate-pulse" };
-                                                                        return (
-                                                                            <span className="inline-flex items-center gap-2 text-[13px] text-foreground/90">
-                                                                                <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${badge.dotClass}`} />
-                                                                                {badge.label}
+                                                                    {/* Contact: Customer number + Direction · #ID (inline single-row) */}
+                                                                    <TableCell className="py-2 px-3 whitespace-nowrap">
+                                                                        <div className="flex items-baseline gap-2">
+                                                                            <span className="text-[13px] font-medium text-foreground tabular-nums select-all">
+                                                                                {isWebMode ? "Web User" : (calledNumber || callerNumber || "—")}
                                                                             </span>
-                                                                        );
-                                                                    })()}
-                                                                </TableCell>
+                                                                            <span className="text-[11px] text-muted-foreground tabular-nums">
+                                                                                {isWebMode ? "Web" : run.call_type === "inbound" ? "Inbound" : "Outbound"} · #{run.id}
+                                                                                {(() => {
+                                                                                    const initCtx = run.initial_context as Record<string, any> | undefined;
+                                                                                    const attempt = initCtx?.retry_attempt;
+                                                                                    if (initCtx?.is_retry || attempt) {
+                                                                                        return (
+                                                                                            <span className="text-amber-600 dark:text-amber-400">
+                                                                                                {" "}· Retry #{attempt || 1}
+                                                                                            </span>
+                                                                                        );
+                                                                                    }
+                                                                                    return null;
+                                                                                })()}
+                                                                            </span>
+                                                                        </div>
+                                                                    </TableCell>
 
-                                                                {/* Duration */}
-                                                                <TableCell className="py-2.5 px-3.5 whitespace-nowrap tabular-nums text-[13px] font-medium text-foreground">
-                                                                    {formatCallDuration(durationSecs)}
-                                                                </TableCell>
+                                                                    {/* Agent Name */}
+                                                                    {!workflowId && (
+                                                                        <TableCell className="py-2 px-3 max-w-[250px]">
+                                                                            <span
+                                                                                className="text-[13px] font-medium text-foreground truncate block hover:text-primary transition-colors"
+                                                                                title={(run as any).workflow_name || `Agent #${run.workflow_id}`}
+                                                                            >
+                                                                                {(run as any).workflow_name || `Agent #${run.workflow_id}`}
+                                                                            </span>
+                                                                        </TableCell>
+                                                                    )}
 
-                                                                {/* Cost */}
-                                                                <TableCell className="py-2.5 px-3.5 whitespace-nowrap tabular-nums text-[13px] text-foreground/90">
-                                                                    {perRunPaise[String(run.id)]
-                                                                        ? formatInrFromPaise(perRunPaise[String(run.id)])
-                                                                        : "—"}
-                                                                </TableCell>
+                                                                    {/* Outcome (Status dot + Disposition) */}
+                                                                    <TableCell className="py-2 px-3 whitespace-nowrap">
+                                                                        {(() => {
+                                                                            const rawDisp = resolveCanonicalOutcome(
+                                                                                run.gathered_context,
+                                                                                (run as any).disposition as string | undefined,
+                                                                            );
+                                                                            const badge = rawDisp
+                                                                                ? getDispositionBadge(rawDisp)
+                                                                                : run.is_completed
+                                                                                    ? getDispositionBadge("completed")
+                                                                                    : { label: "In Progress", dotClass: "bg-orange-500 animate-pulse" };
+                                                                            return (
+                                                                                <span className="inline-flex items-center gap-1.5 text-[13px] text-foreground/90">
+                                                                                    <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${badge.dotClass}`} />
+                                                                                    {badge.label}
+                                                                                </span>
+                                                                            );
+                                                                        })()}
+                                                                    </TableCell>
 
-                                                                {/* Time */}
-                                                                <TableCell
-                                                                    className="py-2.5 px-3.5 whitespace-nowrap tabular-nums text-xs text-muted-foreground"
-                                                                    title={formatDateTime(run.created_at, organizationTimezone)}
-                                                                >
-                                                                    {isFlatSorted
-                                                                        ? formatDateAndTime(run.created_at)
-                                                                        : formatTimeOnly(run.created_at)}
-                                                                </TableCell>
+                                                                    {/* Duration */}
+                                                                    <TableCell className="py-2 px-3 whitespace-nowrap tabular-nums text-[13px] font-medium text-foreground">
+                                                                        {formatCallDuration(durationSecs)}
+                                                                    </TableCell>
 
-                                                                {/* Usage Cell: Hidden per user preference (DO NOT REMOVE) */}
-                                                                <TableCell className={showUsageColumn ? "py-3 px-3.5" : "hidden"}>
-                                                                    <RunUsagePills
-                                                                        usageInfo={run.usage_info}
-                                                                        costInfo={run.cost_info}
-                                                                        logs={(run as any).logs}
-                                                                        showEmpty
-                                                                    />
-                                                                </TableCell>
+                                                                    {/* Cost */}
+                                                                    <TableCell className="py-2 px-3 whitespace-nowrap tabular-nums text-[13px] text-foreground/90">
+                                                                        {perRunPaise[String(run.id)]
+                                                                            ? formatInrFromPaise(perRunPaise[String(run.id)])
+                                                                            : "—"}
+                                                                    </TableCell>
 
-                                                                {/* Actions */}
-                                                                <TableCell className="text-right pr-4 py-3 px-3.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                                                                    <div className="inline-flex items-center justify-end">
-                                                                        <Button
-                                                                            variant="outline"
-                                                                            size="icon"
-                                                                            className="h-8 w-8 rounded-lg border-border/70 text-muted-foreground hover:text-orange-500 hover:border-orange-500/50 hover:bg-orange-500/10 transition-colors"
-                                                                            onClick={() => handleRowClick(run.id, run.workflow_id)}
-                                                                            title="View Call Details"
-                                                                        >
-                                                                            <ArrowRight className="h-4 w-4" />
-                                                                        </Button>
-                                                                    </div>
-                                                                </TableCell>
-                                                            </TableRow>
+                                                                    {/* Time */}
+                                                                    <TableCell
+                                                                        className="py-2 px-3 whitespace-nowrap tabular-nums text-xs text-muted-foreground"
+                                                                        title={formatDateTime(run.created_at, organizationTimezone)}
+                                                                    >
+                                                                        {isFlatSorted
+                                                                            ? formatDateAndTime(run.created_at)
+                                                                            : formatTimeOnly(run.created_at)}
+                                                                    </TableCell>
 
-                                                            {/* Expandable Quick-Look Row Drawer */}
-                                                            {isExpanded && (
-                                                                <TableRow className="hover:bg-transparent bg-muted/10 border-b border-border/60">
-                                                                    <TableCell colSpan={40} className="p-0">
-                                                                        <PciRowDrawer run={run} schema={postCallSchema} />
+                                                                    {/* Usage Cell: Hidden per user preference (DO NOT REMOVE) */}
+                                                                    <TableCell className={showUsageColumn ? "py-2 px-3" : "hidden"}>
+                                                                        <RunUsagePills
+                                                                            usageInfo={run.usage_info}
+                                                                            costInfo={run.cost_info}
+                                                                            logs={(run as any).logs}
+                                                                            showEmpty
+                                                                        />
+                                                                    </TableCell>
+
+                                                                    {/* Actions */}
+                                                                    <TableCell className="text-right pr-3.5 py-2 px-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                                                                        <div className="inline-flex items-center justify-end">
+                                                                            <Button
+                                                                                variant="outline"
+                                                                                size="icon"
+                                                                                className="h-7 w-7 rounded-lg border-border/70 text-muted-foreground hover:text-orange-500 hover:border-orange-500/50 hover:bg-orange-500/10 transition-colors"
+                                                                                onClick={() => setInspectedRun(run)}
+                                                                                title="View Call Details"
+                                                                            >
+                                                                                <ArrowRight className="h-4 w-4" />
+                                                                            </Button>
+                                                                        </div>
                                                                     </TableCell>
                                                                 </TableRow>
-                                                            )}
-                                                        </React.Fragment>
-                                                    );
-                                                })}
-                                            </React.Fragment>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
+
+                                                                {/* Expandable Quick-Look Row Drawer */}
+                                                                {isExpanded && (
+                                                                    <TableRow className="hover:bg-transparent bg-muted/10 border-b border-border/60">
+                                                                        <TableCell colSpan={40} className="p-0">
+                                                                            <PciRowDrawer run={run} schema={postCallSchema} onOpenRun={setInspectedRun} />
+                                                                        </TableCell>
+                                                                    </TableRow>
+                                                                )}
+                                                            </React.Fragment>
+                                                        );
+                                                    })}
+                                                </React.Fragment>
+                                            ))
+                                        )}
+                                    </TableBody>
+                                </Table>
+                            </div>
                         </div>
                     </div>
 
-                    {/* Pagination */}
-                    {totalPages > 1 && (
-                        <div className="flex items-center justify-between border-t border-border px-5 py-3 text-xs text-muted-foreground">
-                            <span className="tabular-nums">
-                                {totalCount !== undefined
-                                    ? `${totalCount.toLocaleString()} total`
-                                    : `Page ${currentPage} of ${totalPages}`}
-                            </span>
-                            <div className="flex items-center gap-2">
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-7 px-2.5 text-xs"
-                                    onClick={() => onPageChange(Math.max(1, currentPage - 1))}
-                                    disabled={currentPage <= 1}
-                                >
-                                    <ChevronLeft className="h-3.5 w-3.5 mr-1" />
-                                    Previous
-                                </Button>
-                                <span className="tabular-nums text-[11px]">
-                                    Page {currentPage} of {totalPages}
-                                </span>
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-7 px-2.5 text-xs"
-                                    onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
-                                    disabled={currentPage >= totalPages}
-                                >
-                                    Next
-                                    <ChevronRight className="h-3.5 w-3.5 ml-1" />
-                                </Button>
+                    {splitMounted && (() => {
+                        const idx = visibleRuns.findIndex((r) => r.id === splitRunId);
+                        const activeIdx = idx >= 0 ? idx : 0;
+                        const activeSplitRun = visibleRuns[activeIdx] || null;
+                        if (!activeSplitRun) return null;
+                        return (
+                            <div
+                                className={`hidden xl:block shrink-0 sticky top-4 overflow-hidden transition-[width,opacity,transform,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${splitOpenAnim
+                                    ? "xl:w-[450px] 2xl:w-[500px] ml-4 opacity-100 translate-x-0"
+                                    : "w-0 ml-0 opacity-0 translate-x-6 pointer-events-none"
+                                    }`}
+                            >
+                                <RunSplitPane
+                                    run={activeSplitRun}
+                                    schema={postCallSchema}
+                                    canPrev={activeIdx > 0}
+                                    canNext={activeIdx < visibleRuns.length - 1}
+                                    onStep={(dir) => {
+                                        const next = visibleRuns[activeIdx + dir];
+                                        if (next) setSplitRunId(next.id);
+                                    }}
+                                    onOpenFull={(r) => setInspectedRun(r)}
+                                    onClose={() => setSplitView(false)}
+                                />
                             </div>
-                        </div>
-                    )}
+                        );
+                    })()}
                 </div>
             )}
 
+            {/* Floating Bottom Command Bar (Tabs + Filters + Pagination + Split + Refresh) */}
+            <div className="sticky bottom-4 z-30 flex justify-center pointer-events-none pt-1">
+                {showFilters ? (
+                    <FilterBuilder
+                        variant="pill"
+                        availableAttributes={availableAttributes}
+                        activeFilters={activeFilters}
+                        onFiltersChange={onFiltersChange}
+                        onApplyFilters={onApplyFilters}
+                        onClearFilters={onClearFilters}
+                        isExecuting={isExecutingFilters}
+                        hasAppliedFilters={hasAppliedFilters}
+                        leftSlot={tabsStrip}
+                        rightSlot={rightDockControls}
+                    />
+                ) : (
+                    <div className="pointer-events-auto max-w-full rounded-xl border border-border bg-card/95 ring-1 ring-black/5 shadow-[0_14px_38px_-6px_rgba(15,23,42,0.22),0_4px_12px_-2px_rgba(15,23,42,0.08)] dark:border-zinc-700/90 dark:bg-zinc-900/95 dark:ring-white/10 dark:shadow-[0_18px_50px_rgba(0,0,0,0.85)] backdrop-blur-md px-2 py-1.5">
+                        <div className="flex flex-wrap items-center justify-center gap-1.5">
+                            {tabsStrip}
+                            {rightDockControls}
+                        </div>
+                    </div>
+                )}
+            </div>
+
             {/* Media Preview Dialog */}
             {mediaPreview.dialog}
+
+            {/* Full-Cover Slide-Over Call Detail Sheet (zero page unload) */}
+            <RunDetailSheet
+                open={Boolean(inspectedRun)}
+                onOpenChange={(next) => {
+                    if (!next) setInspectedRun(null);
+                }}
+                run={inspectedRun}
+                runs={visibleRuns}
+                onSelectRun={setInspectedRun}
+                schema={postCallSchema}
+            />
         </div>
     );
 }

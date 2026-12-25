@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, ChevronDown, ChevronUp, Circle, SlidersHorizontal } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronDown, ChevronUp, Circle, Loader2, SlidersHorizontal } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import type { ITimezoneOption } from 'react-timezone-select';
@@ -17,6 +17,7 @@ import type { TelephonyConfigurationListItem, WorkflowSummaryResponse } from '@/
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
     Select,
     SelectContent,
@@ -403,7 +404,7 @@ export default function NewCampaignPage() {
     const isReady = Boolean(campaignName && selectedWorkflowId && sourceId && selectedTelephonyConfigId);
 
     return (
-        <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 bg-background text-foreground">
+        <div className="w-full px-4 sm:px-6 lg:px-10 py-8 space-y-6 bg-background text-foreground">
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
                 <div className="space-y-1">
@@ -424,6 +425,16 @@ export default function NewCampaignPage() {
                 </div>
             </div>
 
+            {isLoadingWorkflows || isLoadingTelephonyConfigs ? (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+                    <div className="lg:col-span-2 space-y-5">
+                        <Skeleton className="h-44 w-full rounded-lg" />
+                        <Skeleton className="h-48 w-full rounded-lg" />
+                        <Skeleton className="h-36 w-full rounded-lg" />
+                    </div>
+                    <Skeleton className="h-64 w-full rounded-lg" />
+                </div>
+            ) : (
             <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
                 {/* Left Column: Main Configuration */}
                 <div className="lg:col-span-2 space-y-5">
@@ -737,7 +748,14 @@ export default function NewCampaignPage() {
                                 disabled={isSubmitting || !isReady}
                                 className="w-full h-9 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-medium cursor-pointer"
                             >
-                                {isSubmitting ? 'Creating Campaign...' : 'Create Campaign'}
+                                {isSubmitting ? (
+                                    <>
+                                        <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                                        Creating Campaign...
+                                    </>
+                                ) : (
+                                    'Create Campaign'
+                                )}
                             </Button>
                             <Button
                                 type="button"
@@ -752,6 +770,7 @@ export default function NewCampaignPage() {
                     </div>
                 </aside>
             </form>
+            )}
         </div>
     );
 }

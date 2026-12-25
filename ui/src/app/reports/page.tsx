@@ -44,7 +44,9 @@ import {
 import { useOrgConfig } from '@/context/OrgConfigContext';
 import { useAuth } from '@/lib/auth';
 import { fetchUsageByRuns, type UsageByRunsResult } from '@/lib/usageCost';
-import { canonicalizeDisposition, formatContactOrigin, getDispositionBadge } from '@/lib/dispositionLabels';
+import { canonicalizeDisposition, formatContactOrigin, formatDispositionLabel, getDispositionBadge, isConnectedDisposition } from '@/lib/dispositionLabels';
+import { formatDateTime } from '@/lib/dateTime';
+import { openOrgExecutivePdfReport } from '@/lib/orgPdfReport';
 
 import {
   AgentPerformanceCard,
@@ -326,19 +328,91 @@ export default function ReportsPage() {
   }, [orgContext?.organization_id, runsDetail]);
 
   const handleExportCsv = () => {
+    const escapeCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+
+    if (reportTab === 'campaigns') {
+      if (campaigns.length === 0) return;
+      const headers = [
+        'Campaign ID',
+        'Campaign Name',
+        'Agent',
+        'State',
+        'Total Contacts',
+        'Connected',
+        'Unreached',
+        'Completion Rate (%)',
+        'Created At',
+        'Started At',
+        'Completed At',
+      ];
+      const rows = campaigns.map((c) => {
+        const total = c.total_rows ?? 0;
+        const connected = c.connected_leads_count ?? c.completed_calls_count ?? 0;
+        const unreached = c.unreached_leads_count ?? c.failed_rows ?? 0;
+        const pct = total > 0 ? Math.round((connected / total) * 100) : 0;
+        return [
+          c.id,
+          c.name,
+          c.workflow_name || `Agent #${c.workflow_id}`,
+          c.state,
+          total,
+          connected,
+          unreached,
+          pct,
+          c.created_at ? formatDateTime(c.created_at, timezone) : '',
+          c.started_at ? formatDateTime(c.started_at, timezone) : '',
+          c.completed_at ? formatDateTime(c.completed_at, timezone) : '',
+        ];
+      });
+      const csv = [headers, ...rows].map((row) => row.map(escapeCell).join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `talkar-campaigns-${format(new Date(), 'yyyy-MM-dd')}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
+
     if (runsDetail.length === 0) return;
-    const headers = ['Call ID', 'Agent', 'Phone', 'Disposition', 'Duration (s)', 'Created At'];
-    const rows = runsDetail.map((r) => [
-      r.run_id,
-      r.workflow_name || `Agent #${r.workflow_id}`,
-      r.phone_number || '',
-      canonicalizeDisposition(r.disposition) || '',
-      r.duration_seconds ?? 0,
-      r.created_at || '',
-    ]);
-    const csv = [headers, ...rows]
-      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-      .join('\n');
+    const headers = [
+      'Run ID',
+      'Workflow ID',
+      'Agent',
+      'Phone Number',
+      'Disposition Code',
+      'Disposition',
+      'Connected',
+      'Duration (s)',
+      'Duration',
+      'Cost (INR)',
+      'Created At (Local)',
+      'Created At (ISO)',
+    ];
+    const rows = runsDetail.map((r) => {
+      const code = canonicalizeDisposition(r.disposition) || '';
+      const label = code ? formatDispositionLabel(code) : '';
+      const connected = code === 'completed' || isConnectedDisposition(code) ? 'Yes' : 'No';
+      const paise = usageCost?.per_run_paise?.[String(r.run_id)];
+      const costInr = typeof paise === 'number' && paise > 0 ? (paise / 100).toFixed(2) : '';
+      const dur = r.duration_seconds ?? 0;
+      return [
+        r.run_id,
+        r.workflow_id,
+        r.workflow_name || `Agent #${r.workflow_id}`,
+        r.phone_number || '',
+        code,
+        label,
+        connected,
+        dur,
+        formatDuration(dur),
+        costInr,
+        r.created_at ? formatDateTime(r.created_at, timezone) : '',
+        r.created_at || '',
+      ];
+    });
+    const csv = [headers, ...rows].map((row) => row.map(escapeCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -346,6 +420,27 @@ export default function ReportsPage() {
     a.download = `talkar-report-${format(dateRange.from, 'yyyy-MM-dd')}-to-${format(dateRange.to, 'yyyy-MM-dd')}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleExportPdf = () => {
+    const selectedAgentName =
+      selectedWorkflow === 'all'
+        ? 'All Voice Agents'
+        : workflows.find((w) => String(w.id) === selectedWorkflow)?.name || `Agent #${selectedWorkflow}`;
+    const dateRangeLabel = isSingleDay
+      ? format(dateRange.from, 'dd MMM yyyy')
+      : `${format(dateRange.from, 'dd MMM yyyy')} – ${format(dateRange.to, 'dd MMM yyyy')}`;
+
+    openOrgExecutivePdfReport({
+      title: reportTab === 'campaigns' ? 'Campaigns Performance Report' : 'Voice Operations Report',
+      subtitle: reportTab === 'campaigns' ? `${campaigns.length} Campaigns · ${selectedAgentName}` : selectedAgentName,
+      dateRangeLabel,
+      runs: runsDetail,
+      usageCost,
+      timezone,
+      campaigns,
+      isCampaignsTab: reportTab === 'campaigns',
+    });
   };
 
   const todayStr = format(new Date(), 'yyyy-MM-dd');
@@ -358,7 +453,7 @@ export default function ReportsPage() {
   const isLast30 = toStr === todayStr && fromStr === format(subDays(new Date(), 29), 'yyyy-MM-dd');
 
   return (
-    <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 bg-background text-foreground">
+    <div className="w-full px-4 sm:px-6 lg:px-10 py-8 space-y-6 bg-background text-foreground">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
         <div className="space-y-1">
@@ -370,16 +465,27 @@ export default function ReportsPage() {
           </p>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleExportCsv}
-          disabled={runsDetail.length === 0}
-          className="h-9 px-3.5 text-xs gap-1.5 bg-card self-start sm:self-auto"
-        >
-          <Download className="h-3.5 w-3.5" />
-          Export CSV
-        </Button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportCsv}
+            disabled={reportTab === 'campaigns' ? campaigns.length === 0 : runsDetail.length === 0}
+            className="h-9 px-3.5 text-xs gap-1.5 bg-card cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export CSV
+          </Button>
+          <Button
+            size="sm"
+            onClick={handleExportPdf}
+            disabled={reportTab === 'campaigns' ? campaigns.length === 0 : runsDetail.length === 0}
+            className="h-9 px-3.5 text-xs gap-1.5 bg-orange-500 hover:bg-orange-600 text-white cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Executive PDF
+          </Button>
+        </div>
       </div>
 
       {/* Scope Tabs: All Calls vs Campaigns */}

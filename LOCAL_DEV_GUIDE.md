@@ -55,6 +55,25 @@ When you are done working:
 
 ---
 
+## UI-Only Mode (Recommended During Live Campaigns)
+If you are only editing the **Next.js UI** (and not Python backend code), **do not run `docker compose up -d`** while a campaign is live on the server — the local `api` container also starts `arq` and `campaign_orchestrator`, which connect to production Redis/Postgres and can pick up live campaign jobs.
+
+Instead, tunnel the production API (`8005`) alongside `8002` and run **only** the local UI:
+
+1. **Start the SSH Tunnel (with Port `8005` forwarded):**
+   ```bash
+   ssh -i ~/Keys/ssh-key-2026-06-30.key -N -L 0.0.0.0:8005:localhost:8005 -L 0.0.0.0:8002:localhost:8002 -L 0.0.0.0:5435:localhost:5435 -L 0.0.0.0:6380:localhost:6379 -L 0.0.0.0:9005:localhost:9000 ubuntu@80.225.241.81
+   ```
+2. **Ensure local Docker is stopped** (`docker compose down` if it was running).
+3. **Start only the UI:**
+   ```bash
+   cd ~/Internship/voice-agent/ui
+   npm run dev
+   ```
+   *(If direct API calls hit CORS on port `3000`, run `npm run dev -- -p 3010` or add `http://localhost:3000` to `CORS_ALLOWED_ORIGINS` on the server.)*
+
+---
+
 ## Production Server
 Unlike your Mac's hybrid setup, your production VPS runs **everything** natively in Docker. It does not use the `docker-compose.override.yaml` file. 
 

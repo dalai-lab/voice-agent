@@ -65,11 +65,12 @@ export function CampaignRuns({ campaignId, workflowId, searchParams, campaignSta
             if (codes && codes.length > 0) {
                 setConfiguredAttributes(prev => prev.map(attr => {
                     if (attr.id === 'dispositionCode') {
+                        const baseOptions = attr.config.options || [];
                         return {
                             ...attr,
                             config: {
                                 ...attr.config,
-                                options: codes,
+                                options: Array.from(new Set([...baseOptions, ...codes])),
                             }
                         };
                     }
@@ -133,7 +134,10 @@ export function CampaignRuns({ campaignId, workflowId, searchParams, campaignSta
             console.error("Error fetching campaign runs:", err);
             if (!silent) setError("Failed to load campaign runs");
         } finally {
-            if (!silent) setLoading(false);
+            if (!silent) {
+                setLoading(false);
+                setIsExecutingFilters(false);
+            }
         }
     }, [campaignId, isAuthenticated]);
 
@@ -186,7 +190,16 @@ export function CampaignRuns({ campaignId, workflowId, searchParams, campaignSta
 
     const handleFiltersChange = useCallback((filters: ActiveFilter[]) => {
         setActiveFilters(filters);
-    }, []);
+        const validFilters = filters.filter((f) => f.isValid);
+        const serialize = (list: ActiveFilter[]) =>
+            JSON.stringify(list.map((f) => ({ id: f.attribute.id, value: f.value })));
+        if (serialize(validFilters) !== serialize(appliedFilters)) {
+            setIsExecutingFilters(true);
+            setCurrentPage(1);
+            setAppliedFilters(validFilters);
+            updatePageInUrl(1, validFilters, sortBy, sortOrder);
+        }
+    }, [appliedFilters, updatePageInUrl, sortBy, sortOrder]);
 
     const handleClearFilters = useCallback(async () => {
         setIsExecutingFilters(true);

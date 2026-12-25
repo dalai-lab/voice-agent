@@ -67,6 +67,8 @@ DISPOSITION_FILTER_SYNONYMS: dict[str, tuple[str, ...]] = {
     "xfer": ("transferred", "XFER", "xfer", "transfer_call", "call_transferred"),
     "transfer_call": ("transferred", "XFER", "xfer", "transfer_call", "call_transferred"),
     "dnc": ("dnc", "DNC"),
+    "user_hangup": ("user_hangup", "customer_hung_up"),
+    "customer_hung_up": ("user_hangup", "customer_hung_up"),
 }
 
 # Lazily loaded inside evaluate_call_outcome to avoid circular imports with api.db;

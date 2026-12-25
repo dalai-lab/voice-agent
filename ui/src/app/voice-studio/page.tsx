@@ -262,7 +262,7 @@ export default function VoiceStudioPage() {
 
     if (loading) {
         return (
-            <div className="container mx-auto max-w-6xl space-y-6 px-6 py-8">
+            <div className="w-full space-y-6 px-4 sm:px-6 lg:px-10 py-8">
                 <Skeleton className="h-10 w-64" />
                 <Skeleton className="h-28 w-full rounded-2xl" />
                 <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -277,7 +277,7 @@ export default function VoiceStudioPage() {
     const hasUnsavedChange = Boolean(selectedVoice && selectedVoice !== summary.currentVoice);
 
     return (
-        <div className="container mx-auto max-w-6xl space-y-6 px-6 py-8 pb-28">
+        <div className="w-full space-y-6 px-4 sm:px-6 lg:px-10 py-8 pb-28">
             {/* Hero / Active Stack Banner */}
             <div className="relative overflow-hidden rounded-2xl border bg-gradient-to-br from-card via-card to-muted/40 p-6 shadow-sm">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">

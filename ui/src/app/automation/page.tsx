@@ -30,7 +30,7 @@ export default function AutomationPage() {
     }, [dograhOrgId, router]);
 
     return (
-        <div className="max-w-7xl mx-auto px-6 py-6 space-y-6 bg-background text-foreground">
+        <div className="w-full px-4 sm:px-6 lg:px-10 py-6 space-y-6 bg-background text-foreground">
             <div className="pb-4 border-b border-border/40">
                 <h1 className="text-xl font-bold tracking-tight text-foreground">Automation</h1>
                 <p className="text-xs text-muted-foreground mt-0.5">Automate your voice workflows and operational triggers</p>

@@ -56,7 +56,7 @@ export default function SettingsPage() {
   const visibleNavItems = navItems.filter((item) => item.visible);
 
   return (
-    <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 bg-background text-foreground">
+    <div className="w-full px-4 sm:px-6 lg:px-10 py-8 space-y-6 bg-background text-foreground">
       {/* Header */}
       <div className="border-b border-border pb-5 space-y-1">
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">

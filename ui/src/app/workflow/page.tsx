@@ -105,7 +105,7 @@ async function PageContent() {
     const workflowList = await WorkflowList();
 
     return (
-        <div className="max-w-7xl mx-auto px-6 py-6 space-y-6">
+        <div className="w-full px-4 sm:px-6 lg:px-10 py-6 space-y-6">
             {/* Page Header */}
             <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 pb-4 border-b border-border/40">
                 <div>
@@ -132,7 +132,7 @@ async function PageContent() {
 
 function WorkflowsLoading() {
     return (
-        <div className="max-w-7xl mx-auto px-6 py-6 space-y-6">
+        <div className="w-full px-4 sm:px-6 lg:px-10 py-6 space-y-6">
             <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 pb-6 border-b border-border/40">
                 <div className="space-y-2">
                     <div className="h-7 w-28 bg-muted rounded-md animate-pulse"></div>

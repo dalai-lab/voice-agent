@@ -855,7 +855,7 @@ const data = await response.json();`;
         <div className="min-h-screen bg-background">
             {/* Sticky Modern SaaS Header */}
             <div className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur-xs">
-                <div className="max-w-6xl mx-auto px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
+                <div className="w-full px-4 sm:px-6 lg:px-10 py-3.5 flex flex-wrap items-center justify-between gap-4">
                     <div className="flex items-center gap-3.5 min-w-0">
                         <Button
                             variant="outline"
@@ -978,7 +978,7 @@ const data = await response.json();`;
                 </div>
             </div>
 
-            <div className="max-w-6xl mx-auto px-6 py-6 space-y-5">
+            <div className="w-full px-4 sm:px-6 lg:px-10 py-6 space-y-5">
 
                     {isBuiltinTool ? (
                         <BuiltinToolConfig

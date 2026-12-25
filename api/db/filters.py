@@ -155,12 +155,34 @@ def apply_workflow_run_filters(
                     gc_jsonb = cast(WorkflowRunModel.gathered_context, JSONB)
                     # Use ->> operator for compatibility with all PostgreSQL versions
                     # (subscript [] only works in PostgreSQL 14+)
-                    filter_conditions.append(
-                        or_(
-                            gc_jsonb.op("->>")("mapped_call_disposition").in_(expanded_codes),
-                            gc_jsonb.op("->>")("call_outcome").in_(expanded_codes),
-                        )
+                    disp_cond = or_(
+                        gc_jsonb.op("->>")("mapped_call_disposition").in_(expanded_codes),
+                        gc_jsonb.op("->>")("call_outcome").in_(expanded_codes),
+                        gc_jsonb.op("->>")("call_disposition").in_(expanded_codes),
+                        gc_jsonb.op("->>")("disposition").in_(expanded_codes),
                     )
+                    if any(str(c).lower() == "completed" for c in expanded_codes):
+                        no_explicit_disp = and_(
+                            or_(
+                                gc_jsonb.op("->>")("mapped_call_disposition").is_(None),
+                                gc_jsonb.op("->>")("mapped_call_disposition") == "",
+                            ),
+                            or_(
+                                gc_jsonb.op("->>")("call_outcome").is_(None),
+                                gc_jsonb.op("->>")("call_outcome") == "",
+                            ),
+                            or_(
+                                gc_jsonb.op("->>")("call_disposition").is_(None),
+                                gc_jsonb.op("->>")("call_disposition") == "",
+                            ),
+                            or_(
+                                gc_jsonb.op("->>")("disposition").is_(None),
+                                gc_jsonb.op("->>")("disposition") == "",
+                            ),
+                            WorkflowRunModel.is_completed.is_(True),
+                        )
+                        disp_cond = or_(disp_cond, no_explicit_disp)
+                    filter_conditions.append(disp_cond)
 
             elif filter_type == "multiSelect" and field == "workflow_id":
                 codes = value.get("codes", [])

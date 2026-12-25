@@ -18,6 +18,7 @@ import SpinLoader from "@/components/SpinLoader";
 import { AppSidebar } from "./AppSidebar";
 import { NotificationBell } from "./NotificationBell";
 import { LowBalanceBanner } from "./LowBalanceBanner";
+import { PageSkeleton } from "./PageSkeleton";
 import { TalkarMaintenanceBlockage } from "./TalkarMaintenanceBlockage";
 
 function AppHeader() {
@@ -201,6 +202,32 @@ function isTalkarForbiddenPath(path: string): boolean {
 
 function TalkarRouteGuard({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const [navigatingTo, setNavigatingTo] = React.useState<string | null>(null);
+  const visitedPathsRef = useRef<Set<string>>(new Set([pathname]));
+
+  React.useEffect(() => {
+    visitedPathsRef.current.add(pathname);
+    setNavigatingTo(null);
+  }, [pathname]);
+
+  React.useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const handleNavStart = (e: Event) => {
+      const target = (e as CustomEvent<string>).detail;
+      if (!target || target === pathname) return;
+      // Only show route skeleton on first visit; visited routes switch immediately
+      if (!visitedPathsRef.current.has(target)) {
+        setNavigatingTo(target);
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => setNavigatingTo(null), 8000);
+      }
+    };
+    window.addEventListener("talkar:nav-start", handleNavStart);
+    return () => {
+      window.removeEventListener("talkar:nav-start", handleNavStart);
+      if (timer) clearTimeout(timer);
+    };
+  }, [pathname]);
   const router = useRouter();
   const { isTalkarCustomer, isAdminBypass, isLoading } = useTalkarCustomer();
   const isForbidden = isTalkarForbiddenPath(pathname);
@@ -277,6 +304,32 @@ function TalkarRouteGuard({ children }: { children: ReactNode }) {
 
 function TalkarLayoutGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const [navigatingTo, setNavigatingTo] = React.useState<string | null>(null);
+  const visitedPathsRef = useRef<Set<string>>(new Set([pathname]));
+
+  React.useEffect(() => {
+    visitedPathsRef.current.add(pathname);
+    setNavigatingTo(null);
+  }, [pathname]);
+
+  React.useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const handleNavStart = (e: Event) => {
+      const target = (e as CustomEvent<string>).detail;
+      if (!target || target === pathname) return;
+      // Only show route skeleton on first visit; visited routes switch immediately
+      if (!visitedPathsRef.current.has(target)) {
+        setNavigatingTo(target);
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => setNavigatingTo(null), 8000);
+      }
+    };
+    window.addEventListener("talkar:nav-start", handleNavStart);
+    return () => {
+      window.removeEventListener("talkar:nav-start", handleNavStart);
+      if (timer) clearTimeout(timer);
+    };
+  }, [pathname]);
   const router = useRouter();
   const auth = useAuth();
   const {
@@ -436,6 +489,32 @@ const AppLayout: React.FC<AppLayoutProps> = ({
   stickyTabs,
 }) => {
   const pathname = usePathname();
+  const [navigatingTo, setNavigatingTo] = React.useState<string | null>(null);
+  const visitedPathsRef = useRef<Set<string>>(new Set([pathname]));
+
+  React.useEffect(() => {
+    visitedPathsRef.current.add(pathname);
+    setNavigatingTo(null);
+  }, [pathname]);
+
+  React.useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const handleNavStart = (e: Event) => {
+      const target = (e as CustomEvent<string>).detail;
+      if (!target || target === pathname) return;
+      // Only show route skeleton on first visit; visited routes switch immediately
+      if (!visitedPathsRef.current.has(target)) {
+        setNavigatingTo(target);
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => setNavigatingTo(null), 8000);
+      }
+    };
+    window.addEventListener("talkar:nav-start", handleNavStart);
+    return () => {
+      window.removeEventListener("talkar:nav-start", handleNavStart);
+      if (timer) clearTimeout(timer);
+    };
+  }, [pathname]);
 
   // Hide sidebar for root (/), public marketing routes (/use-cases, /integrations), /handler routes (Stack Auth routes), and /auth routes
   // TALKAR PATCH: Hide sidebar on /onboarding to strictly lock navigation during onboarding flow
@@ -495,7 +574,7 @@ const AppLayout: React.FC<AppLayoutProps> = ({
                   {/* Main content area */}
                   <main className="app-surface flex-1">
                     <TalkarRouteGuard>
-                      {children}
+                      {navigatingTo ? <PageSkeleton /> : children}
                     </TalkarRouteGuard>
                   </main>
                 </SidebarInset>

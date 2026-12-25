@@ -1,0 +1,660 @@
+"use client";
+
+import {
+    ArrowUpRight,
+    Check,
+    ChevronDown,
+    ChevronUp,
+    Copy,
+    Loader2,
+    Pause,
+    Play,
+    RotateCcw,
+    RotateCw,
+    X,
+} from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { getWorkflowRunApiV1WorkflowWorkflowIdRunsRunIdGet } from "@/client/sdk.gen";
+import { WorkflowRunResponseSchema } from "@/client/types.gen";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import type { WorkflowRunLogs } from "@/components/workflow/conversation";
+import { CustomerTranscriptPanel } from "@/components/workflow/conversation/CustomerTranscriptPanel";
+import { extractSpeechSegments, type SpeechSegment } from "@/components/workflow/conversation/audioTranscriptSync";
+import { UniversalPciCell } from "@/components/workflow-runs/pci/UniversalPciCell";
+import { useOrganizationTimezone } from "@/hooks/useOrganizationTimezone";
+import { copyTextToClipboard } from "@/lib/clipboard";
+import { formatDateTime } from "@/lib/dateTime";
+import { getDispositionBadge, resolveCanonicalOutcome } from "@/lib/dispositionLabels";
+import { downloadFile, getSignedUrl } from "@/lib/files";
+import { getSwrCache, setAudioHandoff, setSwrCache } from "@/lib/swrCache";
+import { cn } from "@/lib/utils";
+
+interface RunSplitPaneProps {
+    run: WorkflowRunResponseSchema;
+    schema?: Array<{ name: string; type?: string; description?: string }> | null;
+    canPrev?: boolean;
+    canNext?: boolean;
+    onStep?: (dir: -1 | 1) => void;
+    onOpenFull: (run: WorkflowRunResponseSchema) => void;
+    onClose: () => void;
+}
+
+type SplitTab = "transcript" | "details";
+type TrackMode = "both" | "user" | "bot";
+
+const WAVE_BARS = 60;
+const FALLBACK_PEAKS = Array.from({ length: WAVE_BARS }, (_, i) => {
+    const wave = Math.sin(i * 0.42) * 0.25 + Math.cos(i * 0.85) * 0.18 + 0.42;
+    return Math.max(0.14, Math.min(0.92, wave));
+});
+
+const INTERNAL_GC_KEYS = new Set([
+    "outcome_reason",
+    "call_outcome_reason",
+    "mapped_call_disposition",
+    "call_outcome",
+    "call_disposition",
+    "disposition",
+    "call_tags",
+    "termination_reason",
+    "goal_achieved",
+    "disconnect_reason",
+    "end_reason",
+    "interview_status",
+    "extracted_variables",
+    "extracted_data",
+]);
+
+function isMeaningfulValue(val: unknown): boolean {
+    if (val === null || val === undefined) return false;
+    if (typeof val === "string") {
+        const norm = val.trim().toLowerCase();
+        return norm !== "" && norm !== "not applicable" && norm !== "n/a" && norm !== "na" && norm !== "skipped" && norm !== "none";
+    }
+    if (Array.isArray(val)) return val.length > 0;
+    return true;
+}
+
+function buildPeaks(audioBuffer: AudioBuffer): number[] {
+    const channel = audioBuffer.getChannelData(0);
+    const samplesPerBar = Math.max(1, Math.floor(channel.length / WAVE_BARS));
+    return Array.from({ length: WAVE_BARS }, (_, index) => {
+        const start = index * samplesPerBar;
+        const end = Math.min(start + samplesPerBar, channel.length);
+        let sum = 0;
+        for (let i = start; i < end; i += 1) {
+            sum += channel[i] * channel[i];
+        }
+        const rms = Math.sqrt(sum / Math.max(1, end - start));
+        return Math.max(0.08, Math.min(1, rms * 5));
+    });
+}
+
+async function decodeTrackAudio(
+    url: string,
+    role: "user" | "assistant"
+): Promise<{ peaks: number[]; segments: SpeechSegment[]; duration: number } | null> {
+    const resp = await fetch(url);
+    const buf = await resp.arrayBuffer();
+    const AudioCtx =
+        window.AudioContext ||
+        (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+    const ctx = new AudioCtx();
+    try {
+        const decoded = await ctx.decodeAudioData(buf);
+        return {
+            peaks: buildPeaks(decoded),
+            segments: extractSpeechSegments(decoded, role),
+            duration: decoded.duration,
+        };
+    } finally {
+        void ctx.close();
+    }
+}
+
+function formatPlayerTime(seconds: number): string {
+    if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
+
+export function RunSplitPane({
+    run,
+    schema,
+    canPrev = false,
+    canNext = false,
+    onStep,
+    onOpenFull,
+    onClose,
+}: RunSplitPaneProps) {
+    const organizationTimezone = useOrganizationTimezone();
+    const [tab, setTab] = useState<SplitTab>("transcript");
+    const [copiedOutcome, setCopiedOutcome] = useState(false);
+
+    const cachedDetail = getSwrCache<Record<string, any>>(`run_detail_v1:${run.id}`);
+    const [detailData, setDetailData] = useState<Record<string, any> | null>(cachedDetail);
+    const [loading, setLoading] = useState(!cachedDetail);
+
+    const userAudioRef = useRef<HTMLAudioElement | null>(null);
+    const botAudioRef = useRef<HTMLAudioElement | null>(null);
+    const singleAudioRef = useRef<HTMLAudioElement | null>(null);
+    const timelineRef = useRef<HTMLDivElement | null>(null);
+
+    const [playbackMode, setPlaybackMode] = useState<TrackMode>("both");
+    const [isPlaying, setIsPlaying] = useState(false);
+    const [currentTime, setCurrentTime] = useState(0);
+    const [duration, setDuration] = useState(0);
+    const [audioSegments, setAudioSegments] = useState<SpeechSegment[]>([]);
+    const [splitSignedUrls, setSplitSignedUrls] = useState<{ user: string | null; bot: string | null }>({ user: null, bot: null });
+    const [splitPeaks, setSplitPeaks] = useState<{ user: number[] | null; bot: number[] | null }>({ user: null, bot: null });
+    const [singleSignedUrl, setSingleSignedUrl] = useState<string | null>(null);
+    const [singlePeaks, setSinglePeaks] = useState<number[]>(FALLBACK_PEAKS);
+    const [isAudioLoading, setIsAudioLoading] = useState(false);
+
+    const pauseAll = useCallback(() => {
+        userAudioRef.current?.pause();
+        botAudioRef.current?.pause();
+        singleAudioRef.current?.pause();
+        setIsPlaying(false);
+    }, []);
+
+    useEffect(() => {
+        let cancelled = false;
+        pauseAll();
+        setCurrentTime(0);
+        setDuration(0);
+        setAudioSegments([]);
+        setSplitSignedUrls({ user: null, bot: null });
+        setSplitPeaks({ user: null, bot: null });
+        setSingleSignedUrl(null);
+        setSinglePeaks(FALLBACK_PEAKS);
+
+        const cached = getSwrCache<Record<string, any>>(`run_detail_v1:${run.id}`);
+        if (cached) {
+            setDetailData(cached);
+            setLoading(false);
+        } else {
+            setDetailData(null);
+            setLoading(true);
+        }
+
+        getWorkflowRunApiV1WorkflowWorkflowIdRunsRunIdGet({
+            path: { workflow_id: run.workflow_id, run_id: run.id },
+        })
+            .then((res) => {
+                if (cancelled || !res.data) return;
+                const d = res.data as Record<string, any>;
+                setSwrCache(`run_detail_v1:${run.id}`, d);
+                setDetailData(d);
+            })
+            .catch(() => {})
+            .finally(() => {
+                if (!cancelled) setLoading(false);
+            });
+
+        return () => {
+            cancelled = true;
+            pauseAll();
+        };
+    }, [run.id, run.workflow_id, pauseAll]);
+
+    const resolvedUserUrl = (detailData?.user_recording_url ?? run.user_recording_url) as string | null | undefined;
+    const resolvedBotUrl = (detailData?.bot_recording_url ?? run.bot_recording_url) as string | null | undefined;
+    const resolvedRecordingUrl = (detailData?.recording_url ?? run.recording_url) as string | null | undefined;
+    const hasSplitTracks = Boolean(resolvedUserUrl && resolvedBotUrl);
+    const hasAnyRecording = hasSplitTracks || Boolean(resolvedRecordingUrl);
+
+    useEffect(() => {
+        if (!resolvedUserUrl || !resolvedBotUrl) return;
+        let cancelled = false;
+        setIsAudioLoading(true);
+        Promise.all([getSignedUrl(resolvedUserUrl, true), getSignedUrl(resolvedBotUrl, true)])
+            .then(async ([uUrl, bUrl]) => {
+                if (cancelled) return;
+                setSplitSignedUrls({ user: uUrl, bot: bUrl });
+                if (!uUrl || !bUrl) {
+                    setIsAudioLoading(false);
+                    return;
+                }
+                try {
+                    const cachedU = getSwrCache<{ peaks: number[]; segments?: SpeechSegment[]; duration: number }>(`wave_peaks_v2:${resolvedUserUrl}`);
+                    const cachedB = getSwrCache<{ peaks: number[]; segments?: SpeechSegment[]; duration: number }>(`wave_peaks_v2:${resolvedBotUrl}`);
+                    const [uData, bData] =
+                        cachedU && cachedB
+                            ? [cachedU, cachedB]
+                            : await Promise.all([
+                                  decodeTrackAudio(uUrl, "user"),
+                                  decodeTrackAudio(bUrl, "assistant"),
+                              ]);
+                    if (cancelled) return;
+                    if (uData) setSwrCache(`wave_peaks_v2:${resolvedUserUrl}`, uData);
+                    if (bData) setSwrCache(`wave_peaks_v2:${resolvedBotUrl}`, bData);
+                    setSplitPeaks({ user: uData?.peaks ?? null, bot: bData?.peaks ?? null });
+                    setAudioSegments(
+                        [...(uData?.segments ?? []), ...(bData?.segments ?? [])].sort((a, b) => a.start - b.start)
+                    );
+                    const maxDur = Math.max(uData?.duration ?? 0, bData?.duration ?? 0);
+                    if (maxDur > 0) setDuration(maxDur);
+                } catch {
+                    // fallback peaks
+                } finally {
+                    if (!cancelled) setIsAudioLoading(false);
+                }
+            })
+            .catch(() => {
+                if (!cancelled) setIsAudioLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [resolvedUserUrl, resolvedBotUrl]);
+
+    useEffect(() => {
+        if (hasSplitTracks || !resolvedRecordingUrl) return;
+        let cancelled = false;
+        setIsAudioLoading(true);
+        getSignedUrl(resolvedRecordingUrl)
+            .then(async (url) => {
+                if (cancelled || !url) return;
+                setSingleSignedUrl(url);
+                try {
+                    const decoded = await decodeTrackAudio(url, "assistant");
+                    if (!cancelled && decoded) {
+                        setSinglePeaks(decoded.peaks);
+                        if (decoded.duration > 0) setDuration(decoded.duration);
+                    }
+                } catch {
+                    // fallback peaks
+                } finally {
+                    if (!cancelled) setIsAudioLoading(false);
+                }
+            })
+            .catch(() => {
+                if (!cancelled) setIsAudioLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [hasSplitTracks, resolvedRecordingUrl]);
+
+    const getActiveAudios = (mode: TrackMode = playbackMode): HTMLAudioElement[] => {
+        if (!hasSplitTracks) return singleAudioRef.current ? [singleAudioRef.current] : [];
+        const list: HTMLAudioElement[] = [];
+        if (mode !== "bot" && userAudioRef.current) list.push(userAudioRef.current);
+        if (mode !== "user" && botAudioRef.current) list.push(botAudioRef.current);
+        return list;
+    };
+
+    useEffect(() => {
+        if (!isPlaying) return;
+        let frameId: number;
+        const tick = () => {
+            const audios = getActiveAudios();
+            if (audios.length > 0) {
+                const maxDur = Math.max(duration, ...audios.map((a) => (Number.isFinite(a.duration) ? a.duration : 0)));
+                const maxCurr = Math.max(0, ...audios.map((a) => a.currentTime));
+                if (maxDur > 0 && maxDur !== duration) setDuration(maxDur);
+                setCurrentTime(maxCurr);
+                setAudioHandoff({ runId: run.id, currentTime: maxCurr, isPlaying: true, ts: Date.now() });
+                if (audios.every((a) => a.ended)) {
+                    setIsPlaying(false);
+                    setCurrentTime(0);
+                    setAudioHandoff(null);
+                    return;
+                }
+            }
+            frameId = requestAnimationFrame(tick);
+        };
+        frameId = requestAnimationFrame(tick);
+        return () => cancelAnimationFrame(frameId);
+    }, [isPlaying, playbackMode, hasSplitTracks, duration, run.id]);
+
+    const canPlay = hasSplitTracks
+        ? Boolean(splitSignedUrls.user && splitSignedUrls.bot) && !isAudioLoading
+        : Boolean(singleSignedUrl) && !isAudioLoading;
+
+    const togglePlayback = () => {
+        if (!canPlay) return;
+        const active = getActiveAudios();
+        if (isPlaying) {
+            pauseAll();
+        } else {
+            active.forEach((a) => {
+                if (Math.abs(a.currentTime - currentTime) > 0.15) {
+                    a.currentTime = Math.min(currentTime, Number.isFinite(a.duration) ? a.duration : currentTime);
+                }
+                void a.play().catch(() => {});
+            });
+            setIsPlaying(true);
+        }
+    };
+
+    const handleSeek = (nextTime: number, autoPlay = false) => {
+        const clamped = Math.max(0, Math.min(duration || 0, nextTime));
+        [userAudioRef.current, botAudioRef.current, singleAudioRef.current].forEach((a) => {
+            if (!a) return;
+            a.currentTime = Math.min(clamped, Number.isFinite(a.duration) ? a.duration : clamped);
+        });
+        setCurrentTime(clamped);
+        if (autoPlay && canPlay && !isPlaying) {
+            getActiveAudios().forEach((a) => void a.play().catch(() => {}));
+            setIsPlaying(true);
+        }
+    };
+
+    const handleSeekTimeline = (e: React.MouseEvent<HTMLDivElement>) => {
+        if (!timelineRef.current || !canPlay || duration <= 0) return;
+        const rect = timelineRef.current.getBoundingClientRect();
+        const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        handleSeek(pct * duration);
+    };
+
+    const gc = (detailData?.gathered_context ?? run.gathered_context ?? {}) as Record<string, any>;
+    const extracted = (detailData?.extracted_data ?? run.extracted_data ?? gc) as Record<string, any>;
+    const ic = (detailData?.initial_context ?? run.initial_context ?? {}) as Record<string, any>;
+    const phone = String(ic.phone_number ?? ic.called_number ?? ic.to_number ?? "Web User");
+    const contactName = String(ic.first_name ?? ic.name ?? ic.full_name ?? "").trim();
+
+    const disp = resolveCanonicalOutcome(gc, detailData?.disposition ?? (run as Record<string, any>).disposition);
+    const badge = disp
+        ? getDispositionBadge(disp)
+        : run.is_completed
+            ? getDispositionBadge("completed")
+            : { label: "In Progress", dotClass: "bg-orange-500 animate-pulse" };
+
+    const outcomeSummary = useMemo(() => {
+        const candidates = [
+            gc.outcome_reason,
+            gc.call_outcome_reason,
+            detailData?.outcome_reason,
+            extracted.outcome_reason,
+            extracted.call_outcome_reason,
+        ];
+        const found = candidates.find((v) => typeof v === "string" && v.trim().length > 0);
+        return found ? String(found).trim() : null;
+    }, [gc, detailData, extracted]);
+
+    const meaningfulEntries = useMemo(() => {
+        return Object.entries(extracted).filter(([key, val]) => {
+            const cleanKey = key.toLowerCase().replace(/[^a-z0-9]/g, "");
+            if (INTERNAL_GC_KEYS.has(key.toLowerCase())) return false;
+            if (cleanKey.includes("node") || cleanKey.includes("visited")) return false;
+            if (val && typeof val === "object" && !Array.isArray(val)) {
+                const childKeys = Object.keys(val);
+                if (childKeys.length > 0 && childKeys.some((ck) => ck in extracted)) return false;
+            }
+            return isMeaningfulValue(val);
+        });
+    }, [extracted]);
+
+    const logs = (detailData?.logs ?? run.logs ?? null) as WorkflowRunLogs | null;
+    const transcriptUrl = (detailData?.transcript_url ?? run.transcript_url) as string | null | undefined;
+    const agentName = ((run as Record<string, any>).workflow_name as string | undefined) || "Agent";
+
+    const progress = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0;
+    const barsUser = splitPeaks.user ?? FALLBACK_PEAKS;
+    const barsBot = splitPeaks.bot ?? FALLBACK_PEAKS;
+
+    return (
+        <aside className="flex w-full xl:w-[450px] 2xl:w-[500px] h-[calc(100vh-90px)] rounded-xl border border-border bg-card flex-col overflow-hidden shadow-xs">
+            {/* Compact Header with Step ↑/↓ + Open Full + Close */}
+            <div className="shrink-0 px-4 py-2.5 border-b border-border flex items-center justify-between gap-2 bg-muted/20">
+                <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-foreground tabular-nums truncate">{phone}</span>
+                        {contactName && <span className="text-xs text-muted-foreground truncate">· {contactName}</span>}
+                        <span className="text-[11px] font-mono text-muted-foreground">#{run.id}</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5">
+                        <span className="inline-flex items-center gap-1.5 text-foreground/85 font-medium">
+                            <span className={`h-1.5 w-1.5 rounded-full ${badge.dotClass}`} />
+                            {badge.label}
+                        </span>
+                        <span>·</span>
+                        <span className="tabular-nums">{formatDateTime(run.created_at, organizationTimezone)}</span>
+                    </div>
+                </div>
+
+                <div className="flex items-center gap-0.5 shrink-0">
+                    {onStep && (
+                        <>
+                            <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
+                                disabled={!canPrev}
+                                onClick={() => onStep(-1)}
+                                title="Previous call (↑)"
+                            >
+                                <ChevronUp className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
+                                disabled={!canNext}
+                                onClick={() => onStep(1)}
+                                title="Next call (↓)"
+                            >
+                                <ChevronDown className="h-3.5 w-3.5" />
+                            </Button>
+                        </>
+                    )}
+                    <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
+                        title="Open full call view"
+                        onClick={() => {
+                            if (isPlaying || currentTime > 0) {
+                                setAudioHandoff({ runId: run.id, currentTime, isPlaying, ts: Date.now() });
+                                pauseAll();
+                            }
+                            onOpenFull(run);
+                        }}
+                    >
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
+                        title="Close split view"
+                        onClick={() => {
+                            pauseAll();
+                            onClose();
+                        }}
+                    >
+                        <X className="h-3.5 w-3.5" />
+                    </Button>
+                </div>
+            </div>
+
+            {/* Recording Waveform */}
+            {hasAnyRecording && (
+                <div className="shrink-0 px-4 py-2.5 border-b border-border space-y-2">
+                    {hasSplitTracks ? (
+                        <>
+                            <audio ref={userAudioRef} src={splitSignedUrls.user || undefined} preload="metadata" onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d) && d > duration) setDuration(d); }} />
+                            <audio ref={botAudioRef} src={splitSignedUrls.bot || undefined} preload="metadata" onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d) && d > duration) setDuration(d); }} />
+                        </>
+                    ) : (
+                        <audio ref={singleAudioRef} src={singleSignedUrl || undefined} preload="metadata" onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d) && d > 0) setDuration(d); }} />
+                    )}
+
+                    <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Recording</span>
+                        {hasSplitTracks && (
+                            <div className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 p-0.5 text-[10px]">
+                                {(["both", "user", "bot"] as TrackMode[]).map((mode) => (
+                                    <button
+                                        key={mode}
+                                        type="button"
+                                        onClick={() => setPlaybackMode(mode)}
+                                        className={cn(
+                                            "px-1.5 py-0.5 rounded font-medium cursor-pointer",
+                                            playbackMode === mode ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                                        )}
+                                    >
+                                        {mode === "both" ? "Both" : mode === "user" ? "Caller" : "Agent"}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
+                    <div
+                        ref={timelineRef}
+                        onClick={handleSeekTimeline}
+                        className={cn(
+                            "relative w-full overflow-hidden rounded-lg border border-border/80 bg-muted/25 select-none",
+                            hasSplitTracks ? "h-14" : "h-10",
+                            canPlay ? "cursor-pointer hover:border-orange-500/40" : "opacity-60 cursor-not-allowed"
+                        )}
+                    >
+                        <div className="absolute left-2.5 right-2.5 top-1/2 h-px bg-border/60" />
+                        {hasSplitTracks ? (
+                            <>
+                                <div className={cn("absolute left-2.5 right-2.5 top-1 h-5 flex items-end gap-[2px]", playbackMode === "bot" && "opacity-25")}>
+                                    {barsUser.map((p, i) => (
+                                        <span key={i} className={cn("flex-1 rounded-full min-h-[2px]", i / (barsUser.length - 1) <= progress && progress > 0 ? "bg-blue-500" : "bg-blue-500/30")} style={{ height: `${Math.round(p * 100)}%` }} />
+                                    ))}
+                                </div>
+                                <div className={cn("absolute left-2.5 right-2.5 bottom-1 h-5 flex items-start gap-[2px]", playbackMode === "user" && "opacity-25")}>
+                                    {barsBot.map((p, i) => (
+                                        <span key={i} className={cn("flex-1 rounded-full min-h-[2px]", i / (barsBot.length - 1) <= progress && progress > 0 ? "bg-orange-500" : "bg-orange-500/30")} style={{ height: `${Math.round(p * 100)}%` }} />
+                                    ))}
+                                </div>
+                            </>
+                        ) : (
+                            <div className="absolute inset-x-2.5 inset-y-1.5 flex items-center gap-[2px]">
+                                {singlePeaks.map((p, i) => (
+                                    <span key={i} className={cn("flex-1 rounded-full min-h-[2px]", i / (singlePeaks.length - 1) <= progress && progress > 0 ? "bg-orange-500" : "bg-orange-500/30")} style={{ height: `${Math.round(p * 100)}%` }} />
+                                ))}
+                            </div>
+                        )}
+                        {canPlay && (
+                            <div className="pointer-events-none absolute inset-x-2.5 inset-y-1 z-10">
+                                <div className="absolute top-0 bottom-0 w-0.5 bg-orange-500" style={{ left: `${progress * 100}%` }} />
+                            </div>
+                        )}
+                        {isAudioLoading && (
+                            <div className="absolute inset-0 z-20 flex items-center justify-center bg-background/75 text-[11px] text-muted-foreground gap-1.5">
+                                <Loader2 className="w-3 h-3 animate-spin text-orange-500" />
+                                <span>Loading</span>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
+                            <span className="text-foreground font-medium">{formatPlayerTime(currentTime)}</span> / {formatPlayerTime(duration)}
+                        </span>
+                        <div className="flex items-center gap-1">
+                            <button type="button" onClick={() => handleSeek(currentTime - 10)} disabled={!canPlay} className="h-6 w-6 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-40 cursor-pointer">
+                                <RotateCcw className="h-3 w-3" />
+                            </button>
+                            <button type="button" onClick={togglePlayback} disabled={!canPlay} className="h-7 w-7 rounded-full flex items-center justify-center bg-orange-500 hover:bg-orange-600 text-white disabled:opacity-40 cursor-pointer">
+                                {isPlaying ? <Pause className="w-3 h-3 fill-current" /> : <Play className="w-3 h-3 fill-current ml-0.5" />}
+                            </button>
+                            <button type="button" onClick={() => handleSeek(currentTime + 10)} disabled={!canPlay} className="h-6 w-6 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-40 cursor-pointer">
+                                <RotateCw className="h-3 w-3" />
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Compact Outcome Strip */}
+            {outcomeSummary && (
+                <div className="shrink-0 px-4 py-2 border-b border-border bg-muted/15 flex items-start justify-between gap-2">
+                    <p className="text-xs text-foreground/90 leading-snug line-clamp-2">{outcomeSummary}</p>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            void copyTextToClipboard(outcomeSummary);
+                            setCopiedOutcome(true);
+                            setTimeout(() => setCopiedOutcome(false), 1600);
+                        }}
+                        className="shrink-0 mt-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                        title="Copy outcome"
+                    >
+                        {copiedOutcome ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                    </button>
+                </div>
+            )}
+
+            {/* Tabs: Transcript (CustomerTranscriptPanel) | Details */}
+            <div className="shrink-0 px-4 border-b border-border flex items-center gap-5">
+                {(
+                    [
+                        { id: "transcript", label: "Transcript" },
+                        { id: "details", label: `Details (${meaningfulEntries.length})` },
+                    ] as const
+                ).map((t) => (
+                    <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setTab(t.id)}
+                        className={cn(
+                            "py-2 text-xs font-medium border-b-2 -mb-px transition-colors cursor-pointer",
+                            tab === t.id ? "border-orange-500 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+                        )}
+                    >
+                        {t.label}
+                    </button>
+                ))}
+            </div>
+
+            {/* Body */}
+            {loading ? (
+                <div className="flex-1 p-4 space-y-3 overflow-hidden">
+                    <Skeleton className="h-12 w-3/4 rounded-xl" />
+                    <Skeleton className="h-10 w-2/3 rounded-xl ml-auto" />
+                    <Skeleton className="h-16 w-4/5 rounded-xl" />
+                </div>
+            ) : tab === "transcript" ? (
+                <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                    <CustomerTranscriptPanel
+                        logs={logs}
+                        agentName={agentName}
+                        currentTime={currentTime}
+                        isAudioLoading={isAudioLoading}
+                        audioSegments={audioSegments}
+                        audioDuration={duration}
+                        onDownloadTranscript={transcriptUrl ? () => downloadFile(transcriptUrl) : undefined}
+                        onSeekToTime={(time) => handleSeek(time, true)}
+                        compact
+                    />
+                </div>
+            ) : (
+                <div className="flex-1 overflow-y-auto p-4">
+                    {meaningfulEntries.length === 0 ? (
+                        <p className="text-xs text-muted-foreground text-center py-8">No extracted details for this call.</p>
+                    ) : (
+                        <div className="grid grid-cols-2 gap-2">
+                            {meaningfulEntries.map(([key, val]) => {
+                                const fieldDef = schema?.find((s) => s.name === key);
+                                const isLong = typeof val === "string" && val.length > 45;
+                                return (
+                                    <div key={key} className={cn("px-2.5 py-2 rounded-lg border border-border/50 bg-muted/20 space-y-0.5", isLong && "col-span-2")}>
+                                        <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground block truncate">
+                                            {key.replace(/_/g, " ")}
+                                        </span>
+                                        <div className="text-xs leading-relaxed">
+                                            <UniversalPciCell fieldKey={key} value={val} fieldType={fieldDef?.type} />
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                </div>
+            )}
+        </aside>
+    );
+}

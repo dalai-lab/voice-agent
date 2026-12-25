@@ -2,7 +2,18 @@
 
 import React, { createContext, useContext, useEffect, useRef, ReactNode, useState, useCallback } from "react";
 import { useAuth } from "@/lib/auth";
+import { getSwrCache, removeSwrCache, setSwrCache } from "@/lib/swrCache";
 import { useOrgConfig } from "@/context/OrgConfigContext";
+
+interface CachedCustomerStatus {
+  isTalkarCustomer: boolean;
+  talkarStatus: string | null;
+  suspensionReason: string | null;
+  hasOnboardingForm: boolean;
+  isSubOrg: boolean;
+}
+
+const CUSTOMER_CACHE_KEY = "talkar_customer_status_v1";
 
 export interface TalkarCustomerContextValue {
   isTalkarCustomer: boolean;
@@ -57,11 +68,21 @@ export function TalkarCustomerProvider({ children }: { children: ReactNode }) {
 
   const lastCheckedKeyRef = useRef<string | null>(null);
 
-  // Re-check admin bypass cookie on mount
+  // Hydrate from sessionStorage for instant shell render on refresh (still revalidates in background)
   useEffect(() => {
     const hasBypass = document.cookie.includes("talkar_admin_bypass=true");
     setIsAdminBypass(hasBypass);
     if (hasBypass) {
+      setIsLoading(false);
+      return;
+    }
+    const cached = getSwrCache<CachedCustomerStatus>(CUSTOMER_CACHE_KEY);
+    if (cached && cached.talkarStatus && cached.talkarStatus !== "not_onboarded") {
+      setIsTalkarCustomer(cached.isTalkarCustomer);
+      setTalkarStatus(cached.talkarStatus);
+      setSuspensionReason(cached.suspensionReason);
+      setHasOnboardingForm(cached.hasOnboardingForm);
+      setIsSubOrg(cached.isSubOrg);
       setIsLoading(false);
     }
   }, []);
@@ -81,7 +102,10 @@ export function TalkarCustomerProvider({ children }: { children: ReactNode }) {
 
     const checkKey = `${targetOrgId || email}`;
     lastCheckedKeyRef.current = checkKey;
-    setIsLoading(true);
+    const cached = getSwrCache<CachedCustomerStatus>(CUSTOMER_CACHE_KEY);
+    if (!cached || !cached.talkarStatus || cached.talkarStatus === "not_onboarded") {
+      setIsLoading(true);
+    }
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 6000);
@@ -102,6 +126,7 @@ export function TalkarCustomerProvider({ children }: { children: ReactNode }) {
         setTalkarStatus("not_onboarded");
         setHasOnboardingForm(false);
         setIsSubOrg(false);
+        removeSwrCache(CUSTOMER_CACHE_KEY);
         if (targetOrgId) {
           document.cookie = `talkar_customer_${targetOrgId}=; path=/; max-age=0`;
         }
@@ -127,6 +152,13 @@ export function TalkarCustomerProvider({ children }: { children: ReactNode }) {
         setHasOnboardingForm(Boolean(data.has_onboarding_form));
         setIsSubOrg(Boolean(data.is_sub_org));
         setIsTalkarCustomer(true);
+        setSwrCache<CachedCustomerStatus>(CUSTOMER_CACHE_KEY, {
+          isTalkarCustomer: true,
+          talkarStatus: data.status,
+          suspensionReason: data.suspension_reason || null,
+          hasOnboardingForm: Boolean(data.has_onboarding_form),
+          isSubOrg: Boolean(data.is_sub_org),
+        });
         if (targetOrgId) {
           document.cookie = `talkar_customer_${targetOrgId}=true; path=/; max-age=86400; SameSite=Lax`;
         }

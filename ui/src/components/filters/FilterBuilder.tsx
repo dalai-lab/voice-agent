@@ -41,6 +41,9 @@ interface FilterBuilderProps {
   autoRefresh?: boolean;
   onAutoRefreshChange?: (enabled: boolean) => void;
   hasAppliedFilters?: boolean;
+  leftSlot?: React.ReactNode;
+  rightSlot?: React.ReactNode;
+  variant?: "default" | "pill";
 }
 
 export const FilterBuilder: React.FC<FilterBuilderProps> = ({
@@ -53,7 +56,11 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
   autoRefresh = false,
   onAutoRefreshChange,
   hasAppliedFilters = false,
+  leftSlot,
+  rightSlot,
+  variant = "default",
 }) => {
+  const isPill = variant === "pill";
   const [selectedAttribute, setSelectedAttribute] = useState<string>("");
   const [expandedFilters, setExpandedFilters] = useState<Set<number>>(new Set());
 
@@ -325,7 +332,7 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
 
   return (
     <div 
-      className="w-full space-y-3 mb-6"
+      className={isPill ? "flex flex-col-reverse items-center gap-2 max-w-full pointer-events-none" : "w-full space-y-2.5 mb-2"}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
           // If we are inside an input that might want to handle enter natively, we could check,
@@ -340,8 +347,12 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
       }}
     >
       {/* Controls Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-2 flex-1">
+      <div className={isPill
+        ? "pointer-events-auto max-w-full rounded-xl border border-border bg-card/95 ring-1 ring-black/5 shadow-[0_14px_38px_-6px_rgba(15,23,42,0.22),0_4px_12px_-2px_rgba(15,23,42,0.08)] dark:border-zinc-700/90 dark:bg-zinc-900/95 dark:ring-white/10 dark:shadow-[0_18px_50px_rgba(0,0,0,0.85)] backdrop-blur-md px-2 py-1.5 flex flex-wrap items-center justify-center gap-1.5"
+        : "flex flex-wrap items-center justify-between gap-2.5"
+      }>
+        <div className={isPill ? "flex flex-wrap items-center justify-center gap-1.5" : "flex flex-wrap items-center gap-2 flex-1"}>
+          {leftSlot}
           {/* Add Filter Dropdown */}
           <Select
             value={selectedAttribute}
@@ -349,10 +360,13 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
               addFilter(value);
             }}
           >
-            <SelectTrigger className="h-8 text-xs border border-border/80 bg-background/60 hover:bg-accent/40 rounded-lg px-2.5 min-w-[180px] max-w-[240px]">
-              <SelectValue placeholder="+ Add filter..." />
+            <SelectTrigger className={isPill
+              ? "h-7 w-auto gap-1.5 text-xs border border-border bg-background hover:bg-muted/60 rounded-lg px-2.5"
+              : "h-8 text-xs border border-border/80 bg-background/60 hover:bg-accent/40 rounded-lg px-2.5 min-w-[180px] max-w-[240px]"
+            }>
+              <SelectValue placeholder={isPill ? "+ Filter" : "+ Add filter..."} />
             </SelectTrigger>
-            <SelectContent className="border border-border bg-popover rounded-xl shadow-md">
+            <SelectContent side={isPill ? "top" : undefined} className="border border-border bg-popover rounded-xl shadow-md">
               {availableAttributesForAdding.map((attr) => (
                 <SelectItem key={attr.id} value={attr.id} className="rounded-lg text-xs cursor-pointer">
                   <div className="flex items-center gap-2">
@@ -367,11 +381,14 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
           {/* Templates Menu */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="h-8 rounded-lg text-xs font-medium px-2.5 bg-background/60 hover:bg-accent/40 border-border/80 text-muted-foreground hover:text-foreground">
+              <Button variant="outline" size="sm" className={isPill
+                ? "h-7 rounded-lg text-xs font-medium px-2.5 bg-background hover:bg-muted/60 border-border text-muted-foreground hover:text-foreground cursor-pointer"
+                : "h-8 rounded-lg text-xs font-medium px-2.5 bg-background/60 hover:bg-accent/40 border-border/80 text-muted-foreground hover:text-foreground"
+              }>
                 Quick filters
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-[240px] border border-border bg-popover rounded-xl shadow-md p-1.5">
+            <DropdownMenuContent side={isPill ? "top" : undefined} align="start" className="w-[240px] border border-border bg-popover rounded-xl shadow-md p-1.5">
               <DropdownMenuLabel className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/60 px-2 py-1">Quick Filters</DropdownMenuLabel>
               <DropdownMenuSeparator className="bg-border/60 my-1" />
               {filterTemplates.map((template) => (
@@ -404,38 +421,36 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
                 Live (5s)
               </label>
               {autoRefresh && (
-                <RefreshCw className="h-3 w-3 text-muted-foreground/60 animate-spin" />
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
               )}
             </div>
           )}
         </div>
 
         {/* Action Buttons on Right */}
-        {(activeFilters.length > 0 || hasAppliedFilters || isExecuting) && (
+        {(activeFilters.length > 0 || hasAppliedFilters || rightSlot) && (
           <div className="flex items-center gap-2">
-            {isExecuting && (
-              <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <RefreshCw className="h-3 w-3 animate-spin" />
-                Updating...
-              </span>
-            )}
             {(activeFilters.length > 0 || hasAppliedFilters) && (
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={clearAllFilters}
-                className="h-8 text-xs rounded-lg font-medium text-muted-foreground hover:text-foreground"
+                className={isPill
+                  ? "h-7 px-2 text-xs rounded-lg font-medium text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 cursor-pointer"
+                  : "h-8 text-xs rounded-lg font-medium text-muted-foreground hover:text-foreground"
+                }
               >
                 Clear
               </Button>
             )}
+            {rightSlot}
           </div>
         )}
       </div>
 
       {/* Active Filter Pills (floating Popover editors — zero layout shift) */}
       {activeFilters.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className={isPill ? "pointer-events-auto flex flex-wrap items-center justify-center gap-1.5" : "flex flex-wrap items-center gap-1.5"}>
           {activeFilters.map((filter, index) => {
             const isOpen = expandedFilters.has(index);
             return (
@@ -457,8 +472,10 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
                     tabIndex={0}
                     className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg border text-xs transition-colors cursor-pointer ${
                       filter.isValid
-                        ? "border-border/80 bg-card hover:bg-accent/50"
-                        : "border-rose-500/40 bg-rose-500/[0.04]"
+                        ? isPill
+                          ? "border-orange-500/35 bg-card/95 backdrop-blur-md shadow-md hover:bg-accent/60"
+                          : "border-border/80 bg-card hover:bg-accent/50"
+                        : "border-rose-500/40 bg-rose-500/[0.06] shadow-md"
                     }`}
                   >
                     <span className="text-muted-foreground">
@@ -484,7 +501,7 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
                     </button>
                   </div>
                 </PopoverTrigger>
-                <PopoverContent className="w-[340px] p-3" align="start">
+                <PopoverContent side={isPill ? "top" : undefined} className="w-[340px] p-3" align="start">
                   {renderFilterInput(filter, index)}
                 </PopoverContent>
               </Popover>

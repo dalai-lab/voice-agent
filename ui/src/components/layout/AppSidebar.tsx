@@ -181,6 +181,11 @@ export function AppSidebar() {
 
   const [crmLinks, setCrmLinks] = React.useState<Array<{ name: string; url: string }>>([]);
   const [openGroups, setOpenGroups] = React.useState<Record<string, boolean>>({});
+  const [pendingUrl, setPendingUrl] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    setPendingUrl(null);
+  }, [pathname]);
 
   React.useEffect(() => {
     if (!user || !isTalkarCustomer || !dograhOrgId) return;
@@ -257,10 +262,11 @@ export function AppSidebar() {
   );
 
   const isActive = (path: string) => {
+    const activePath = pendingUrl ?? pathname;
     if (path.includes("?")) {
-      return typeof window !== "undefined" && `${pathname}${window.location.search}` === path;
+      return typeof window !== "undefined" && `${activePath}${window.location.search}` === path;
     }
-    return pathname === path || pathname.startsWith(`${path}/`);
+    return activePath === path || activePath.startsWith(`${path}/`);
   };
 
   const handleMobileNavClick = () => {
@@ -322,10 +328,10 @@ export function AppSidebar() {
         className={cn(
           "rounded-lg transition-all duration-150 ease-out text-xs select-none relative active:scale-[0.99]",
           isCollapsed
-            ? "mx-auto h-9 w-9"
+            ? "mx-auto h-8 w-8"
             : isSubItem
-            ? "ml-5 mr-2 w-[calc(100%-28px)] h-8"
-            : "mx-2 w-[calc(100%-16px)] h-9",
+            ? "ml-5 mr-2 w-[calc(100%-28px)] h-7"
+            : "mx-2 w-[calc(100%-16px)] h-8",
           isItemActive
             ? "bg-sidebar-accent text-sidebar-foreground font-medium"
             : "text-sidebar-foreground/70 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground font-normal"
@@ -335,7 +341,13 @@ export function AppSidebar() {
           href={item.url}
           target={item.url.startsWith("http") ? "_blank" : undefined}
           rel={item.url.startsWith("http") ? "noopener noreferrer" : undefined}
-          onClick={handleMobileNavClick}
+          onClick={() => {
+            if (!item.url.startsWith("http") && item.url !== pathname) {
+              setPendingUrl(item.url);
+              window.dispatchEvent(new CustomEvent("talkar:nav-start", { detail: item.url }));
+            }
+            handleMobileNavClick();
+          }}
           className={cn(
             "flex items-center gap-2.5 px-2.5",
             isCollapsed && "justify-center px-0 w-full h-full"
@@ -351,17 +363,11 @@ export function AppSidebar() {
             )}
           />
           <span
-            className={cn("notranslate truncate text-[13px]", isCollapsed && "hidden")}
+            className={cn("notranslate truncate text-[12.5px]", isCollapsed && "hidden")}
             translate="no"
           >
             {item.title}
           </span>
-          {item.url === "/wallet" && !isCollapsed && (
-            <span className="ml-auto inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium tabular-nums bg-muted text-foreground shrink-0">
-              {wallet.currency}
-              {wallet.balanceRupees}
-            </span>
-          )}
           {item.url.startsWith("http") && !isCollapsed && (
             <PhosphorIcons.ArrowSquareOut className="ml-auto h-3.5 w-3.5 opacity-60 shrink-0" />
           )}
@@ -541,12 +547,18 @@ export function AppSidebar() {
         )}
       </SidebarHeader>
 
-      <SidebarContent className="notranslate py-3 space-y-4 no-scrollbar" translate="no">
+      <SidebarContent className="notranslate py-2.5 space-y-3 no-scrollbar" translate="no">
         {!isCollapsed && (
           <div className="px-3">
             <Link
               href="/campaigns/new"
-              onClick={handleMobileNavClick}
+              onClick={() => {
+                if (pathname !== "/campaigns/new") {
+                  setPendingUrl("/campaigns/new");
+                  window.dispatchEvent(new CustomEvent("talkar:nav-start", { detail: "/campaigns/new" }));
+                }
+                handleMobileNavClick();
+              }}
               className="flex items-center justify-center gap-2 w-full h-8 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-medium shadow-xs transition-all active:scale-[0.98]"
             >
               <PhosphorIcons.Plus className="h-3.5 w-3.5" weight="bold" />
@@ -585,14 +597,14 @@ export function AppSidebar() {
       <SidebarFooter
         className={cn(
           "border-t border-sidebar-border bg-sidebar",
-          isCollapsed ? "p-2 space-y-2" : "p-3 space-y-2.5"
+          isCollapsed ? "p-2 space-y-2" : "p-2.5 space-y-2"
         )}
         translate="no"
       >
         <SidebarWalletWidget isCollapsed={isCollapsed} />
         <div
           className={cn(
-            "flex items-center justify-between gap-2",
+            "flex items-center justify-between gap-1.5",
             isCollapsed && "flex-col gap-2"
           )}
         >
@@ -601,11 +613,11 @@ export function AppSidebar() {
               <button
                 type="button"
                 className={cn(
-                  "flex items-center gap-2.5 rounded-lg p-1 text-left hover:bg-muted/60 transition-colors cursor-pointer min-w-0",
+                  "flex items-center gap-2 rounded-lg p-1 text-left hover:bg-muted/60 transition-colors cursor-pointer min-w-0",
                   isCollapsed ? "justify-center" : "flex-1"
                 )}
               >
-                <span className="h-8 w-8 shrink-0 rounded-full bg-orange-500/10 border border-orange-500/20 flex items-center justify-center overflow-hidden">
+                <span className="h-7 w-7 shrink-0 rounded-full bg-orange-500/10 border border-orange-500/20 flex items-center justify-center overflow-hidden">
                   {profileImageUrl ? (
                     <img
                       src={profileImageUrl}
@@ -613,18 +625,18 @@ export function AppSidebar() {
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <span className="text-xs font-semibold text-orange-600 dark:text-orange-400">
+                    <span className="text-[11px] font-semibold text-orange-600 dark:text-orange-400">
                       {userInitials}
                     </span>
                   )}
                 </span>
                 {!isCollapsed && (
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-medium text-foreground truncate">
+                    <p className="text-[11.5px] font-medium text-foreground truncate">
                       {displayIdentity}
                     </p>
                     {userEmail && userEmail !== displayIdentity && (
-                      <p className="text-[11px] text-muted-foreground truncate">
+                      <p className="text-[10.5px] text-muted-foreground truncate">
                         {userEmail}
                       </p>
                     )}
@@ -659,11 +671,11 @@ export function AppSidebar() {
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <div className={cn("flex items-center gap-1", isCollapsed && "flex-col")}>
+          <div className={cn("flex items-center gap-1 shrink-0", isCollapsed && "flex-col")}>
             <NotificationBell />
             <ThemeToggle
               showLabel={false}
-              className="h-8 w-8 rounded-lg border border-border/60 bg-background hover:bg-muted text-muted-foreground hover:text-foreground"
+              className="h-7 w-7 rounded-lg border border-border/60 bg-background hover:bg-muted text-muted-foreground hover:text-foreground"
             />
             <DevBypassToggle isAdminBypass={isAdminBypass} />
           </div>

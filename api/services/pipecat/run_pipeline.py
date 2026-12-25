@@ -299,10 +299,14 @@ def _create_non_realtime_user_turn_start_strategies(
     )
 
     if turn_start_strategy == "min_words":
+        require_vad_for_interruption = bool(
+            run_configs.get("enable_asymmetric_vad", DEFAULT_ENABLE_ASYMMETRIC_VAD)
+        )
         return [
             MinWordsUserTurnStartStrategy(
                 min_words=_resolve_turn_start_min_words(run_configs),
                 allow_transcription_fallback=allow_transcription_fallback,
+                require_vad_for_interruption=require_vad_for_interruption,
             )
         ]
 

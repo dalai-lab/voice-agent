@@ -2864,7 +2864,7 @@ function WorkflowSettingsInner({
         <div className="min-h-screen bg-background text-foreground">
             {/* Sticky Header */}
             <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur-xs">
-                <div className="mx-auto max-w-6xl px-6 py-3.5 flex items-center justify-between gap-4">
+                <div className="w-full px-4 sm:px-6 lg:px-10 py-3.5 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3 min-w-0">
                         <Button
                             variant="outline"
@@ -2921,7 +2921,7 @@ function WorkflowSettingsInner({
             </div>
 
             {/* Left Grouped Nav + Content Workspace */}
-            <div className="mx-auto flex max-w-6xl gap-8 px-6 py-6">
+            <div className="w-full flex gap-8 px-4 sm:px-6 lg:px-10 py-6">
                 {/* Sticky Grouped Left Sidebar Navigation */}
                 <aside className="hidden md:block w-56 shrink-0">
                     <div className="sticky top-20 space-y-5">

@@ -4,6 +4,7 @@ import React, { createContext, lazy, Suspense, useContext, useEffect, useState }
 
 import SpinLoader from '@/components/SpinLoader';
 import logger from '@/lib/logger';
+import { getSwrCache, setSwrCache } from '@/lib/swrCache';
 
 import type { AuthUser } from '../types';
 
@@ -52,11 +53,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [config, setConfig] = useState<ResolvedAuthConfig | null>(null);
 
   useEffect(() => {
+    const cached = getSwrCache<ResolvedAuthConfig>('auth_config_v1');
+    if (cached) {
+      setConfig(cached);
+    }
+
     fetch('/api/config/auth')
       .then((res) => res.json())
       .then((data) => {
         logger.debug(`Setting auth provider as ${data.provider}`)
-        setConfig({
+        const resolved: ResolvedAuthConfig = {
           provider: data.provider || 'local',
           stack:
             data.stackProjectId && data.stackPublishableClientKey
@@ -65,11 +71,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                   publishableClientKey: data.stackPublishableClientKey,
                 }
               : null,
-        })
+        };
+        setConfig(resolved);
+        setSwrCache('auth_config_v1', resolved);
       })
       .catch((e) => {
         logger.error(`Got error ${e} while setting auth provider`)
-        setConfig({ provider: 'local', stack: null })
+        if (!cached) {
+          setConfig({ provider: 'local', stack: null })
+        }
       });
   }, []);
 

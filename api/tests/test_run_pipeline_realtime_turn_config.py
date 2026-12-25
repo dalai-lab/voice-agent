@@ -192,6 +192,18 @@ def test_non_realtime_min_words_start_strategy_has_default_threshold():
     assert len(strategies) == 1
     assert isinstance(strategies[0], MinWordsUserTurnStartStrategy)
     assert strategies[0]._min_words == DEFAULT_TURN_START_MIN_WORDS
+    assert strategies[0]._require_vad_for_interruption is False
+
+
+def test_non_realtime_min_words_enables_vad_gate_when_asymmetric_vad_enabled():
+    strategies = _create_non_realtime_user_turn_start_strategies(
+        {"turn_start_strategy": "min_words", "enable_asymmetric_vad": True},
+        uses_external_turns=False,
+    )
+
+    assert len(strategies) == 1
+    assert isinstance(strategies[0], MinWordsUserTurnStartStrategy)
+    assert strategies[0]._require_vad_for_interruption is True
 
 
 def test_non_realtime_can_use_provisional_vad_start_strategy():

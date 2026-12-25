@@ -5,6 +5,7 @@ import { ArrowDown, Check, Copy, Download, GitBranch, Loader2, MessageSquare, Se
 import { conversationItemsFromRealtimeFeedbackEvents } from "@/components/workflow/conversation/adapters/fromRealtimeFeedback";
 import { alignMessagesToAudioSegments, type SpeechSegment } from "@/components/workflow/conversation/audioTranscriptSync";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import { cn } from "@/lib/utils";
 import type { WorkflowRunLogs } from "@/components/workflow/conversation";
 import { formatToolDisplayName, ToolLogoBadge } from "./toolVisuals";
 
@@ -20,6 +21,7 @@ interface CustomerTranscriptPanelProps {
     onDownloadTranscript?: () => void;
     transitionToolNames?: Set<string>;
     flowTools?: Array<{ name?: string; icon?: string; icon_color?: string; category?: string }>;
+    compact?: boolean;
 }
 
 function formatMessageTime(ts?: string) {
@@ -45,6 +47,7 @@ export function CustomerTranscriptPanel({
     onDownloadTranscript,
     transitionToolNames,
     flowTools,
+    compact = false,
 }: CustomerTranscriptPanelProps) {
     const [searchQuery, setSearchQuery] = useState("");
     const [copied, setCopied] = useState(false);
@@ -241,8 +244,64 @@ export function CustomerTranscriptPanel({
     };
 
     return (
-        <div className="flex h-full min-h-0 flex-col rounded-lg border border-border bg-card overflow-hidden">
+        <div
+            className={
+                compact
+                    ? "flex h-full min-h-0 flex-col overflow-hidden bg-transparent"
+                    : "flex h-full min-h-0 flex-col rounded-lg border border-border bg-card overflow-hidden"
+            }
+        >
             {/* Header */}
+            {compact ? (
+                messages.length > 0 && (
+                    <div className="border-b border-border/70 px-3 py-2 flex items-center gap-1.5 shrink-0 bg-muted/10">
+                        <div className="relative flex-1">
+                            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/70" />
+                            <input
+                                type="text"
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                placeholder="Search transcript..."
+                                className="h-7 w-full rounded-md border border-border bg-background pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                            />
+                            {searchQuery && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSearchQuery("")}
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                                    aria-label="Clear search"
+                                >
+                                    <X className="h-3 w-3" />
+                                </button>
+                            )}
+                        </div>
+                        {onDownloadTranscript && (
+                            <button
+                                type="button"
+                                onClick={onDownloadTranscript}
+                                title="Download transcript"
+                                aria-label="Download transcript"
+                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                            >
+                                <Download className="h-3.5 w-3.5" />
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={handleCopy}
+                            title={copied ? "Copied" : "Copy transcript"}
+                            aria-label="Copy transcript"
+                            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                        >
+                            {copied ? (
+                                <Check className="h-3.5 w-3.5 text-emerald-500" />
+                            ) : (
+                                <Copy className="h-3.5 w-3.5" />
+                            )}
+                        </button>
+                    </div>
+                )
+            ) : (
             <div className="border-b border-border px-4 py-3 space-y-2.5 shrink-0 bg-card">
                 <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -319,9 +378,13 @@ export function CustomerTranscriptPanel({
                     </div>
                 )}
             </div>
+            )}
 
             {scrolledNodeSection && (
-                <div className="shrink-0 bg-card border-b border-orange-500/30 border-l-4 border-l-orange-500 px-4 py-2 flex items-center justify-between gap-2 text-xs">
+                <div className={cn(
+                    "shrink-0 bg-card border-b border-orange-500/30 border-l-4 border-l-orange-500 flex items-center justify-between gap-2 text-xs",
+                    compact ? "px-3 py-1.5" : "px-4 py-2"
+                )}>
                     <div className="flex items-center gap-2 min-w-0">
                         <GitBranch className="h-3.5 w-3.5 text-orange-500 shrink-0" />
                         <span className="font-semibold text-orange-600 dark:text-orange-400 truncate">
@@ -368,7 +431,10 @@ export function CustomerTranscriptPanel({
                 onTouchMove={() => {
                     if (activeMessageId) setAutoScrollPaused(true);
                 }}
-                className="relative flex-1 overflow-y-auto bg-background px-4 py-4 space-y-3"
+                className={cn(
+                    "relative flex-1 overflow-y-auto bg-background",
+                    compact ? "px-3 py-3 space-y-2" : "px-4 py-4 space-y-3"
+                )}
             >
                 {!scrolledNodeSection && autoScrollPaused && activeMessageId && (
                     <div className="sticky top-0 z-10 flex justify-center pb-1">

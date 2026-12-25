@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ChevronDown, ChevronsUpDown, Copy, Loader2, Megaphone, Pause, Pencil, Play, Plus, Search, X } from 'lucide-react';
+import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Copy, Loader2, Megaphone, Pause, Pencil, Play, Plus, Search, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
@@ -14,6 +14,9 @@ import type { CampaignsResponse } from '@/client/types.gen';
 import { Button } from '@/components/ui/button';
 import { useOrganizationTimezone } from '@/hooks/useOrganizationTimezone';
 import { useAuth } from '@/lib/auth';
+import { CampaignDetailSheet } from '@/components/campaigns/CampaignDetailSheet';
+import { CampaignEditSheet } from '@/components/campaigns/CampaignEditSheet';
+import { getSwrCache, setSwrCache } from '@/lib/swrCache';
 import { formatDate } from '@/lib/dateTime';
 
 const STATUS_STYLE: Record<string, { label: string; dot: string; pill: string }> = {
@@ -54,14 +57,17 @@ export default function CampaignsPage() {
     const organizationTimezone = useOrganizationTimezone();
     const router = useRouter();
 
-    const [campaignsData, setCampaignsData] = useState<CampaignsResponse | null>(null);
-    const [isLoading, setIsLoading] = useState(true);
+    const cachedCampaigns = getSwrCache<CampaignsResponse>('campaigns_list_v1');
+    const [campaignsData, setCampaignsData] = useState<CampaignsResponse | null>(cachedCampaigns);
+    const [isLoading, setIsLoading] = useState(!cachedCampaigns);
     const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'paused' | 'completed' | 'draft'>('all');
     const [searchQuery, setSearchQuery] = useState('');
     const [sortBy, setSortBy] = useState<'newest' | 'active' | 'completion' | 'name'>('newest');
     const [dateRange, setDateRange] = useState<'all' | 'today' | '7d' | '30d'>('all');
     const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set());
     const [togglingId, setTogglingId] = useState<number | null>(null);
+    const [inspectedCampaignId, setInspectedCampaignId] = useState<number | null>(null);
+    const [editingCampaignId, setEditingCampaignId] = useState<number | null>(null);
     const [currentPage, setCurrentPage] = useState(1);
     const PAGE_SIZE = 15;
 
@@ -84,6 +90,7 @@ export default function CampaignsPage() {
 
             if (response.data) {
                 setCampaignsData(response.data);
+                setSwrCache('campaigns_list_v1', response.data);
             }
         } catch (error) {
             console.error('Failed to fetch campaigns:', error);
@@ -94,7 +101,7 @@ export default function CampaignsPage() {
 
     useEffect(() => {
         if (loading || !user) return;
-        fetchCampaigns();
+        fetchCampaigns(Boolean(getSwrCache<CampaignsResponse>('campaigns_list_v1')));
     }, [loading, user, fetchCampaigns]);
 
     useEffect(() => {
@@ -235,46 +242,28 @@ export default function CampaignsPage() {
     }, [searchQuery, statusFilter, dateRange, sortBy]);
 
     return (
-        <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 bg-background text-foreground">
-            {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
-                <div className="space-y-1">
-                    <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground flex items-center gap-2.5">
-                        <Megaphone className="h-5 w-5 text-orange-500 shrink-0" />
+        <div className="w-full px-4 sm:px-6 lg:px-10 py-5 space-y-4 bg-background text-foreground">
+            {/* Compact Header */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                    <Megaphone className="h-4 w-4 text-orange-500 shrink-0" />
+                    <h1 className="text-lg font-semibold tracking-tight text-foreground">
                         Campaigns
                     </h1>
-                    <p className="text-xs text-muted-foreground">
-                        Launch and monitor outbound calling campaigns for your voice agents.
-                    </p>
                 </div>
                 <Button
+                    size="sm"
                     onClick={() => router.push('/campaigns/new')}
-                    className="h-9 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-medium cursor-pointer self-start sm:self-auto"
+                    className="h-8 px-3 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-medium cursor-pointer"
                 >
                     <Plus className="h-3.5 w-3.5 mr-1.5" />
                     New Campaign
                 </Button>
             </div>
 
-            {/* Unified KPI Strip */}
-            <div className="grid grid-cols-3 divide-x divide-border rounded-lg border border-border bg-card">
-                <div className="p-4 space-y-1">
-                    <span className="text-xs text-muted-foreground">Total campaigns</span>
-                    <p className="text-xl font-semibold tabular-nums text-foreground">{stats.total}</p>
-                </div>
-                <div className="p-4 space-y-1">
-                    <span className="text-xs text-muted-foreground">Active</span>
-                    <p className="text-xl font-semibold tabular-nums text-foreground">{stats.active}</p>
-                </div>
-                <div className="p-4 space-y-1">
-                    <span className="text-xs text-muted-foreground">Completed</span>
-                    <p className="text-xl font-semibold tabular-nums text-foreground">{stats.completed}</p>
-                </div>
-            </div>
-
             {/* Filter Tabs & Search */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="border-b border-border flex items-center gap-6 overflow-x-auto overflow-y-hidden">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-0">
+                <div className="flex items-center gap-5 overflow-x-auto overflow-y-hidden">
                     {(
                         [
                             { id: 'all', label: 'All', count: stats.total },
@@ -285,17 +274,6 @@ export default function CampaignsPage() {
                         ] as const
                     ).map((tab) => {
                         const active = statusFilter === tab.id;
-                        const totalPages = Math.max(1, Math.ceil(filteredCampaigns.length / PAGE_SIZE));
-                        const safePage = Math.min(currentPage, totalPages);
-                        const paginatedCampaigns = useMemo(() => {
-                            const start = (safePage - 1) * PAGE_SIZE;
-                            return filteredCampaigns.slice(start, start + PAGE_SIZE);
-                        }, [filteredCampaigns, safePage]);
-
-                        useEffect(() => {
-                            setCurrentPage(1);
-                        }, [searchQuery, statusFilter, dateRange, sortBy]);
-
                         return (
                             <button
                                 key={tab.id}
@@ -379,11 +357,38 @@ export default function CampaignsPage() {
                             <ChevronsUpDown className="h-3.5 w-3.5" />
                         </Button>
                     )}
+                    {totalPages > 1 && (
+                        <div className="hidden sm:inline-flex items-center rounded-lg border border-border bg-card px-1 h-8 text-xs text-muted-foreground">
+                            <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-6 w-6 cursor-pointer"
+                                disabled={safePage <= 1}
+                                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                                title="Previous page"
+                            >
+                                <ChevronLeft className="h-3.5 w-3.5" />
+                            </Button>
+                            <span className="px-1.5 text-[11px] tabular-nums">
+                                {safePage} / {totalPages}
+                            </span>
+                            <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-6 w-6 cursor-pointer"
+                                disabled={safePage >= totalPages}
+                                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                                title="Next page"
+                            >
+                                <ChevronRight className="h-3.5 w-3.5" />
+                            </Button>
+                        </div>
+                    )}
                 </div>
             </div>
 
-            {/* Clean List Card */}
-            <div className="rounded-lg border border-border bg-card max-h-[calc(100vh-260px)] overflow-y-auto">
+            {/* Clean List Card (single natural page scroll) */}
+            <div className="rounded-lg border border-border bg-card overflow-x-clip">
                 {isLoading ? (
                     <div className="p-5 space-y-3">
                         {Array.from({ length: 5 }).map((_, i) => (
@@ -555,7 +560,7 @@ export default function CampaignsPage() {
                                                 type="button"
                                                 onClick={(e) => {
                                                     e.stopPropagation();
-                                                    router.push(`/campaigns/${campaign.id}`);
+                                                    setInspectedCampaignId(campaign.id);
                                                 }}
                                                 title="Open campaign details"
                                                 className="h-8 w-8 rounded-md hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
@@ -668,7 +673,7 @@ export default function CampaignsPage() {
                                                             className="h-7 text-xs gap-1.5"
                                                             onClick={(e) => {
                                                                 e.stopPropagation();
-                                                                router.push(`/campaigns/${campaign.id}/edit`);
+                                                                setEditingCampaignId(campaign.id);
                                                             }}
                                                         >
                                                             <Pencil className="h-3 w-3" />
@@ -681,7 +686,7 @@ export default function CampaignsPage() {
                                                         className="h-7 text-xs gap-1.5"
                                                         onClick={(e) => {
                                                             e.stopPropagation();
-                                                            router.push(`/campaigns/${campaign.id}`);
+                                                            setInspectedCampaignId(campaign.id);
                                                         }}
                                                     >
                                                         View Details
@@ -727,6 +732,21 @@ export default function CampaignsPage() {
                     </div>
                 )}
             </div>
+            <CampaignDetailSheet
+                open={Boolean(inspectedCampaignId)}
+                onOpenChange={(next) => {
+                    if (!next) setInspectedCampaignId(null);
+                }}
+                campaignId={inspectedCampaignId}
+            />
+            <CampaignEditSheet
+                open={Boolean(editingCampaignId)}
+                onOpenChange={(next) => {
+                    if (!next) setEditingCampaignId(null);
+                }}
+                campaignId={editingCampaignId}
+                onSaved={() => void fetchCampaigns(true)}
+            />
         </div>
     );
 }

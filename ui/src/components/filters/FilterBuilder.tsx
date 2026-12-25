@@ -147,9 +147,14 @@ export const FilterBuilder: React.FC<FilterBuilderProps> = ({
         return null;
       }
 
+      const dynamicValue =
+        template.id === "todays-calls" && filterConfig.attributeId === "dateRange"
+          ? { from: new Date(new Date().setHours(0, 0, 0, 0)), to: new Date() }
+          : filterConfig.value;
+
       const filter: ActiveFilter = {
         attribute,
-        value: filterConfig.value,
+        value: dynamicValue,
         isValid: false,
       };
       filter.isValid = validateFilter(filter) === null;

@@ -51,6 +51,7 @@ import { parseCsvPreview, type CsvPreviewData } from "@/lib/csvPreview";
 import { fetchUsageByRuns } from "@/lib/usageCost";
 import { formatDate, formatDateTime } from "@/lib/dateTime";
 import {
+    getActiveCallBadge,
     getDispositionBadge,
     isConnectedDisposition,
     resolveCanonicalOutcome,
@@ -376,7 +377,7 @@ export function CampaignSplitPane({
                 ? getDispositionBadge(rawDisp)
                 : run.is_completed
                     ? getDispositionBadge("completed")
-                    : { label: "In Progress", dotClass: "bg-orange-500" };
+                    : getActiveCallBadge(run);
             const prev = map.get(badge.label);
             if (prev) prev.count += 1;
             else map.set(badge.label, { label: badge.label, dotClass: badge.dotClass, count: 1 });
@@ -765,7 +766,7 @@ export function CampaignSplitPane({
                                     ? getDispositionBadge(rawDisp)
                                     : run.is_completed
                                         ? getDispositionBadge("completed")
-                                        : { label: "In Progress", dotClass: "bg-orange-500 animate-pulse" };
+                                        : getActiveCallBadge(run);
                                 const dur = Number((run.usage_info as Record<string, any> | undefined)?.call_duration_seconds ?? 0);
 
                                 return (
@@ -865,7 +866,7 @@ export function CampaignSplitPane({
                                         ? getDispositionBadge(rawDisp)
                                         : run.is_completed
                                             ? getDispositionBadge("completed")
-                                            : { label: "In Progress", dotClass: "bg-orange-500 animate-pulse" }
+                                            : getActiveCallBadge(run)
                                     : { label: "Queued / Pending", dotClass: "bg-zinc-400" };
 
                                 return (

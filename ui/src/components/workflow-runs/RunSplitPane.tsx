@@ -11,6 +11,7 @@ import {
     Play,
     RotateCcw,
     RotateCw,
+    Sparkles,
     X,
 } from "lucide-react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -27,8 +28,9 @@ import { UniversalPciCell } from "@/components/workflow-runs/pci/UniversalPciCel
 import { useOrganizationTimezone } from "@/hooks/useOrganizationTimezone";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { formatDateTime } from "@/lib/dateTime";
-import { getDispositionBadge, resolveCanonicalOutcome } from "@/lib/dispositionLabels";
+import { getActiveCallBadge, getDispositionBadge, resolveCanonicalOutcome } from "@/lib/dispositionLabels";
 import { downloadFile, getSignedUrl } from "@/lib/files";
+import { isPostCallAnalyzing } from "@/lib/postCallStatus";
 import { getSwrCache, setAudioHandoff, setSwrCache } from "@/lib/swrCache";
 import { cn } from "@/lib/utils";
 
@@ -58,6 +60,7 @@ const INTERNAL_GC_KEYS = new Set([
     "call_outcome",
     "call_disposition",
     "disposition",
+    "call_phase",
     "call_tags",
     "termination_reason",
     "goal_achieved",
@@ -365,7 +368,7 @@ export function RunSplitPane({
         ? getDispositionBadge(disp)
         : run.is_completed
             ? getDispositionBadge("completed")
-            : { label: "In Progress", dotClass: "bg-orange-500 animate-pulse" };
+            : getActiveCallBadge(run);
 
     const outcomeSummary = useMemo(() => {
         const candidates = [
@@ -378,6 +381,41 @@ export function RunSplitPane({
         const found = candidates.find((v) => typeof v === "string" && v.trim().length > 0);
         return found ? String(found).trim() : null;
     }, [gc, detailData, extracted]);
+
+    const analyzingOutcome = isPostCallAnalyzing(
+        {
+            is_completed: detailData?.is_completed ?? run.is_completed,
+            created_at: detailData?.created_at ?? run.created_at,
+            mode: detailData?.mode ?? run.mode,
+            cost_info: detailData?.cost_info ?? run.cost_info,
+            usage_info: detailData?.usage_info ?? run.usage_info,
+            gathered_context: gc,
+        },
+        outcomeSummary
+    );
+
+    // Auto-poll every 3s while post-call AI outcome is still generating
+    useEffect(() => {
+        if (!analyzingOutcome) return;
+        let cancelled = false;
+        const interval = setInterval(() => {
+            getWorkflowRunApiV1WorkflowWorkflowIdRunsRunIdGet({
+                path: { workflow_id: run.workflow_id, run_id: run.id },
+            })
+                .then((res) => {
+                    if (!cancelled && res.data) {
+                        const d = res.data as Record<string, any>;
+                        setDetailData(d);
+                        setSwrCache(`run_detail_v1:${run.id}`, d);
+                    }
+                })
+                .catch(() => {});
+        }, 3000);
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+        };
+    }, [analyzingOutcome, run.id, run.workflow_id]);
 
     const meaningfulEntries = useMemo(() => {
         return Object.entries(extracted).filter(([key, val]) => {
@@ -584,7 +622,7 @@ export function RunSplitPane({
             )}
 
             {/* Compact Outcome Strip */}
-            {outcomeSummary && (
+            {outcomeSummary ? (
                 <div className="shrink-0 px-4 py-2 border-b border-border bg-muted/15 flex items-start justify-between gap-2">
                     <p className="text-xs text-foreground/90 leading-snug line-clamp-2">{outcomeSummary}</p>
                     <button
@@ -600,7 +638,13 @@ export function RunSplitPane({
                         {copiedOutcome ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
                     </button>
                 </div>
-            )}
+            ) : analyzingOutcome ? (
+                <div className="shrink-0 px-4 py-2 border-b border-border bg-orange-500/[0.04] flex items-center gap-2 text-xs text-muted-foreground">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-500 shrink-0" />
+                    <Sparkles className="h-3 w-3 text-orange-500 shrink-0" />
+                    <span className="truncate">Analyzing AI call outcome &amp; summary...</span>
+                </div>
+            ) : null}
 
             {/* Tabs: Transcript (CustomerTranscriptPanel) | Details */}
             <div className="shrink-0 px-4 border-b border-border flex items-center gap-5">

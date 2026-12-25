@@ -9,6 +9,7 @@ import {
     Play,
     RotateCcw,
     RotateCw,
+    Sparkles,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -18,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { getSignedUrl } from "@/lib/files";
+import { isPostCallAnalyzing } from "@/lib/postCallStatus";
 import { getSwrCache, setAudioHandoff, setSwrCache } from "@/lib/swrCache";
 import { cn } from "@/lib/utils";
 import { UniversalPciCell } from "./UniversalPciCell";
@@ -44,6 +46,7 @@ const INTERNAL_GC_KEYS = new Set([
     "call_outcome",
     "call_disposition",
     "disposition",
+    "call_phase",
     "call_tags",
     "termination_reason",
     "goal_achieved",
@@ -434,6 +437,42 @@ export function PciRowDrawer({ run, schema, onOpenRun }: PciRowDrawerProps) {
         return found ? String(found).trim() : null;
     }, [gc, extracted, run]);
 
+    const analyzingOutcome = isPostCallAnalyzing(
+        {
+            is_completed: run.is_completed,
+            created_at: run.created_at,
+            mode: run.mode,
+            cost_info: run.cost_info,
+            usage_info: run.usage_info,
+            gathered_context: resolvedGatheredContext ?? undefined,
+        },
+        outcomeSummary
+    );
+
+    // Auto-poll every 3s while post-call AI outcome is still generating
+    useEffect(() => {
+        if (!analyzingOutcome) return;
+        let cancelled = false;
+        const interval = setInterval(() => {
+            getWorkflowRunApiV1WorkflowWorkflowIdRunsRunIdGet({
+                path: { workflow_id: run.workflow_id, run_id: run.id },
+            })
+                .then((res) => {
+                    if (!cancelled && res.data) {
+                        const d = res.data as Record<string, any>;
+                        if (d.extracted_data) setResolvedExtractedData(d.extracted_data);
+                        if (d.gathered_context) setResolvedGatheredContext(d.gathered_context);
+                        setSwrCache(`run_detail_v1:${run.id}`, d);
+                    }
+                })
+                .catch(() => {});
+        }, 3000);
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+        };
+    }, [analyzingOutcome, run.id, run.workflow_id]);
+
     const meaningfulEntries = useMemo(() => {
         return Object.entries(extracted).filter(([key, val]) => {
             const cleanKey = key.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -768,13 +807,21 @@ export function PciRowDrawer({ run, schema, onOpenRun }: PciRowDrawerProps) {
                                 </Button>
                             </div>
                         </div>
-                        <p className="text-[13px] text-foreground/90 leading-relaxed">
-                            {outcomeSummary || (
-                                <span className="text-muted-foreground text-xs">
-                                    No outcome summary recorded for this call.
-                                </span>
-                            )}
-                        </p>
+                        {outcomeSummary ? (
+                            <p className="text-[13px] text-foreground/90 leading-relaxed">
+                                {outcomeSummary}
+                            </p>
+                        ) : (isFetchingDetails || analyzingOutcome) ? (
+                            <div className="flex items-center gap-2 rounded-lg border border-orange-500/20 bg-orange-500/[0.04] px-3 py-2 text-xs text-muted-foreground">
+                                <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-500 shrink-0" />
+                                <Sparkles className="h-3 w-3 text-orange-500 shrink-0" />
+                                <span>Analyzing AI call outcome &amp; summary...</span>
+                            </div>
+                        ) : (
+                            <p className="text-muted-foreground text-xs">
+                                No outcome summary recorded for this call.
+                            </p>
+                        )}
                     </div>
 
                     {meaningfulEntries.length > 0 && (

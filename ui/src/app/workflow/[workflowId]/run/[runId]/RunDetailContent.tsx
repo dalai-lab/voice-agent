@@ -44,6 +44,7 @@ import { WORKFLOW_RUN_MODES } from '@/constants/workflowRunModes';
 import { useOrgConfig } from '@/context/OrgConfigContext';
 import { useOrganizationTimezone } from '@/hooks/useOrganizationTimezone';
 import { formatDispositionLabel, getDispositionBadge, resolveCanonicalOutcome } from '@/lib/dispositionLabels';
+import { isPostCallAnalyzing } from '@/lib/postCallStatus';
 import { useAuth } from '@/lib/auth';
 import { fetchUsageByRuns, formatInrFromPaise } from '@/lib/usageCost';
 import { copyTextToClipboard } from '@/lib/clipboard';
@@ -989,7 +990,7 @@ function BusinessJsonViewer({
 
     const entries = Object.entries(context).filter(([key]) => {
         const cleanKey = key.toLowerCase().replace(/[^a-z0-9]/g, '');
-        if (cleanKey === 'extractedvariables' || cleanKey === 'extracteddata') return false;
+        if (cleanKey === 'extractedvariables' || cleanKey === 'extracteddata' || cleanKey === 'callphase') return false;
         if (!isAdmin) {
             if (cleanKey.includes('node') || cleanKey.includes('visited')) return false;
         }
@@ -1286,6 +1287,60 @@ export function RunDetailContent({
         fetchWorkflowRun();
     }, [params.workflowId, params.runId, auth]);
 
+    // Auto-poll every 3s while post-call AI outcome & summary is still running
+    const hasPostCallSummary = Boolean(
+        workflowRun?.gathered_context?.call_summary ||
+        workflowRun?.gathered_context?.summary ||
+        workflowRun?.gathered_context?.outcome_summary ||
+        workflowRun?.gathered_context?.outcome_reason
+    );
+    const shouldPollPostCall = isPostCallAnalyzing(
+        workflowRun,
+        hasPostCallSummary ? "ready" : null
+    );
+
+    useEffect(() => {
+        if (!shouldPollPostCall || !auth.isAuthenticated || auth.loading) return;
+        const workflowId = Number(params.workflowId);
+        const runId = Number(params.runId);
+        let cancelled = false;
+        const interval = setInterval(() => {
+            getWorkflowRunApiV1WorkflowWorkflowIdRunsRunIdGet({
+                path: { workflow_id: workflowId, run_id: runId },
+            })
+                .then((res) => {
+                    if (!cancelled && res.data) {
+                        setSwrCache(`run_detail_v1:${runId}`, res.data as Record<string, unknown>);
+                        setWorkflowRun((prev) => ({
+                            ...(prev ?? {}),
+                            mode: res.data?.mode ?? prev?.mode ?? '',
+                            call_type: res.data?.call_type ?? prev?.call_type ?? null,
+                            phone_number: (res.data as any)?.phone_number ?? prev?.phone_number ?? null,
+                            called_number: (res.data as any)?.called_number ?? prev?.called_number ?? null,
+                            caller_number: (res.data as any)?.caller_number ?? prev?.caller_number ?? null,
+                            created_at: res.data?.created_at ?? prev?.created_at ?? null,
+                            is_completed: res.data?.is_completed ?? prev?.is_completed ?? false,
+                            transcript_url: res.data?.transcript_url ?? prev?.transcript_url ?? null,
+                            recording_url: res.data?.recording_url ?? prev?.recording_url ?? null,
+                            user_recording_url: res.data?.user_recording_url ?? prev?.user_recording_url ?? null,
+                            bot_recording_url: res.data?.bot_recording_url ?? prev?.bot_recording_url ?? null,
+                            cost_info: res.data?.cost_info ?? prev?.cost_info ?? null,
+                            initial_context: (res.data?.initial_context as Record<string, string> | null) ?? prev?.initial_context ?? null,
+                            gathered_context: (res.data?.gathered_context as Record<string, string> | null) ?? prev?.gathered_context ?? null,
+                            logs: (res.data?.logs as WorkflowRunLogs | null) ?? prev?.logs ?? null,
+                            annotations: (res.data?.annotations as Record<string, unknown> | null) ?? prev?.annotations ?? null,
+                            extracted_data: (res.data?.extracted_data as Record<string, unknown> | null) ?? prev?.extracted_data ?? null,
+                        }));
+                    }
+                })
+                .catch(() => {});
+        }, 3000);
+        return () => {
+            cancelled = true;
+            clearInterval(interval);
+        };
+    }, [shouldPollPostCall, params.workflowId, params.runId, auth.isAuthenticated, auth.loading]);
+
     let returnValue = null;
     const isTextChatRun = workflowRun?.mode === WORKFLOW_RUN_MODES.TEXTCHAT;
     const showRunDetailsView = Boolean(workflowRun?.is_completed || isTextChatRun);
@@ -1520,6 +1575,7 @@ export function RunDetailContent({
                         clean.includes('traceurl') ||
                         clean === 'extractedvariables' ||
                         clean === 'extracteddata' ||
+                        clean === 'callphase' ||
                         clean === 'provider' ||
                         clean === 'callid' ||
                         clean === 'isretrycall' ||
@@ -1549,6 +1605,7 @@ export function RunDetailContent({
                         clean.includes('visited') ||
                         clean === 'extractedvariables' ||
                         clean === 'extracteddata' ||
+                        clean === 'callphase' ||
                         clean === 'provider' ||
                         clean === 'callid'
                     ) {
@@ -1574,6 +1631,11 @@ export function RunDetailContent({
             summaryKey && typeof summarySource?.[summaryKey] === 'string'
                 ? String(summarySource[summaryKey])
                 : null;
+
+        const analyzingPostCall = isPostCallAnalyzing(
+            workflowRun,
+            summaryText || (typeof workflowRun?.gathered_context?.outcome_reason === 'string' ? workflowRun.gathered_context.outcome_reason : null)
+        );
 
         const callDisp = resolveCanonicalOutcome(workflowRun?.gathered_context) || undefined;
         const terminationReason =
@@ -1821,7 +1883,7 @@ export function RunDetailContent({
                             )}
 
                             {/* Editorial Call Summary */}
-                            {(summaryText || outcomeReason) && (
+                            {(summaryText || outcomeReason) ? (
                                 <div className="space-y-2">
                                     <h2 className="text-xs font-semibold text-muted-foreground">Summary</h2>
                                     <div className="border-l-2 border-border pl-4 space-y-1.5">
@@ -1837,7 +1899,13 @@ export function RunDetailContent({
                                         )}
                                     </div>
                                 </div>
-                            )}
+                            ) : analyzingPostCall ? (
+                                <div className="rounded-lg border border-orange-500/25 bg-orange-500/[0.04] px-4 py-3 flex items-center gap-2.5 text-xs text-muted-foreground">
+                                    <Loader2 className="h-4 w-4 animate-spin text-orange-500 shrink-0" />
+                                    <Sparkles className="h-3.5 w-3.5 text-orange-500 shrink-0" />
+                                    <span>Analyzing AI call outcome &amp; post-call summary...</span>
+                                </div>
+                            ) : null}
 
                             {/* Split Audio Tracks */}
                             {!isTextChatRun && hasSplitTracks && (

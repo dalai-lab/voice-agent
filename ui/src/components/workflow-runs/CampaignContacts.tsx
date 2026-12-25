@@ -39,6 +39,7 @@ import { useAuth } from "@/lib/auth";
 import { parseCsvPreview, type CsvPreviewData } from "@/lib/csvPreview";
 import { formatDateTime } from "@/lib/dateTime";
 import {
+    getActiveCallBadge,
     getDispositionBadge,
     getDispositionPriority,
     isConnectedDisposition,
@@ -357,6 +358,7 @@ export function CampaignContacts({
 
             const inProgressRun = sortedDesc.find((r) => !r.is_completed);
             if (inProgressRun) {
+                const liveBadge = getActiveCallBadge(inProgressRun);
                 return {
                     rowIndex: idx + 1,
                     phone: phoneRaw || "—",
@@ -364,9 +366,9 @@ export function CampaignContacts({
                     rawRow: row,
                     attempts: contactRuns.length,
                     bucket: "in_progress",
-                    statusLabel: "In Progress",
-                    outcomeCode: "in-progress",
-                    dotClass: "bg-orange-500 animate-pulse",
+                    statusLabel: liveBadge.label,
+                    outcomeCode: liveBadge.label === "On Call" ? "in-progress" : "ringing",
+                    dotClass: liveBadge.dotClass,
                     durationSecs: getRunDurationSeconds(inProgressRun),
                     lastDialedAt: latestRun.created_at,
                     winningRun: inProgressRun,
@@ -1020,8 +1022,8 @@ export function CampaignContacts({
                                                 { dot: "bg-emerald-500", title: "Call Completed / Transferred", desc: "Call finished its goal, ended by agent, or transferred to a person." },
                                                 { dot: "bg-indigo-500", title: "Partial / Incomplete", desc: "Caller spoke and engaged, but hung up before completion." },
                                                 { dot: "bg-zinc-400", title: "No Caller Speech", desc: "Call connected, but the caller stayed silent or hung up immediately." },
-                                                { dot: "bg-amber-500", title: "Voicemail / No Answer / Busy", desc: "Recipient didn’t pick up, line was busy, or went to voicemail." },
-                                                { dot: "bg-orange-500", title: "In Progress", desc: "Live call currently ringing or speaking." },
+                                                { dot: "bg-amber-500", title: "Ringing / Voicemail / Busy", desc: "Waiting for pickup, or unanswered / voicemail." },
+                                                { dot: "bg-orange-500", title: "On Call", desc: "Live call answered and AI agent is speaking." },
                                                 { dot: "bg-rose-500", title: "Call Failed / Error / DNC", desc: "Dial failed, network/carrier error, or blocked by Do Not Call." },
                                             ].map((item) => (
                                                 <div key={item.title} className="flex items-start gap-2">

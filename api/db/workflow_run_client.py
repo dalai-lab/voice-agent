@@ -403,11 +403,26 @@ class WorkflowRunClient(BaseDBClient):
                     **initial_context,
                 }
             if gathered_context:
+                # Enforce monotonic call_phase (never downgrade 'on_call' -> 'ringing' on out-of-order webhooks)
+                incoming_gc = dict(gathered_context)
+                existing_phase = (run.gathered_context or {}).get("call_phase")
+                if incoming_gc.get("call_phase") == "ringing" and (
+                    existing_phase == "on_call"
+                    or run.is_completed
+                    or run.state in ("running", "completed")
+                ):
+                    incoming_gc.pop("call_phase", None)
                 # Lets merge the incoming gathered context keys with the existing ones
                 run.gathered_context = {
-                    **run.gathered_context,
-                    **gathered_context,
+                    **(run.gathered_context or {}),
+                    **incoming_gc,
                 }
+            if state == "running" and not run.is_completed and not is_completed:
+                if (run.gathered_context or {}).get("call_phase") != "on_call":
+                    run.gathered_context = {
+                        **(run.gathered_context or {}),
+                        "call_phase": "on_call",
+                    }
             if logs:
                 # Lets merge the incoming logs key with existing ones
                 run.logs = {**run.logs, **logs}

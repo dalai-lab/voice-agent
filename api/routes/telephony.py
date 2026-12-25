@@ -288,6 +288,7 @@ async def initiate_call(
     # Store provider metadata and caller_number in workflow run context
     gathered_context = {
         "provider": provider.PROVIDER_NAME,
+        "call_phase": "ringing",
         **(result.provider_metadata or {}),
     }
     # Merge caller_number into initial_context now that we know which number was used
@@ -765,9 +766,11 @@ async def _handle_telephony_websocket(
             await websocket.close(code=4400, reason="Provider mismatch")
             return
 
-        # Set workflow run state to 'running' before starting the pipeline
+        # Set workflow run state to 'running' and phase to 'on_call' before starting the pipeline
         await db_client.update_workflow_run(
-            run_id=workflow_run_id, state=WorkflowRunState.RUNNING.value
+            run_id=workflow_run_id,
+            state=WorkflowRunState.RUNNING.value,
+            gathered_context={"call_phase": "on_call"},
         )
 
         logger.info(

@@ -309,8 +309,22 @@ async def _process_status_update(workflow_run_id: int, status: StatusCallbackReq
                 workflow_run_id, normalized_status.value
             )
     elif normalized_status in IN_FLIGHT_STATUSES:
-        # No-op while the call is in flight.
-        pass
+        if not already_finalized:
+            existing_phase = (workflow_run.gathered_context or {}).get("call_phase")
+            if normalized_status == TelephonyCallStatus.ANSWERED:
+                if existing_phase != "on_call":
+                    await db_client.update_workflow_run(
+                        run_id=workflow_run_id,
+                        gathered_context={"call_phase": "on_call"},
+                    )
+            elif (
+                normalized_status == TelephonyCallStatus.RINGING
+                and existing_phase not in ("ringing", "on_call")
+            ):
+                await db_client.update_workflow_run(
+                    run_id=workflow_run_id,
+                    gathered_context={"call_phase": "ringing"},
+                )
     else:
         logger.warning(
             f"[run {workflow_run_id}] Unexpected status update: {status.status}"

@@ -318,3 +318,19 @@ export function mergeDispositionSlices<T extends { disposition: string; count: n
         percentage: total > 0 ? Math.round((count / total) * 10000) / 100 : 0,
     }));
 }
+
+/**
+ * Returns a live phase badge ("Ringing" vs "On Call") for an in-progress run.
+ */
+export function getActiveCallBadge(run: {
+    mode?: string | null;
+    gathered_context?: Record<string, unknown> | null;
+    logs?: Record<string, unknown> | null;
+}): { label: "Ringing" | "On Call"; dotClass: string } {
+    const gc = run.gathered_context;
+    const phase = typeof gc?.call_phase === "string" ? gc.call_phase : null;
+    if (phase === "on_call" || run.mode === "webrtc" || run.mode === "chat" || run.mode === "text_chat") {
+        return { label: "On Call", dotClass: "bg-orange-500 animate-pulse" };
+    }
+    return { label: "Ringing", dotClass: "bg-amber-500 animate-pulse" };
+}

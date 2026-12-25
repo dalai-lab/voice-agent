@@ -318,6 +318,7 @@ async def get_public_shared_call(token: str):
         "goal_achieved",
         "outcome_summary",
         "call_outcome_reasoning",
+        "call_phase",
         "extracted_variables",
         "extracted_data",
         "call_summary",

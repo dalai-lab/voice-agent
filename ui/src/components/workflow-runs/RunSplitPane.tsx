@@ -217,10 +217,9 @@ export function RunSplitPane({
             .then(async ([uUrl, bUrl]) => {
                 if (cancelled) return;
                 setSplitSignedUrls({ user: uUrl, bot: bUrl });
-                if (!uUrl || !bUrl) {
-                    setIsAudioLoading(false);
-                    return;
-                }
+                // Allow immediate streaming playback as soon as signed URLs are ready
+                setIsAudioLoading(false);
+                if (!uUrl || !bUrl) return;
                 try {
                     const cachedU = getSwrCache<{ peaks: number[]; segments?: SpeechSegment[]; duration: number }>(`wave_peaks_v2:${resolvedUserUrl}`);
                     const cachedB = getSwrCache<{ peaks: number[]; segments?: SpeechSegment[]; duration: number }>(`wave_peaks_v2:${resolvedBotUrl}`);
@@ -241,9 +240,7 @@ export function RunSplitPane({
                     const maxDur = Math.max(uData?.duration ?? 0, bData?.duration ?? 0);
                     if (maxDur > 0) setDuration(maxDur);
                 } catch {
-                    // fallback peaks
-                } finally {
-                    if (!cancelled) setIsAudioLoading(false);
+                    // fallback peaks remain
                 }
             })
             .catch(() => {
@@ -260,18 +257,21 @@ export function RunSplitPane({
         setIsAudioLoading(true);
         getSignedUrl(resolvedRecordingUrl)
             .then(async (url) => {
-                if (cancelled || !url) return;
+                if (cancelled) return;
                 setSingleSignedUrl(url);
+                setIsAudioLoading(false);
+                if (!url) return;
                 try {
-                    const decoded = await decodeTrackAudio(url, "assistant");
+                    const cacheKey = `wave_peaks_single_v1:${resolvedRecordingUrl}`;
+                    const cached = getSwrCache<{ peaks: number[]; duration: number }>(cacheKey);
+                    const decoded = cached ?? (await decodeTrackAudio(url, "assistant"));
                     if (!cancelled && decoded) {
+                        if (!cached) setSwrCache(cacheKey, { peaks: decoded.peaks, duration: decoded.duration });
                         setSinglePeaks(decoded.peaks);
                         if (decoded.duration > 0) setDuration(decoded.duration);
                     }
                 } catch {
-                    // fallback peaks
-                } finally {
-                    if (!cancelled) setIsAudioLoading(false);
+                    // fallback peaks remain
                 }
             })
             .catch(() => {

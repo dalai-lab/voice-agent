@@ -44,6 +44,18 @@
   --radius-xl: calc(var(--radius) + 4px);
   --color-cta: var(--cta);
   --color-cta-foreground: var(--cta-foreground);
+  /* Warm reddish-orange brand accent scale */
+  --color-orange-50: #fff5ef;
+  --color-orange-100: #ffe6d6;
+  --color-orange-200: #ffc9ac;
+  --color-orange-300: #ffa374;
+  --color-orange-400: #ff7a33;
+  --color-orange-500: #fa5a0f;
+  --color-orange-600: #e04806;
+  --color-orange-700: #ba3806;
+  --color-orange-800: #952d0d;
+  --color-orange-900: #78270e;
+  --color-orange-950: #411205;
   --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.03);
   --shadow-sm: 0 1px 3px 0 rgba(0, 0, 0, 0.06), 0 1px 2px -1px rgba(0, 0, 0, 0.04);
   --shadow-md: 0 4px 10px -2px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
@@ -70,22 +82,22 @@
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.929 0.013 255.508);
   --input: oklch(0.929 0.013 255.508);
-  --ring: oklch(0.66 0.21 38 / 25%);
-  --chart-1: oklch(0.66 0.21 38);
+  --ring: rgb(250 90 15 / 25%);
+  --chart-1: #fa5a0f;
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
   --sidebar: oklch(0.992 0.002 247.858);
   --sidebar-foreground: oklch(0.129 0.042 264.695);
-  --sidebar-primary: oklch(0.66 0.21 38);
+  --sidebar-primary: #fa5a0f;
   --sidebar-primary-foreground: oklch(1 0 0);
   --sidebar-accent: oklch(0.968 0.007 247.896);
   --sidebar-accent-foreground: oklch(0.129 0.042 264.695);
   --sidebar-border: oklch(0.929 0.013 255.508);
-  --sidebar-ring: oklch(0.66 0.21 38 / 20%);
-  /* Talkar Signature Rich Orange CTA accent */
-  --cta: oklch(0.66 0.21 38);
+  --sidebar-ring: rgb(250 90 15 / 20%);
+  /* Talkar Signature Reddish-Orange CTA accent */
+  --cta: #fa5a0f;
   --cta-foreground: oklch(0.995 0.001 240);
   --brand-imprint: url("/brand-imprint-light.svg");
 }
@@ -108,22 +120,22 @@
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(0.22 0.004 260);
   --input: oklch(0.22 0.004 260);
-  --ring: oklch(0.67 0.24 42 / 22%);
-  --chart-1: oklch(0.67 0.24 42);
+  --ring: rgb(250 90 15 / 24%);
+  --chart-1: #fa5a0f;
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
   --sidebar: oklch(0.125 0.003 260);
   --sidebar-foreground: oklch(0.96 0.001 240);
-  --sidebar-primary: oklch(0.67 0.24 42);
+  --sidebar-primary: #fa5a0f;
   --sidebar-primary-foreground: oklch(0.96 0.001 240);
   --sidebar-accent: oklch(0.195 0.004 260);
   --sidebar-accent-foreground: oklch(0.96 0.001 240);
   --sidebar-border: oklch(0.21 0.004 260);
-  --sidebar-ring: oklch(0.67 0.24 42 / 15%);
-  /* Glowing Talkar Orange CTA accent in dark mode */
-  --cta: oklch(0.67 0.24 42);
+  --sidebar-ring: rgb(250 90 15 / 18%);
+  /* Glowing Talkar Reddish-Orange CTA accent in dark mode */
+  --cta: #fa5a0f;
   --cta-foreground: oklch(0.995 0.001 240);
   --brand-imprint: url("/brand-imprint-dark.svg");
 }

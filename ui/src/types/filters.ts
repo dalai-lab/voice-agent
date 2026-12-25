@@ -113,6 +113,19 @@ export const availableAttributes: FilterAttribute[] = workflowFilterAttributes;
 // Filter templates
 export const filterTemplates: FilterTemplate[] = [
   {
+    id: "calls-completed",
+    name: "Calls Completed",
+    description: "Completed or transferred conversations",
+    filters: [
+      {
+        attributeId: "dispositionCode",
+        value: {
+          codes: ["completed", "transferred"],
+        } as MultiSelectValue,
+      },
+    ],
+  },
+  {
     id: "meaningful-calls",
     name: "Meaningful Conversations (1m+)",
     description: "Calls lasting 1 minute or longer",

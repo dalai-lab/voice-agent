@@ -92,6 +92,7 @@ const TALKAR_ALLOWED_PATHS = [
   "/handler",
   "/auth",
   "/api",
+  "/share",
   "/support",
   "/privacy-policy",
   "/terms-of-service",
@@ -352,7 +353,8 @@ function TalkarLayoutGate({ children }: { children: ReactNode }) {
     pathname.startsWith("/auth") ||
     pathname.startsWith("/after-sign-in") ||
     pathname.startsWith("/privacy-policy") ||
-    pathname.startsWith("/terms-of-service");
+    pathname.startsWith("/terms-of-service") ||
+    pathname.startsWith("/share");
 
   const isAllowedPath = TALKAR_ALLOWED_PATHS.some((p) => pathname.startsWith(p));
 
@@ -528,7 +530,8 @@ const AppLayout: React.FC<AppLayoutProps> = ({
     !pathname.startsWith("/auth") &&
     !pathname.startsWith("/onboarding") &&
     !pathname.startsWith("/privacy-policy") &&
-    !pathname.startsWith("/terms-of-service");
+    !pathname.startsWith("/terms-of-service") &&
+    !pathname.startsWith("/share");
 
   // Only match the exact editor page /workflow/<id>, not sub-routes like /workflow/<id>/runs
   const isWorkflowEditor = /^\/workflow\/\d+$/.test(pathname);

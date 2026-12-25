@@ -361,6 +361,8 @@ function SplitTracksSection({
                 if (!isActive) return;
 
                 setSignedUrls({ user: userUrl, bot: botUrl });
+                // Enable streaming playback immediately once signed URLs arrive
+                if (isActive) setIsLoading(false);
                 if (!userUrl || !botUrl) return;
 
                 const [userData, botData] = await Promise.all([
@@ -1165,9 +1167,17 @@ export function RunDetailContent({
             usage_info: cachedRunDetail.usage_info ?? null,
         };
     });
+    const workflowIdNum = Number(params.workflowId);
+    const cachedWorkflowMeta = Number.isFinite(workflowIdNum)
+        ? getSwrCache<{ name?: string | null; post_call_schema?: Array<{ name: string; type?: string; description?: string }> | null }>(
+              `workflow_meta_v1:${workflowIdNum}`
+          )
+        : null;
     const [runCostPaise, setRunCostPaise] = useState<number | null>(null);
-    const [workflowName, setWorkflowName] = useState<string | null>(null);
-    const [postCallSchema, setPostCallSchema] = useState<Array<{ name: string; type?: string; description?: string }> | null>(null);
+    const [workflowName, setWorkflowName] = useState<string | null>(cachedWorkflowMeta?.name ?? null);
+    const [postCallSchema, setPostCallSchema] = useState<Array<{ name: string; type?: string; description?: string }> | null>(
+        cachedWorkflowMeta?.post_call_schema ?? null
+    );
     const customizeButtonRef = useRef<HTMLButtonElement>(null);
 
     const { isTalkarCustomer, isAdminBypass } = useTalkarCustomer();
@@ -1210,24 +1220,32 @@ export function RunDetailContent({
             }
 
             try {
-                const [runResponse, workflowResponse] = await Promise.all([
-                    getWorkflowRunApiV1WorkflowWorkflowIdRunsRunIdGet({
-                        path: {
-                            workflow_id: workflowId,
-                            run_id: runId,
-                        },
-                    }),
-                    getWorkflowApiV1WorkflowFetchWorkflowIdGet({
-                        path: {
-                            workflow_id: workflowId,
-                        },
-                    }),
-                ]);
+                // Fetch workflow metadata independently so it never blocks run detail rendering
+                const workflowPromise = getWorkflowApiV1WorkflowFetchWorkflowIdGet({
+                    path: { workflow_id: workflowId },
+                })
+                    .then((workflowResponse) => {
+                        const wfName = workflowResponse.data?.name ?? null;
+                        const schema = Array.isArray(workflowResponse.data?.post_call_schema)
+                            ? (workflowResponse.data.post_call_schema as Array<{ name: string; type?: string; description?: string }>)
+                            : null;
+                        setWorkflowName(wfName);
+                        if (schema) setPostCallSchema(schema);
+                        setSwrCache(`workflow_meta_v1:${workflowId}`, {
+                            name: wfName,
+                            post_call_schema: schema,
+                        });
+                        return wfName;
+                    })
+                    .catch(() => workflowName);
 
-                setWorkflowName(workflowResponse.data?.name ?? null);
-                if (workflowResponse.data?.post_call_schema && Array.isArray(workflowResponse.data.post_call_schema)) {
-                    setPostCallSchema(workflowResponse.data.post_call_schema as any[]);
-                }
+                const runResponse = await getWorkflowRunApiV1WorkflowWorkflowIdRunsRunIdGet({
+                    path: {
+                        workflow_id: workflowId,
+                        run_id: runId,
+                    },
+                });
+
                 const runData: WorkflowRunResponse = {
                     mode: runResponse.data?.mode ?? '',
                     call_type: runResponse.data?.call_type ?? null,
@@ -1253,13 +1271,14 @@ export function RunDetailContent({
                 setWorkflowRun(runData);
                 posthog.capture(PostHogEvent.WORKFLOW_RUN_DETAILS_VIEWED, {
                     workflow_id: workflowId,
-                    workflow_name: workflowResponse.data?.name ?? null,
+                    workflow_name: workflowName ?? null,
                     run_id: runId,
                     is_completed: runData.is_completed,
                     has_recording: !!runData.recording_url,
                     has_split_recordings: !!runData.user_recording_url && !!runData.bot_recording_url,
                     has_transcript: !!runData.transcript_url,
                 });
+                void workflowPromise;
             } finally {
                 setIsLoading(false);
             }

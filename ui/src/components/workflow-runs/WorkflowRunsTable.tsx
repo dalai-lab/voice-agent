@@ -43,6 +43,8 @@ import { RunUsagePills } from "@/components/RunUsagePills";
 import { useOrgConfig } from "@/context/OrgConfigContext";
 import { useTalkarCustomer } from "@/context/TalkarCustomerContext";
 import { fetchUsageByRuns, formatInrFromPaise } from "@/lib/usageCost";
+import { prefetchRecordingUrls } from "@/lib/files";
+import { getSwrCache, setSwrCache } from "@/lib/swrCache";
 import { PciRowDrawer } from "./pci";
 import { RunDetailSheet } from "./RunDetailSheet";
 import { RunSplitPane } from "./RunSplitPane";
@@ -478,6 +480,10 @@ export function WorkflowRunsTable({
     }, [filteredRuns, isFlatSorted]);
 
     const handleRowClick = (runId: number, runWorkflowId: number) => {
+        const clickedRun = visibleRuns.find((r) => r.id === runId);
+        if (clickedRun && !getSwrCache(`run_detail_v1:${runId}`)) {
+            setSwrCache(`run_detail_v1:${runId}`, clickedRun as unknown as Record<string, unknown>);
+        }
         if (typeof window !== 'undefined') {
             try {
                 sessionStorage.setItem(
@@ -909,6 +915,10 @@ export function WorkflowRunsTable({
                                                                             ? "bg-orange-500/12 hover:bg-orange-500/18 border-l-2 border-l-orange-500"
                                                                             : "hover:bg-muted/75 dark:hover:bg-muted/60"
                                                                         }`}
+                                                                    onMouseEnter={() => {
+                                                                        prefetchRecordingUrls(run);
+                                                                        router.prefetch(`/workflow/${run.workflow_id}/run/${run.id}`);
+                                                                    }}
                                                                     onClick={(e) => {
                                                                         if (splitView) {
                                                                             setSplitRunId(run.id);

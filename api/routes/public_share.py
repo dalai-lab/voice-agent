@@ -259,6 +259,23 @@ async def get_public_shared_call(token: str):
         ).strip()
         or None
     )
+    caller_number = (
+        str(
+            initial_ctx.get("caller_number")
+            or initial_ctx.get("from_number")
+            or ""
+        ).strip()
+        or None
+    )
+    called_number = (
+        str(
+            initial_ctx.get("called_number")
+            or initial_ctx.get("phone_number")
+            or initial_ctx.get("to_number")
+            or ""
+        ).strip()
+        or None
+    )
 
     duration_seconds = (
         usage_info.get("call_duration_seconds")
@@ -266,26 +283,86 @@ async def get_public_shared_call(token: str):
         or None
     )
 
-    # Filter gathered_context to meaningful extracted fields (hide internal keys)
-    internal_keys = {
+    # Filter gathered_context & initial_context strictly (no telephony/plivo/provider/uuid/id internals)
+    internal_substrs = (
+        "node",
+        "visited",
+        "plivo",
+        "twilio",
+        "vonage",
+        "telnyx",
+        "vobiz",
+        "cloudonix",
+        "provider",
+        "uuid",
+        "sid",
+        "telephony",
+        "runtime",
+        "token",
+        "secret",
+        "api_key",
+        "apikey",
+        "trace",
+        "workflow",
+        "organization",
+        "campaign",
+        "callid",
+        "runid",
+    )
+    hidden_gathered_exact = {
         "disposition",
         "call_disposition",
         "mapped_call_disposition",
         "termination_reason",
-        "trace_url",
-        "call_summary",
-        "summary",
+        "outcome_reason",
+        "goal_achieved",
         "outcome_summary",
         "call_outcome_reasoning",
+        "extracted_variables",
+        "extracted_data",
+        "call_summary",
+        "summary",
+        "conversation_summary",
     }
-    extracted_details = {
-        k: v
-        for k, v in gathered_ctx.items()
-        if k not in internal_keys
-        and not str(k).startswith("_")
-        and v is not None
-        and str(v).strip() != ""
+    extracted_details: dict[str, Any] = {}
+    for k, v in gathered_ctx.items():
+        if v is None or str(v).strip() == "":
+            continue
+        lk = str(k).lower()
+        clean = "".join(ch for ch in lk if ch.isalnum())
+        if (
+            lk in hidden_gathered_exact
+            or clean in {"extractedvariables", "extracteddata", "callsummary", "summary", "conversationsummary"}
+            or lk.startswith("_")
+            or any(sub in lk or sub in clean for sub in internal_substrs)
+        ):
+            continue
+        extracted_details[k] = v
+
+    hidden_initial_exact = {
+        "caller_number",
+        "called_number",
+        "from_number",
+        "to_number",
+        "is_outbound",
+        "call_type",
+        "trigger_mode",
+        "agent_identifier",
+        "auth",
     }
+    lead_context: dict[str, Any] = {}
+    for k, v in initial_ctx.items():
+        if v is None or str(v).strip() == "":
+            continue
+        lk = str(k).lower()
+        clean = "".join(ch for ch in lk if ch.isalnum())
+        if (
+            lk in hidden_initial_exact
+            or lk.startswith("_")
+            or any(sub in lk or sub in clean for sub in internal_substrs)
+        ):
+            continue
+        lead_context[k] = v
 
     exp = payload.get("exp")
     expires_at = (
@@ -302,16 +379,21 @@ async def get_public_shared_call(token: str):
         "expires_at": expires_at,
         "contact_name": contact_name,
         "phone_number": phone_number,
+        "caller_number": caller_number,
+        "called_number": called_number,
+        "call_type": getattr(run, "call_type", None),
         "duration_seconds": duration_seconds,
         "disposition": gathered_ctx.get("mapped_call_disposition")
         or gathered_ctx.get("call_disposition")
         or gathered_ctx.get("disposition")
         or gathered_ctx.get("termination_reason"),
+        "termination_reason": gathered_ctx.get("termination_reason"),
         "outcome_summary": gathered_ctx.get("call_summary")
         or gathered_ctx.get("summary")
         or gathered_ctx.get("outcome_summary")
         or gathered_ctx.get("call_outcome_reasoning"),
         "extracted_details": extracted_details,
+        "lead_context": lead_context,
         "recording_url": recording_url,
         "recording_download_url": recording_download_url,
         "user_recording_url": user_recording_url,

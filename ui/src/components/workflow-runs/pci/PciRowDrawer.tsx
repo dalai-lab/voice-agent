@@ -256,10 +256,9 @@ export function PciRowDrawer({ run, schema, onOpenRun }: PciRowDrawerProps) {
             .then(async ([uUrl, bUrl]) => {
                 if (cancelled) return;
                 setSplitSignedUrls({ user: uUrl, bot: bUrl });
-                if (!uUrl || !bUrl) {
-                    setIsAudioLoading(false);
-                    return;
-                }
+                // Allow immediate streaming playback as soon as signed URLs are ready
+                setIsAudioLoading(false);
+                if (!uUrl || !bUrl) return;
                 try {
                     const cachedU = getSwrCache<{ peaks: number[]; duration: number }>(`wave_peaks_v1:${resolvedUserUrl}`);
                     const cachedB = getSwrCache<{ peaks: number[]; duration: number }>(`wave_peaks_v1:${resolvedBotUrl}`);
@@ -274,8 +273,6 @@ export function PciRowDrawer({ run, schema, onOpenRun }: PciRowDrawerProps) {
                     if (maxDur > 0) setDuration(maxDur);
                 } catch {
                     // Fallback peaks remain
-                } finally {
-                    if (!cancelled) setIsAudioLoading(false);
                 }
             })
             .catch(() => {
@@ -299,18 +296,21 @@ export function PciRowDrawer({ run, schema, onOpenRun }: PciRowDrawerProps) {
 
         getSignedUrl(resolvedRecordingUrl)
             .then(async (url) => {
-                if (cancelled || !url) return;
+                if (cancelled) return;
                 setSingleSignedUrl(url);
+                setIsAudioLoading(false);
+                if (!url) return;
                 try {
-                    const decoded = await decodePeaks(url);
+                    const cacheKey = `wave_peaks_single_v1:${resolvedRecordingUrl}`;
+                    const cached = getSwrCache<{ peaks: number[]; duration: number }>(cacheKey);
+                    const decoded = cached ?? (await decodePeaks(url));
                     if (!cancelled && decoded) {
+                        if (!cached) setSwrCache(cacheKey, decoded);
                         setSinglePeaks(decoded.peaks);
                         if (decoded.duration > 0) setDuration(decoded.duration);
                     }
                 } catch {
                     // Keep fallback peaks
-                } finally {
-                    if (!cancelled) setIsAudioLoading(false);
                 }
             })
             .catch(() => {

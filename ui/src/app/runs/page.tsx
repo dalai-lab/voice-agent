@@ -301,11 +301,15 @@ function RunsView() {
     const handleFiltersChange = useCallback((filters: ActiveFilter[]) => {
         setActiveFilters(filters);
         const validFilters = filters.filter((f) => f.isValid);
-        setIsExecutingFilters(true);
-        setCurrentPage(1);
-        setAppliedFilters([...validFilters]);
-        updatePageInUrl(1, validFilters, sortBy, sortOrder);
-    }, [updatePageInUrl, sortBy, sortOrder]);
+        const serialize = (list: ActiveFilter[]) =>
+            JSON.stringify(list.map((f) => ({ id: f.attribute.id, value: f.value })));
+        if (serialize(validFilters) !== serialize(appliedFilters)) {
+            setIsExecutingFilters(true);
+            setCurrentPage(1);
+            setAppliedFilters([...validFilters]);
+            updatePageInUrl(1, validFilters, sortBy, sortOrder);
+        }
+    }, [appliedFilters, updatePageInUrl, sortBy, sortOrder]);
 
     const handleClearFilters = useCallback(() => {
         setIsExecutingFilters(true);

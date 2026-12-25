@@ -6,6 +6,7 @@ import {
     ChevronLeft,
     ChevronRight,
     Download,
+    HelpCircle,
     Loader2,
     PanelRight,
     RefreshCw,
@@ -13,7 +14,7 @@ import {
     X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
     getCampaignRunsApiV1CampaignCampaignIdRunsGet,
@@ -32,6 +33,7 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table";
+import { useOrgConfig } from "@/context/OrgConfigContext";
 import { useOrganizationTimezone } from "@/hooks/useOrganizationTimezone";
 import { useAuth } from "@/lib/auth";
 import { parseCsvPreview, type CsvPreviewData } from "@/lib/csvPreview";
@@ -45,7 +47,19 @@ import {
 import { PciRowDrawer } from "./pci";
 import { RunDetailSheet } from "./RunDetailSheet";
 import { RunSplitPane } from "./RunSplitPane";
+import { FilterBuilder } from "@/components/filters/FilterBuilder";
 import { useOptionalSidebar } from "@/components/ui/sidebar";
+import { createFilterAttributes } from "@/lib/filterAttributes";
+import { fetchUsageByRuns } from "@/lib/usageCost";
+import {
+    ActiveFilter,
+    DateRangeValue,
+    FilterAttribute,
+    MultiSelectValue,
+    NumberRangeValue,
+    RadioValue,
+    TextValue,
+} from "@/types/filters";
 
 interface CampaignContactsProps {
     campaignId: number;
@@ -66,11 +80,22 @@ interface ContactRowView {
     attempts: number;
     bucket: Exclude<ContactFilter, "all">;
     statusLabel: string;
+    outcomeCode: string | null;
     dotClass: string;
     durationSecs: number | null;
     lastDialedAt: string | null;
     winningRun: WorkflowRunResponseSchema | null;
 }
+
+const CONTACT_FILTER_ATTRIBUTES: FilterAttribute[] = createFilterAttributes([
+    "callerNumber",
+    "calledNumber",
+    "dispositionCode",
+    "duration",
+    "costRange",
+    "dateRange",
+    "status",
+]);
 
 const PAGE_SIZE = 50;
 const RUN_FETCH_BATCH_SIZE = 5;
@@ -120,6 +145,7 @@ export function CampaignContacts({
 }: CampaignContactsProps) {
     const router = useRouter();
     const { isAuthenticated, getAccessToken } = useAuth();
+    const { orgContext } = useOrgConfig();
     const organizationTimezone = useOrganizationTimezone();
 
     const [csvData, setCsvData] = useState<CsvPreviewData | null>(null);
@@ -128,8 +154,13 @@ export function CampaignContacts({
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [filter, setFilter] = useState<ContactFilter>("all");
+    const [activeFilters, setActiveFilters] = useState<ActiveFilter[]>([]);
+    const [appliedFilters, setAppliedFilters] = useState<ActiveFilter[]>([]);
     const [search, setSearch] = useState("");
     const [page, setPage] = useState(1);
+    const [perRunPaise, setPerRunPaise] = useState<Record<string, number>>({});
+    const [outcomeHelpOpen, setOutcomeHelpOpen] = useState(false);
+    const outcomeHelpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [expandedRowIdx, setExpandedRowIdx] = useState<number | null>(null);
     const [inspectedRun, setInspectedRun] = useState<WorkflowRunResponseSchema | null>(null);
     const sidebar = useOptionalSidebar();
@@ -313,6 +344,7 @@ export function CampaignContacts({
                     attempts: 0,
                     bucket: "pending",
                     statusLabel: isTerminalCampaign ? "Not Dialed" : "Pending",
+                    outcomeCode: null,
                     dotClass: "bg-muted-foreground/50",
                     durationSecs: null,
                     lastDialedAt: null,
@@ -333,6 +365,7 @@ export function CampaignContacts({
                     attempts: contactRuns.length,
                     bucket: "in_progress",
                     statusLabel: "In Progress",
+                    outcomeCode: "in-progress",
                     dotClass: "bg-orange-500 animate-pulse",
                     durationSecs: getRunDurationSeconds(inProgressRun),
                     lastDialedAt: latestRun.created_at,
@@ -364,6 +397,7 @@ export function CampaignContacts({
                 attempts: contactRuns.length,
                 bucket: isConnected ? "completed" : "unreached",
                 statusLabel: badge.label,
+                outcomeCode: resolvedCode,
                 dotClass: badge.dotClass,
                 durationSecs: getRunDurationSeconds(winningRun),
                 lastDialedAt: latestRun.created_at,
@@ -380,10 +414,99 @@ export function CampaignContacts({
         return c;
     }, [contacts]);
 
+    useEffect(() => {
+        const orgId = orgContext?.organization_id;
+        const runIds = contacts
+            .map((c) => c.winningRun?.id)
+            .filter((id): id is number => typeof id === "number");
+        if (!orgId || runIds.length === 0) return;
+        let cancelled = false;
+        fetchUsageByRuns(orgId, runIds)
+            .then((res) => {
+                if (!cancelled && res?.per_run_paise) setPerRunPaise(res.per_run_paise);
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, [contacts, orgContext?.organization_id]);
+
+    const handleFiltersChange = useCallback((filters: ActiveFilter[]) => {
+        setActiveFilters(filters);
+        const valid = filters.filter((f) => f.isValid);
+        setAppliedFilters(valid);
+        setPage(1);
+        setExpandedRowIdx(null);
+    }, []);
+
+    const handleApplyFilters = useCallback(() => {
+        const valid = activeFilters.filter((f) => f.isValid);
+        setAppliedFilters(valid);
+        setPage(1);
+        setExpandedRowIdx(null);
+    }, [activeFilters]);
+
+    const handleClearFilters = useCallback(() => {
+        setActiveFilters([]);
+        setAppliedFilters([]);
+        setPage(1);
+        setExpandedRowIdx(null);
+    }, []);
+
     const filteredContacts = useMemo(() => {
         const q = search.trim().toLowerCase();
         return contacts.filter((c) => {
             if (filter !== "all" && c.bucket !== filter) return false;
+
+            for (const f of appliedFilters) {
+                if (f.attribute.id === "dispositionCode") {
+                    const codes = (f.value as MultiSelectValue).codes;
+                    if (codes.length > 0 && (!c.outcomeCode || !codes.includes(c.outcomeCode))) {
+                        return false;
+                    }
+                } else if (f.attribute.id === "duration") {
+                    const { min, max } = f.value as NumberRangeValue;
+                    if (min !== null && max !== null) {
+                        if (c.durationSecs === null || c.durationSecs < min || c.durationSecs > max) {
+                            return false;
+                        }
+                    }
+                } else if (f.attribute.id === "dateRange") {
+                    const { from, to } = f.value as DateRangeValue;
+                    if (from && to) {
+                        if (!c.lastDialedAt) return false;
+                        const ts = new Date(c.lastDialedAt).getTime();
+                        if (ts < from.getTime() || ts > to.getTime()) return false;
+                    }
+                } else if (f.attribute.id === "calledNumber") {
+                    const val = ((f.value as TextValue).value || "").trim().toLowerCase();
+                    const toNum = String(
+                        (c.winningRun?.initial_context as Record<string, unknown> | undefined)?.called_number ??
+                        c.phone ??
+                        ""
+                    ).toLowerCase();
+                    if (val && !toNum.includes(val)) return false;
+                } else if (f.attribute.id === "callerNumber") {
+                    const val = ((f.value as TextValue).value || "").trim().toLowerCase();
+                    const fromNum = String(
+                        (c.winningRun?.initial_context as Record<string, unknown> | undefined)?.caller_number ??
+                        ""
+                    ).toLowerCase();
+                    if (val && !fromNum.includes(val)) return false;
+                } else if (f.attribute.id === "costRange") {
+                    const { min, max } = f.value as NumberRangeValue;
+                    if (min !== null && max !== null) {
+                        const paise = c.winningRun ? (perRunPaise[String(c.winningRun.id)] ?? 0) : 0;
+                        const rupees = paise / 100;
+                        if (rupees < min || rupees > max) return false;
+                    }
+                } else if (f.attribute.id === "status") {
+                    const st = (f.value as RadioValue).status;
+                    if (st === "in_progress" && c.bucket !== "in_progress") return false;
+                    if (st === "completed" && c.bucket !== "completed" && c.bucket !== "unreached") return false;
+                }
+            }
+
             if (!q) return true;
             return (
                 c.phone.toLowerCase().includes(q) ||
@@ -392,7 +515,7 @@ export function CampaignContacts({
                 c.rawRow.some((cell) => cell.toLowerCase().includes(q))
             );
         });
-    }, [contacts, filter, search]);
+    }, [contacts, filter, appliedFilters, search, perRunPaise]);
 
     const totalPages = Math.max(1, Math.ceil(filteredContacts.length / PAGE_SIZE));
     const safePage = Math.min(page, totalPages);
@@ -697,149 +820,228 @@ export function CampaignContacts({
             </div>
             </div>
 
-            {/* Floating Bottom Command Bar (Tabs + Search + Pagination + Split + Refresh + Export) */}
+            {/* Floating Bottom Command Bar (Tabs + Search + Filters + Pagination + Split + Refresh + Export + Help) */}
             <div className="mt-auto sticky bottom-4 z-30 flex justify-center pointer-events-none pt-1">
-                <div className="pointer-events-auto max-w-full rounded-xl border border-border bg-card/95 ring-1 ring-black/5 shadow-[0_14px_38px_-6px_rgba(15,23,42,0.22),0_4px_12px_-2px_rgba(15,23,42,0.08)] dark:border-zinc-700/90 dark:bg-zinc-900/95 dark:ring-white/10 dark:shadow-[0_18px_50px_rgba(0,0,0,0.85)] backdrop-blur-md px-2 py-1.5 flex flex-wrap items-center justify-center gap-1.5">
-                    <div className="flex items-center gap-0.5 rounded-lg bg-muted/70 p-0.5 border border-border/60 overflow-x-auto">
-                        {filterTabs.map((t) => {
-                            const active = filter === t.id;
-                            return (
-                                <button
-                                    key={t.id}
-                                    type="button"
-                                    onClick={() => {
-                                        setFilter(t.id);
+                {loading && contacts.length === 0 ? (
+                    <div className="pointer-events-auto rounded-xl border border-border bg-card/95 ring-1 ring-black/5 shadow-[0_14px_38px_-6px_rgba(15,23,42,0.22),0_4px_12px_-2px_rgba(15,23,42,0.08)] dark:border-zinc-700/90 dark:bg-zinc-900/95 dark:ring-white/10 dark:shadow-[0_18px_50px_rgba(0,0,0,0.85)] backdrop-blur-md px-2 py-1.5 flex items-center gap-2">
+                        <div className="flex items-center gap-1 rounded-lg bg-muted/60 p-0.5 border border-border/50">
+                            <Skeleton className="h-6 w-14 rounded-md" />
+                            <Skeleton className="h-6 w-16 rounded-md" />
+                            <Skeleton className="h-6 w-16 rounded-md" />
+                        </div>
+                        <Skeleton className="h-7 w-36 rounded-lg hidden sm:block" />
+                        <Skeleton className="h-7 w-16 rounded-lg" />
+                        <div className="flex items-center gap-1.5 pl-1.5 border-l border-border/80">
+                            <Skeleton className="h-7 w-16 rounded-lg hidden xl:block" />
+                            <Skeleton className="h-7 w-20 rounded-lg" />
+                            <Skeleton className="h-7 w-16 rounded-lg" />
+                            <Skeleton className="h-7 w-7 rounded-lg" />
+                        </div>
+                    </div>
+                ) : (
+                <FilterBuilder
+                    variant="pill"
+                    availableAttributes={CONTACT_FILTER_ATTRIBUTES}
+                    activeFilters={activeFilters}
+                    onFiltersChange={handleFiltersChange}
+                    onApplyFilters={handleApplyFilters}
+                    onClearFilters={handleClearFilters}
+                    isExecuting={false}
+                    hasAppliedFilters={appliedFilters.length > 0}
+                    leftSlot={
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="flex items-center gap-0.5 rounded-lg bg-muted/70 p-0.5 border border-border/60 overflow-x-auto">
+                                {filterTabs.map((t) => {
+                                    const active = filter === t.id;
+                                    return (
+                                        <button
+                                            key={t.id}
+                                            type="button"
+                                            onClick={() => {
+                                                setFilter(t.id);
+                                                setPage(1);
+                                                setExpandedRowIdx(null);
+                                            }}
+                                            className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] transition-all cursor-pointer whitespace-nowrap ${
+                                                active
+                                                    ? "bg-orange-500 text-white font-semibold shadow-xs"
+                                                    : "text-muted-foreground hover:text-foreground hover:bg-background/60 font-medium"
+                                            }`}
+                                        >
+                                            <span>{t.label}</span>
+                                            <span className={`text-[10px] tabular-nums ${active ? "text-white/85 font-medium" : "text-muted-foreground/80"}`}>
+                                                {t.count.toLocaleString()}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            <div className="relative w-28 sm:w-32">
+                                <Search className="h-3 w-3 text-muted-foreground absolute left-2 top-1/2 -translate-y-1/2" />
+                                <input
+                                    value={search}
+                                    onChange={(e) => {
+                                        setSearch(e.target.value);
                                         setPage(1);
                                         setExpandedRowIdx(null);
                                     }}
-                                    className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] transition-all cursor-pointer whitespace-nowrap ${
-                                        active
-                                            ? "bg-orange-500 text-white font-semibold shadow-xs"
-                                            : "text-muted-foreground hover:text-foreground hover:bg-background/60 font-medium"
+                                    placeholder="Search..."
+                                    className="h-7 w-full rounded-lg border border-border bg-background pl-6.5 pr-5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-foreground/20"
+                                />
+                                {search && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setSearch("");
+                                            setPage(1);
+                                            setExpandedRowIdx(null);
+                                        }}
+                                        className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                                    >
+                                        <X className="h-3 w-3" />
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    }
+                    rightSlot={
+                        <div className="flex items-center gap-1.5 pl-1.5 border-l border-border/80">
+                            {totalPages > 1 && (
+                                <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-background px-1 h-7 text-xs text-muted-foreground">
+                                    <button
+                                        type="button"
+                                        disabled={safePage <= 1}
+                                        onClick={() => {
+                                            setPage((p) => Math.max(1, p - 1));
+                                            setExpandedRowIdx(null);
+                                        }}
+                                        className="inline-flex items-center justify-center h-5 w-5 rounded-md hover:bg-muted hover:text-foreground disabled:opacity-40 cursor-pointer"
+                                        title="Previous page"
+                                    >
+                                        <ChevronLeft className="h-3.5 w-3.5" />
+                                    </button>
+                                    <span className="px-1.5 text-[11px] tabular-nums font-medium text-foreground/85">
+                                        {safePage.toLocaleString()} / {totalPages.toLocaleString()}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        disabled={safePage >= totalPages}
+                                        onClick={() => {
+                                            setPage((p) => Math.min(totalPages, p + 1));
+                                            setExpandedRowIdx(null);
+                                        }}
+                                        className="inline-flex items-center justify-center h-5 w-5 rounded-md hover:bg-muted hover:text-foreground disabled:opacity-40 cursor-pointer"
+                                        title="Next page"
+                                    >
+                                        <ChevronRight className="h-3.5 w-3.5" />
+                                    </button>
+                                </div>
+                            )}
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className={`hidden xl:inline-flex h-7 px-2 rounded-lg text-xs font-medium gap-1 transition-colors cursor-pointer ${
+                                    splitView
+                                        ? "border-orange-500/50 bg-orange-500/10 text-orange-600 dark:text-orange-400"
+                                        : "border-border bg-background hover:bg-muted/60 text-muted-foreground hover:text-foreground"
+                                }`}
+                                onClick={() => {
+                                    setSplitView((prev) => {
+                                        const next = !prev;
+                                        if (next && !splitRunId && contactRuns.length > 0) {
+                                            setSplitRunId(contactRuns[0].id);
+                                        }
+                                        return next;
+                                    });
+                                }}
+                                title="Toggle wide-screen split preview"
+                            >
+                                <PanelRight className="h-3.5 w-3.5" />
+                                <span>Split</span>
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="group h-7 w-7 p-0 rounded-lg border-border bg-background hover:bg-muted/60 text-foreground/85 hover:text-foreground transition-all cursor-pointer"
+                                onClick={() => void loadData()}
+                                disabled={loading}
+                                title={loading ? "Refreshing..." : "Refresh Contacts"}
+                            >
+                                {loading ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                                ) : (
+                                    <RefreshCw className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-300 group-hover:rotate-45" />
+                                )}
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-7 w-7 p-0 rounded-lg border-border bg-background hover:bg-muted/60 text-foreground/85 hover:text-foreground cursor-pointer"
+                                onClick={handleExportCsv}
+                                disabled={filteredContacts.length === 0}
+                                title="Export contacts CSV"
+                            >
+                                <Download className="h-3.5 w-3.5" />
+                            </Button>
+                            <div
+                                className="relative"
+                                onMouseEnter={() => {
+                                    if (outcomeHelpTimerRef.current) clearTimeout(outcomeHelpTimerRef.current);
+                                    setOutcomeHelpOpen(true);
+                                }}
+                                onMouseLeave={() => {
+                                    outcomeHelpTimerRef.current = setTimeout(() => setOutcomeHelpOpen(false), 120);
+                                }}
+                            >
+                                <button
+                                    type="button"
+                                    onClick={() => setOutcomeHelpOpen((prev) => !prev)}
+                                    aria-label="Call outcome labels guide"
+                                    className={`inline-flex items-center justify-center h-7 w-7 rounded-lg border transition-colors cursor-pointer ${
+                                        outcomeHelpOpen
+                                            ? "border-orange-500/50 bg-orange-500/10 text-orange-600 dark:text-orange-400"
+                                            : "border-border bg-background hover:bg-muted/60 text-muted-foreground hover:text-foreground"
                                     }`}
                                 >
-                                    <span>{t.label}</span>
-                                    <span className={`text-[10px] tabular-nums ${active ? "text-white/85 font-medium" : "text-muted-foreground/80"}`}>
-                                        {t.count.toLocaleString()}
-                                    </span>
+                                    <HelpCircle className="h-3.5 w-3.5" />
                                 </button>
-                            );
-                        })}
-                    </div>
-
-                    <div className="relative w-36 sm:w-44">
-                        <Search className="h-3 w-3 text-muted-foreground absolute left-2 top-1/2 -translate-y-1/2" />
-                        <input
-                            value={search}
-                            onChange={(e) => {
-                                setSearch(e.target.value);
-                                setPage(1);
-                                setExpandedRowIdx(null);
-                            }}
-                            placeholder="Search phone or name..."
-                            className="h-7 w-full rounded-lg border border-border bg-background pl-6.5 pr-6 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-foreground/20"
-                        />
-                        {search && (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setSearch("");
-                                    setPage(1);
-                                    setExpandedRowIdx(null);
-                                }}
-                                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
-                            >
-                                <X className="h-3 w-3" />
-                            </button>
-                        )}
-                    </div>
-
-                    <div className="flex items-center gap-1.5 pl-1.5 border-l border-border/80">
-                        {totalPages > 1 && (
-                            <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-background px-1 h-7 text-xs text-muted-foreground">
-                                <button
-                                    type="button"
-                                    disabled={safePage <= 1}
-                                    onClick={() => {
-                                        setPage((p) => Math.max(1, p - 1));
-                                        setExpandedRowIdx(null);
-                                    }}
-                                    className="inline-flex items-center justify-center h-5 w-5 rounded-md hover:bg-muted hover:text-foreground disabled:opacity-40 cursor-pointer"
-                                    title="Previous page"
-                                >
-                                    <ChevronLeft className="h-3.5 w-3.5" />
-                                </button>
-                                <span className="px-1.5 text-[11px] tabular-nums font-medium text-foreground/85">
-                                    {safePage.toLocaleString()} / {totalPages.toLocaleString()}
-                                </span>
-                                <button
-                                    type="button"
-                                    disabled={safePage >= totalPages}
-                                    onClick={() => {
-                                        setPage((p) => Math.min(totalPages, p + 1));
-                                        setExpandedRowIdx(null);
-                                    }}
-                                    className="inline-flex items-center justify-center h-5 w-5 rounded-md hover:bg-muted hover:text-foreground disabled:opacity-40 cursor-pointer"
-                                    title="Next page"
-                                >
-                                    <ChevronRight className="h-3.5 w-3.5" />
-                                </button>
+                                {outcomeHelpOpen && (
+                                    <div className="absolute bottom-full right-0 mb-2.5 w-80 rounded-xl border border-border bg-popover/98 backdrop-blur-xl shadow-[0_16px_44px_-8px_rgba(0,0,0,0.22)] dark:shadow-[0_18px_50px_rgba(0,0,0,0.85)] p-3 text-left z-50 animate-in fade-in-0 zoom-in-95 duration-150">
+                                        <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-border/70">
+                                            <span className="text-xs font-semibold text-foreground">Call Outcome Labels</span>
+                                            <span className="text-[10px] text-muted-foreground">Legend</span>
+                                        </div>
+                                        <div className="space-y-2 text-[11px]">
+                                            {[
+                                                { dot: "bg-emerald-500", title: "Call Completed / Transferred", desc: "Call finished its goal, ended by agent, or transferred to a person." },
+                                                { dot: "bg-indigo-500", title: "Partial / Incomplete", desc: "Caller spoke and engaged, but hung up before completion." },
+                                                { dot: "bg-zinc-400", title: "No Caller Speech", desc: "Call connected, but the caller stayed silent or hung up immediately." },
+                                                { dot: "bg-amber-500", title: "Voicemail / No Answer / Busy", desc: "Recipient didn’t pick up, line was busy, or went to voicemail." },
+                                                { dot: "bg-orange-500", title: "In Progress", desc: "Live call currently ringing or speaking." },
+                                                { dot: "bg-rose-500", title: "Call Failed / Error / DNC", desc: "Dial failed, network/carrier error, or blocked by Do Not Call." },
+                                            ].map((item) => (
+                                                <div key={item.title} className="flex items-start gap-2">
+                                                    <span className={`mt-1.5 h-1.5 w-1.5 rounded-full shrink-0 ${item.dot}`} />
+                                                    <div className="min-w-0">
+                                                        <div className="font-medium text-foreground leading-tight">{item.title}</div>
+                                                        <div className="text-muted-foreground leading-snug">{item.desc}</div>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                        <div className="absolute -bottom-1.5 right-2.5 h-3 w-3 rotate-45 border-r border-b border-border bg-popover/98" />
+                                    </div>
+                                )}
                             </div>
-                        )}
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className={`hidden xl:inline-flex h-7 px-2.5 rounded-lg text-xs font-medium gap-1.5 transition-colors cursor-pointer ${
-                                splitView
-                                    ? "border-orange-500/50 bg-orange-500/10 text-orange-600 dark:text-orange-400"
-                                    : "border-border bg-background hover:bg-muted/60 text-muted-foreground hover:text-foreground"
-                            }`}
-                            onClick={() => {
-                                setSplitView((prev) => {
-                                    const next = !prev;
-                                    if (next && !splitRunId && contactRuns.length > 0) {
-                                        setSplitRunId(contactRuns[0].id);
-                                    }
-                                    return next;
-                                });
-                            }}
-                            title="Toggle wide-screen split preview"
-                        >
-                            <PanelRight className="h-3.5 w-3.5" />
-                            <span>Split</span>
-                        </Button>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="group h-7 px-2.5 rounded-lg border-border bg-background hover:bg-muted/60 text-xs font-medium text-foreground/85 hover:text-foreground gap-1.5 transition-all cursor-pointer"
-                            onClick={() => void loadData()}
-                            disabled={loading}
-                            title="Refresh Contacts"
-                        >
-                            {loading ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-                            ) : (
-                                <RefreshCw className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-300 group-hover:rotate-45" />
-                            )}
-                            <span>{loading ? "Refreshing" : "Refresh"}</span>
-                        </Button>
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-7 px-2.5 rounded-lg border-border bg-background hover:bg-muted/60 text-xs font-medium gap-1.5 cursor-pointer"
-                            onClick={handleExportCsv}
-                            disabled={filteredContacts.length === 0}
-                            title="Export contacts CSV"
-                        >
-                            <Download className="h-3.5 w-3.5" />
-                            <span>Export</span>
-                        </Button>
-                        {extraDockSlot}
-                    </div>
-                </div>
+                            {extraDockSlot}
+                        </div>
+                    }
+                />
+                )}
             </div>
             <RunDetailSheet
                 open={Boolean(inspectedRun)}

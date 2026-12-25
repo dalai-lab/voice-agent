@@ -21,6 +21,7 @@ import { getSignedUrl } from "@/lib/files";
 import { getSwrCache, setAudioHandoff, setSwrCache } from "@/lib/swrCache";
 import { cn } from "@/lib/utils";
 import { UniversalPciCell } from "./UniversalPciCell";
+import { RecordingShareMenu } from "../RecordingShareMenu";
 
 interface PciRowDrawerProps {
     run: WorkflowRunResponseSchema;
@@ -552,30 +553,40 @@ export function PciRowDrawer({ run, schema, onOpenRun }: PciRowDrawerProps) {
                             />
                         )}
 
-                        {hasSplitTracks && (
-                            <div className="flex items-center justify-between">
-                                <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                                    Recording
-                                </span>
-                                <div className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 p-0.5 text-[10px]">
-                                    {(["both", "user", "bot"] as SplitTrackMode[]).map((mode) => (
-                                        <button
-                                            key={mode}
-                                            type="button"
-                                            onClick={() => handleModeChange(mode)}
-                                            className={cn(
-                                                "px-2 py-0.5 rounded-[5px] font-medium transition-colors cursor-pointer",
-                                                playbackMode === mode
-                                                    ? "bg-background text-foreground shadow-2xs"
-                                                    : "text-muted-foreground hover:text-foreground"
-                                            )}
-                                        >
-                                            {mode === "both" ? "Both" : mode === "user" ? "Caller" : "Agent"}
-                                        </button>
-                                    ))}
-                                </div>
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                Recording
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                                {hasSplitTracks && (
+                                    <div className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 p-0.5 text-[10px]">
+                                        {(["both", "user", "bot"] as SplitTrackMode[]).map((mode) => (
+                                            <button
+                                                key={mode}
+                                                type="button"
+                                                onClick={() => handleModeChange(mode)}
+                                                className={cn(
+                                                    "px-2 py-0.5 rounded-[5px] font-medium transition-colors cursor-pointer",
+                                                    playbackMode === mode
+                                                        ? "bg-background text-foreground shadow-2xs"
+                                                        : "text-muted-foreground hover:text-foreground"
+                                                )}
+                                            >
+                                                {mode === "both" ? "Both" : mode === "user" ? "Caller" : "Agent"}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                                <RecordingShareMenu
+                                    runId={run.id}
+                                    workflowId={run.workflow_id}
+                                    fullAudioUrl={resolvedRecordingUrl || singleSignedUrl}
+                                    userAudioUrl={splitSignedUrls.user || resolvedUserUrl}
+                                    botAudioUrl={splitSignedUrls.bot || resolvedBotUrl}
+                                    playbackMode={playbackMode}
+                                />
                             </div>
-                        )}
+                        </div>
 
                         <div
                             ref={timelineRef}

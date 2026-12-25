@@ -199,11 +199,32 @@ export const formatDateRange = (value: DateRangeValue): string => {
 };
 
 // Format number range for display
+function formatDurationFriendly(secs: number): string {
+  if (secs >= 86400) return "24h";
+  const m = Math.floor(secs / 60);
+  const s = Math.floor(secs % 60);
+  if (m === 0) return `${s}s`;
+  if (s === 0) return `${m}m`;
+  return `${m}m ${s}s`;
+}
+
 export const formatNumberRange = (value: NumberRangeValue, unit?: string): string => {
   if (value.min === null || value.max === null) return "No range selected";
 
+  if (unit === "seconds") {
+    if (value.max >= 86400) return `${formatDurationFriendly(value.min)}+`;
+    if (value.min === 0) return `Under ${formatDurationFriendly(value.max)}`;
+    return `${formatDurationFriendly(value.min)} – ${formatDurationFriendly(value.max)}`;
+  }
+
+  if (unit === "₹") {
+    if (value.min === 0 && value.max === 0) return "Free (₹0)";
+    if (value.max >= 50000) return `₹${value.min.toLocaleString()}+`;
+    return `₹${value.min.toLocaleString()} – ₹${value.max.toLocaleString()}`;
+  }
+
   const unitSuffix = unit ? ` ${unit}` : "";
-  return `${value.min}${unitSuffix} - ${value.max}${unitSuffix}`;
+  return `${value.min}${unitSuffix} – ${value.max}${unitSuffix}`;
 };
 
 // Get date preset value

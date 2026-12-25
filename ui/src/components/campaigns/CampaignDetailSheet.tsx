@@ -39,23 +39,15 @@ export function CampaignDetailSheet({
             }
             if (typeof window !== "undefined") {
                 const targetHash = `#campaign=${campaignId}`;
+                const nextState = { ...(window.history.state ?? {}), talkarCampaignOverlay: true };
+                const targetUrl = `${window.location.pathname}${window.location.search}${targetHash}`;
                 if (window.location.hash === targetHash) {
                     pushedHashRef.current = true;
                 } else if (!pushedHashRef.current) {
-                    window.History.prototype.pushState.call(
-                        window.history,
-                        { talkarCampaignOverlay: true },
-                        "",
-                        `${window.location.pathname}${window.location.search}${targetHash}`
-                    );
+                    window.history.pushState(nextState, "", targetUrl);
                     pushedHashRef.current = true;
                 } else {
-                    window.History.prototype.replaceState.call(
-                        window.history,
-                        { talkarCampaignOverlay: true },
-                        "",
-                        `${window.location.pathname}${window.location.search}${targetHash}`
-                    );
+                    window.history.replaceState(nextState, "", targetUrl);
                 }
             }
             const raf = requestAnimationFrame(() => setVisible(true));

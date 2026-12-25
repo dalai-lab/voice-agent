@@ -1,4 +1,5 @@
-import { ChangeEvent, useEffect, useState } from "react";
+import { X } from "lucide-react";
+import { useState } from "react";
 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,32 +12,64 @@ interface TagInputFilterProps {
   placeholder?: string;
 }
 
-export const TagInputFilter: React.FC<TagInputFilterProps> = ({ value, onChange, error, placeholder="Enter tags (comma separated)" }) => {
-  const [text, setText] = useState(value.codes.join(", "));
+export const TagInputFilter: React.FC<TagInputFilterProps> = ({
+  value,
+  onChange,
+  error,
+  placeholder = "Type a tag & press Enter...",
+}) => {
+  const [draft, setDraft] = useState("");
 
-  // Sync local state when parent value changes (e.g., from URL or clear)
-  useEffect(() => {
-    setText(value.codes.join(", "));
-  }, [value.codes]);
-
-  const handleBlur = (e: ChangeEvent<HTMLInputElement>) => {
-    const tags = e.target.value
+  const addTags = (raw: string) => {
+    const incoming = raw
       .split(/[,\n]/)
-      .map((tag) => tag.trim())
-      .filter((tag) => tag.length > 0);
-    onChange({ codes: Array.from(new Set(tags)) });
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (incoming.length === 0) return;
+    onChange({ codes: Array.from(new Set([...value.codes, ...incoming])) });
+    setDraft("");
+  };
+
+  const removeTag = (tag: string) => {
+    onChange({ codes: value.codes.filter((t) => t !== tag) });
   };
 
   return (
     <div className="space-y-2">
-      <Label>Tags</Label>
+      <Label className="text-xs font-medium text-foreground">Tags</Label>
       <Input
-        value={text}
+        value={draft}
         placeholder={placeholder}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={handleBlur}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === ",") {
+            e.preventDefault();
+            addTags(draft);
+          }
+        }}
+        onBlur={() => addTags(draft)}
+        className="h-8 text-xs bg-background"
       />
-      {error && <p className="text-sm text-red-500 mt-1">{error}</p>}
+      {value.codes.length > 0 && (
+        <div className="flex flex-wrap gap-1 pt-0.5">
+          {value.codes.map((tag) => (
+            <span
+              key={tag}
+              className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-foreground"
+            >
+              {tag}
+              <button
+                type="button"
+                onClick={() => removeTag(tag)}
+                className="text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      {error && <p className="text-[11px] text-rose-500 font-medium">{error}</p>}
     </div>
   );
 };

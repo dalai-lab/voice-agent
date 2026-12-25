@@ -51,9 +51,9 @@ const DISPOSITION_MAP: Record<string, DispositionBadgeConfig> = {
     'xfer': { label: 'Call Transferred', ...SEMANTIC_STYLES.success },
     'call_transferred': { label: 'Call Transferred', ...SEMANTIC_STYLES.success },
     'end_call_tool': { label: 'Completed by Agent', ...SEMANTIC_STYLES.success },
-    'user_qualified': { label: 'Call Completed', ...SEMANTIC_STYLES.success },
-    'lead_qualified': { label: 'Call Completed', ...SEMANTIC_STYLES.success },
-    'qualified': { label: 'Call Completed', ...SEMANTIC_STYLES.success },
+    'user_qualified': { label: 'Lead Qualified', ...SEMANTIC_STYLES.success },
+    'lead_qualified': { label: 'Lead Qualified', ...SEMANTIC_STYLES.success },
+    'qualified': { label: 'Lead Qualified', ...SEMANTIC_STYLES.success },
     'completed': { label: 'Call Completed', ...SEMANTIC_STYLES.success },
     'partial': { label: 'Partial / Incomplete', ...SEMANTIC_STYLES.info },
     'no_speech': { label: 'No Caller Speech', ...SEMANTIC_STYLES.neutral },
@@ -77,7 +77,7 @@ const DISPOSITION_MAP: Record<string, DispositionBadgeConfig> = {
     'user_hangup': { label: 'Customer Hung Up', ...SEMANTIC_STYLES.neutral },
     'system_cancelled': { label: 'Call Cancelled', ...SEMANTIC_STYLES.neutral },
     'canceled': { label: 'Call Cancelled', ...SEMANTIC_STYLES.neutral },
-    'unknown': { label: 'Call Completed', ...SEMANTIC_STYLES.success },
+    'unknown': { label: 'Unknown', ...SEMANTIC_STYLES.neutral },
 
     // Active / Live
     'initiated': { label: 'Initiating Call', ...SEMANTIC_STYLES.active },

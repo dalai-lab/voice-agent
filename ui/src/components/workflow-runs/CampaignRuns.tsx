@@ -139,10 +139,11 @@ export function CampaignRuns({ campaignId, workflowId, searchParams, campaignSta
         if (!isAuthenticated) return;
         try {
             if (!silent) setLoading(true);
-            // Prepare filter data for API
+            // Prepare filter data for API (costRange is filtered client-side on perRunPaise)
             let filterParam = undefined;
-            if (filters && filters.length > 0) {
-                const filterData = filters.map(filter => ({
+            const backendFilters = (filters ?? []).filter((f) => f.attribute.id !== 'costRange');
+            if (backendFilters.length > 0) {
+                const filterData = backendFilters.map(filter => ({
                     attribute: filter.attribute.id,
                     type: filter.attribute.type,
                     value: filter.value
@@ -203,8 +204,12 @@ export function CampaignRuns({ campaignId, workflowId, searchParams, campaignSta
             params.set('sort_order', sortOrderParam || 'desc');
         }
 
-        router.push(`/campaigns/${campaignId}?${params.toString()}`, { scroll: false });
-    }, [router, campaignId]);
+        if (typeof window !== 'undefined') {
+            const qs = params.toString();
+            const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+            window.history.replaceState(window.history.state, '', nextUrl);
+        }
+    }, []);
 
     useEffect(() => {
         if (isAuthenticated) {
@@ -287,7 +292,7 @@ export function CampaignRuns({ campaignId, workflowId, searchParams, campaignSta
 
     // Use a subset of filter attributes relevant for campaigns
     const campaignFilterAttributes: FilterAttribute[] = configuredAttributes.filter(
-        attr => ['dateRange', 'dispositionCode', 'duration', 'status', 'tokenUsage'].includes(attr.id)
+        attr => ['callerNumber', 'calledNumber', 'dateRange', 'dispositionCode', 'duration', 'costRange', 'status', 'tokenUsage'].includes(attr.id)
     );
 
     return (

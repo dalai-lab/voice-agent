@@ -85,17 +85,24 @@ export const DateRangeFilter: React.FC<DateRangeFilterProps> = ({
           <div className="flex flex-wrap gap-1.5">
             {presets.map((preset) => {
               const label = PRESET_LABELS[preset] || preset;
+              const presetVal = getDatePresetValue(preset);
+              const isActive =
+                Boolean(value.from && value.to && presetVal.from && presetVal.to) &&
+                toDateInputValue(value.from) === toDateInputValue(presetVal.from) &&
+                toDateInputValue(value.to) === toDateInputValue(presetVal.to);
               return (
-                <Button
+                <button
                   key={preset}
                   type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 px-2.5 text-xs font-medium rounded-lg hover:bg-accent cursor-pointer"
+                  className={`h-7 px-2.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+                    isActive
+                      ? "border-orange-500/45 bg-orange-500/10 text-orange-600 dark:text-orange-400"
+                      : "border-border bg-background hover:bg-muted/60 text-foreground/90"
+                  }`}
                   onClick={() => handlePresetClick(preset)}
                 >
                   {label}
-                </Button>
+                </button>
               );
             })}
           </div>

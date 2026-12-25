@@ -18,6 +18,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { getWorkflowRunApiV1WorkflowWorkflowIdRunsRunIdGet } from "@/client/sdk.gen";
 import { WorkflowRunResponseSchema } from "@/client/types.gen";
 import { Button } from "@/components/ui/button";
+import { RecordingShareMenu } from "@/components/workflow-runs/RecordingShareMenu";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { WorkflowRunLogs } from "@/components/workflow/conversation";
 import { CustomerTranscriptPanel } from "@/components/workflow/conversation/CustomerTranscriptPanel";
@@ -486,25 +487,38 @@ export function RunSplitPane({
                         <audio ref={singleAudioRef} src={singleSignedUrl || undefined} preload="metadata" onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d) && d > 0) setDuration(d); }} />
                     )}
 
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Recording</span>
-                        {hasSplitTracks && (
-                            <div className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 p-0.5 text-[10px]">
-                                {(["both", "user", "bot"] as TrackMode[]).map((mode) => (
-                                    <button
-                                        key={mode}
-                                        type="button"
-                                        onClick={() => setPlaybackMode(mode)}
-                                        className={cn(
-                                            "px-1.5 py-0.5 rounded font-medium cursor-pointer",
-                                            playbackMode === mode ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
-                                        )}
-                                    >
-                                        {mode === "both" ? "Both" : mode === "user" ? "Caller" : "Agent"}
-                                    </button>
-                                ))}
-                            </div>
-                        )}
+                        <div className="flex items-center gap-1.5">
+                            {hasSplitTracks && (
+                                <div className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 p-0.5 text-[10px]">
+                                    {(["both", "user", "bot"] as TrackMode[]).map((mode) => (
+                                        <button
+                                            key={mode}
+                                            type="button"
+                                            onClick={() => setPlaybackMode(mode)}
+                                            className={cn(
+                                                "px-1.5 py-0.5 rounded font-medium cursor-pointer",
+                                                playbackMode === mode ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                                            )}
+                                        >
+                                            {mode === "both" ? "Both" : mode === "user" ? "Caller" : "Agent"}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+
+                            <RecordingShareMenu
+                                runId={run.id}
+                                workflowId={run.workflow_id}
+                                fullAudioUrl={resolvedRecordingUrl || singleSignedUrl}
+                                userAudioUrl={splitSignedUrls.user || resolvedUserUrl}
+                                botAudioUrl={splitSignedUrls.bot || resolvedBotUrl}
+                                playbackMode={playbackMode}
+                                contactLabel={contactName ? `${contactName} (${phone})` : phone}
+                                outcomeLabel={badge.label}
+                            />
+                        </div>
                     </div>
 
                     <div

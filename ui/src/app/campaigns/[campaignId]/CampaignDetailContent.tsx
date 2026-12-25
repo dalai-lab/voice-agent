@@ -572,11 +572,20 @@ export function CampaignDetailContent({
 
     if (isLoadingCampaign) {
         return (
-            <div className="w-full px-4 sm:px-6 lg:px-10 py-8 space-y-6">
+            <div className="w-full min-h-[calc(100vh-80px)] flex flex-col px-4 sm:px-6 lg:px-10 py-6 space-y-6">
                 <div className="h-16 rounded-lg bg-muted/60 animate-pulse" />
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                    <div className="lg:col-span-2 h-96 rounded-lg bg-muted/60 animate-pulse" />
-                    <div className="h-96 rounded-lg bg-muted/60 animate-pulse" />
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1">
+                    <div className="lg:col-span-2 min-h-[420px] rounded-lg bg-muted/60 animate-pulse" />
+                    <div className="min-h-[420px] rounded-lg bg-muted/60 animate-pulse" />
+                </div>
+                <div className="mt-auto sticky bottom-4 z-30 flex justify-center pointer-events-none pt-1">
+                    <div className="rounded-xl border border-border bg-card/95 ring-1 ring-black/5 shadow-[0_14px_38px_-6px_rgba(15,23,42,0.22),0_4px_12px_-2px_rgba(15,23,42,0.08)] dark:border-zinc-700/90 dark:bg-zinc-900/95 dark:ring-white/10 px-2.5 py-2 flex items-center gap-2">
+                        <div className="h-6 w-20 rounded-md bg-muted/70 animate-pulse" />
+                        <div className="h-6 w-20 rounded-md bg-muted/70 animate-pulse" />
+                        <div className="h-6 w-16 rounded-md bg-muted/70 animate-pulse" />
+                        <div className="h-7 w-16 rounded-lg bg-muted/70 animate-pulse" />
+                        <div className="h-7 w-20 rounded-lg bg-muted/70 animate-pulse" />
+                    </div>
                 </div>
             </div>
         );
@@ -1374,7 +1383,21 @@ export function CampaignDetailContent({
                                                 onClick={() => setInfoPopoverOpen(false)}
                                             />
                                             <div className="absolute bottom-full right-0 mb-2.5 w-[310px] rounded-xl border border-border bg-popover/98 backdrop-blur-xl shadow-[0_16px_44px_-8px_rgba(0,0,0,0.22)] dark:shadow-[0_18px_50px_rgba(0,0,0,0.85)] p-3 text-left z-50 animate-in fade-in-0 zoom-in-95 duration-150">
-                                                <div className="max-h-[68vh] overflow-y-auto space-y-3 pr-0.5">
+                                                <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-border/70">
+                                                    <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                                                        <SlidersHorizontal className="h-3.5 w-3.5 text-orange-500" />
+                                                        <span>Campaign Info</span>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        aria-label="Close Campaign Info"
+                                                        onClick={() => setInfoPopoverOpen(false)}
+                                                        className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                                                    >
+                                                        <X className="h-3.5 w-3.5" />
+                                                    </button>
+                                                </div>
+                                                <div className="max-h-[65vh] overflow-y-auto space-y-3 pr-0.5">
                                                     {sidebarCards}
                                                 </div>
                                                 <div className="absolute -bottom-1.5 right-5 h-3 w-3 rotate-45 border-r border-b border-border bg-popover/98" />

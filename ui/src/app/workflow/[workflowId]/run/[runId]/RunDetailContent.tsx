@@ -29,6 +29,7 @@ import {
     getWorkflowRunApiV1WorkflowWorkflowIdRunsRunIdGet,
 } from '@/client/sdk.gen';
 import { MediaPreviewButton, MediaPreviewDialog } from '@/components/MediaPreviewDialog';
+import { RecordingShareMenu } from '@/components/workflow-runs/RecordingShareMenu';
 import { OnboardingTooltip } from '@/components/onboarding/OnboardingTooltip';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -268,6 +269,10 @@ function SplitTracksSection({
     userRecordingUrl,
     botRecordingUrl,
     fullRecordingUrl,
+    runId,
+    workflowId,
+    contactLabel,
+    outcomeLabel,
     onTimeUpdate,
     seekRequest,
     onLoadingChange,
@@ -276,6 +281,10 @@ function SplitTracksSection({
     userRecordingUrl: string;
     botRecordingUrl: string;
     fullRecordingUrl?: string | null;
+    runId?: number;
+    workflowId?: number;
+    contactLabel?: string;
+    outcomeLabel?: string;
     onTimeUpdate?: (time: number) => void;
     seekRequest?: { time: number; seq: number } | null;
     onLoadingChange?: (loading: boolean) => void;
@@ -714,6 +723,19 @@ function SplitTracksSection({
                             Agent
                         </button>
                     </div>
+                    {runId && workflowId && (
+                        <RecordingShareMenu
+                            runId={runId}
+                            workflowId={workflowId}
+                            fullAudioUrl={fullRecordingUrl}
+                            userAudioUrl={userRecordingUrl}
+                            botAudioUrl={botRecordingUrl}
+                            playbackMode={userTrackActive && !botTrackActive ? "user" : botTrackActive && !userTrackActive ? "bot" : "both"}
+                            contactLabel={contactLabel}
+                            outcomeLabel={outcomeLabel}
+                            compact={false}
+                        />
+                    )}
                     <div className="relative">
                         <button
                             type="button"
@@ -1804,6 +1826,9 @@ export function RunDetailContent({
                                     userRecordingUrl={userSplitRecordingUrl as string}
                                     botRecordingUrl={botSplitRecordingUrl as string}
                                     fullRecordingUrl={workflowRun?.recording_url}
+                                    runId={Number(params.runId)}
+                                    workflowId={Number(params.workflowId)}
+                                    outcomeLabel={getDispositionBadge(callDisp).label}
                                     onTimeUpdate={setAudioCurrentTime}
                                     seekRequest={seekRequest}
                                     onLoadingChange={setIsAudioLoading}

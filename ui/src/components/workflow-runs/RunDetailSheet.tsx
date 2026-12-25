@@ -55,21 +55,15 @@ export function RunDetailSheet({
             }
             if (typeof window !== "undefined") {
                 const targetHash = `#run=${run.id}`;
-                if (!pushedHashRef.current) {
-                    window.History.prototype.pushState.call(
-                        window.history,
-                        { talkarRunOverlay: true },
-                        "",
-                        `${window.location.pathname}${window.location.search}${targetHash}`
-                    );
+                const nextState = { ...(window.history.state ?? {}), talkarRunOverlay: true };
+                const targetUrl = `${window.location.pathname}${window.location.search}${targetHash}`;
+                if (window.location.hash === targetHash) {
                     pushedHashRef.current = true;
-                } else if (window.location.hash !== targetHash) {
-                    window.History.prototype.replaceState.call(
-                        window.history,
-                        { talkarRunOverlay: true },
-                        "",
-                        `${window.location.pathname}${window.location.search}${targetHash}`
-                    );
+                } else if (!pushedHashRef.current) {
+                    window.history.pushState(nextState, "", targetUrl);
+                    pushedHashRef.current = true;
+                } else {
+                    window.history.replaceState(nextState, "", targetUrl);
                 }
             }
             const raf = requestAnimationFrame(() => setVisible(true));

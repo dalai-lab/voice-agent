@@ -113,36 +113,90 @@ export const availableAttributes: FilterAttribute[] = workflowFilterAttributes;
 // Filter templates
 export const filterTemplates: FilterTemplate[] = [
   {
-    id: "active-calls",
-    name: "Live Calls",
-    description: "Calls currently in progress",
+    id: "meaningful-calls",
+    name: "Meaningful Conversations (1m+)",
+    description: "Calls lasting 1 minute or longer",
     filters: [
       {
-        attributeId: "status",
+        attributeId: "duration",
         value: {
-          status: "in_progress",
-        } as RadioValue,
+          min: 60,
+          max: 86400,
+        } as NumberRangeValue,
       },
     ],
   },
   {
-    id: "recent-activity",
-    name: "Last 24 Hours",
-    description: "All calls from the past 24 hours",
+    id: "quick-hangups",
+    name: "Quick Hangups (< 15s)",
+    description: "Short calls or immediate hangups under 15 seconds",
     filters: [
       {
-        attributeId: "dateRange",
+        attributeId: "duration",
         value: {
-          from: new Date(Date.now() - 24 * 60 * 60 * 1000),
-          to: new Date(),
-        } as DateRangeValue,
+          min: 0,
+          max: 15,
+        } as NumberRangeValue,
       },
     ],
   },
   {
-    id: "failed-calls-today",
-    name: "Needs Attention Today",
-    description: "Failed, busy, or unanswered calls from today",
+    id: "unreached-leads",
+    name: "Unreached (Busy / No Answer / Voicemail)",
+    description: "Leads to follow up or redial",
+    filters: [
+      {
+        attributeId: "dispositionCode",
+        value: {
+          codes: ["busy", "no_answer", "voicemail"],
+        } as MultiSelectValue,
+      },
+    ],
+  },
+  {
+    id: "failed-errors",
+    name: "Errors & Failed Calls",
+    description: "Failed calls or connection errors",
+    filters: [
+      {
+        attributeId: "dispositionCode",
+        value: {
+          codes: ["failed", "system_connect_error"],
+        } as MultiSelectValue,
+      },
+    ],
+  },
+  {
+    id: "transferred-calls",
+    name: "Transferred to Human",
+    description: "Calls handed off to a live agent",
+    filters: [
+      {
+        attributeId: "dispositionCode",
+        value: {
+          codes: ["transferred"],
+        } as MultiSelectValue,
+      },
+    ],
+  },
+  {
+    id: "high-cost-calls",
+    name: "High-Cost Calls (₹50+)",
+    description: "Calls costing ₹50 or more",
+    filters: [
+      {
+        attributeId: "costRange",
+        value: {
+          min: 50,
+          max: 50000,
+        } as NumberRangeValue,
+      },
+    ],
+  },
+  {
+    id: "todays-calls",
+    name: "Today's Calls",
+    description: "All calls from today",
     filters: [
       {
         attributeId: "dateRange",
@@ -150,58 +204,6 @@ export const filterTemplates: FilterTemplate[] = [
           from: new Date(new Date().setHours(0, 0, 0, 0)),
           to: new Date(),
         } as DateRangeValue,
-      },
-      {
-        attributeId: "dispositionCode",
-        value: {
-          codes: ["failed", "no_answer", "busy"],
-        } as MultiSelectValue,
-      },
-    ],
-  },
-  {
-    id: "completed-calls",
-    name: "Completed Conversations",
-    description: "Calls successfully handled and completed",
-    filters: [
-      {
-        attributeId: "status",
-        value: {
-          status: "completed",
-        } as RadioValue,
-      },
-    ],
-  },
-  {
-    id: "long-duration-calls",
-    name: "Long Conversations (5m+)",
-    description: "Completed calls lasting more than 5 minutes",
-    filters: [
-      {
-        attributeId: "duration",
-        value: {
-          min: 300,
-          max: 86400,
-        } as NumberRangeValue,
-      },
-      {
-        attributeId: "status",
-        value: {
-          status: "completed",
-        } as RadioValue,
-      },
-    ],
-  },
-  {
-    id: "transferred-calls",
-    name: "Transferred to Human",
-    description: "Calls handed off to a live human representative",
-    filters: [
-      {
-        attributeId: "dispositionCode",
-        value: {
-          codes: ["transferred"],
-        } as MultiSelectValue,
       },
     ],
   },

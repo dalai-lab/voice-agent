@@ -63,9 +63,10 @@ def audio_data_channel(run_id: int) -> str:
 def _is_interim_event(event: dict[str, Any]) -> bool:
     etype = event.get("type")
     payload = event.get("payload") or {}
+    # Only cumulative user STT interims should be throttled/dropped under load.
+    # Streaming bot text chunks (rtf-bot-text streaming=True) are incremental
+    # word deltas — dropping any chunk deletes words from the live transcript.
     if etype == "rtf-user-transcription" and payload.get("final") is False:
-        return True
-    if etype == "rtf-bot-text" and payload.get("streaming") is True:
         return True
     return False
 

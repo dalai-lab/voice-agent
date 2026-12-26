@@ -1764,6 +1764,51 @@ class WorkflowRunsResponse(BaseModel):
     applied_filters: list[dict] | None = None
 
 
+@router.get("/runs/events")
+async def stream_org_runs_events(
+    request: Request,
+    user: UserModel = Depends(get_user),
+):
+    """On-demand SSE stream notifying /runs when calls are created, updated, or analyzed."""
+    org_id = user.selected_organization_id
+    if not org_id:
+        raise HTTPException(status_code=400, detail="No organization selected")
+
+    from api.services.workflow.runs_event_bus import get_org_runs_event_bus
+
+    bus = get_org_runs_event_bus()
+
+    async def _event_generator():
+        started_at = time.monotonic()
+        viewer_queue = None
+        try:
+            viewer_queue = await bus.subscribe(org_id)
+            yield ": connected\n\n"
+            while time.monotonic() - started_at < 1800:
+                if await request.is_disconnected():
+                    break
+                try:
+                    event = await asyncio.wait_for(viewer_queue.get(), timeout=15.0)
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                yield f"event: run_event\ndata: {json.dumps(event)}\n\n"
+        except asyncio.CancelledError:
+            pass
+        finally:
+            if viewer_queue is not None:
+                await bus.unsubscribe(org_id, viewer_queue)
+
+    return StreamingResponse(
+        _event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @router.get("/runs/all")
 async def get_all_workflow_runs(
     page: int = 1,

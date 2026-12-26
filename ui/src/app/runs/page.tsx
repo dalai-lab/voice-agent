@@ -81,7 +81,7 @@ function RunsView() {
     isExecutingFiltersRef.current = isExecutingFilters;
     const fetchSeqRef = useRef(0);
 
-    const { isAuthenticated } = useAuth();
+    const { isAuthenticated, getAccessToken } = useAuth();
 
     const [workflowsList, setWorkflowsList] = useState<Array<{ id: number; name: string; status: string }>>([]);
 
@@ -324,36 +324,168 @@ function RunsView() {
         setCurrentPage(1);
     }, []);
 
-    // Background auto-refresh polling (5s on page 1 for new calls, 15s on deeper pages;
-    // pauses completely when tab is hidden and refreshes immediately on tab focus)
+    const latestQueryRef = useRef({
+        currentPage,
+        appliedFilters,
+        sortBy,
+        sortOrder,
+        activeTab,
+        fetchWorkflowRuns,
+    });
+    latestQueryRef.current = {
+        currentPage,
+        appliedFilters,
+        sortBy,
+        sortOrder,
+        activeTab,
+        fetchWorkflowRuns,
+    };
+
+    // On-demand SSE refresh: connects only when /runs is visible and autoRefresh is on.
+    // Closes immediately when tab is hidden, debounces burst events (350ms), and keeps
+    // a 60s safety fallback in case a proxy silently drops the idle SSE stream.
     useEffect(() => {
         if (!autoRefresh || !isAuthenticated) return;
 
-        const pollMs = currentPage === 1 ? 5000 : 15000;
+        let disposed = false;
+        let controller: AbortController | null = null;
+        let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+        let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+        let backoffMs = 1000;
+
         const triggerRefresh = () => {
             if (
-                typeof document !== 'undefined' &&
-                document.visibilityState === 'visible' &&
-                !loadingRef.current &&
-                !isExecutingFiltersRef.current
+                disposed ||
+                typeof document === 'undefined' ||
+                document.visibilityState !== 'visible'
             ) {
-                fetchWorkflowRuns(currentPage, appliedFilters, sortBy, sortOrder, true, activeTab);
+                return;
+            }
+            if (loadingRef.current || isExecutingFiltersRef.current) {
+                scheduleDebouncedRefresh();
+                return;
+            }
+            const q = latestQueryRef.current;
+            q.fetchWorkflowRuns(
+                q.currentPage,
+                q.appliedFilters,
+                q.sortBy,
+                q.sortOrder,
+                true,
+                q.activeTab
+            );
+        };
+
+        const scheduleDebouncedRefresh = () => {
+            if (debounceTimer) clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => {
+                debounceTimer = null;
+                triggerRefresh();
+            }, 350);
+        };
+
+        const disconnect = () => {
+            if (reconnectTimer) {
+                clearTimeout(reconnectTimer);
+                reconnectTimer = null;
+            }
+            if (debounceTimer) {
+                clearTimeout(debounceTimer);
+                debounceTimer = null;
+            }
+            if (controller) {
+                controller.abort();
+                controller = null;
             }
         };
 
-        const interval = setInterval(triggerRefresh, pollMs);
+        const connect = async () => {
+            if (
+                disposed ||
+                typeof document === 'undefined' ||
+                document.visibilityState !== 'visible'
+            ) {
+                return;
+            }
+            if (controller) {
+                controller.abort();
+            }
+            const nextController = new AbortController();
+            controller = nextController;
+
+            try {
+                const token = await getAccessToken();
+                if (disposed || nextController.signal.aborted) return;
+                const baseUrl = (client.getConfig().baseUrl || "").replace(/\/$/, "");
+                const res = await fetch(`${baseUrl}/api/v1/workflow/runs/events`, {
+                    method: "GET",
+                    headers: token ? { Authorization: `Bearer ${token}` } : {},
+                    signal: nextController.signal,
+                });
+                if (!res.ok || !res.body) {
+                    throw new Error(`SSE HTTP ${res.status}`);
+                }
+
+                backoffMs = 1000;
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = "";
+
+                while (!disposed && !nextController.signal.aborted) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    buffer += decoder.decode(value, { stream: true });
+
+                    let sepIdx: number;
+                    while ((sepIdx = buffer.indexOf("\n\n")) !== -1) {
+                        const frame = buffer.slice(0, sepIdx);
+                        buffer = buffer.slice(sepIdx + 2);
+                        if (!frame.trim() || frame.startsWith(":")) continue;
+                        if (frame.includes("event: run_event") || frame.includes("data:")) {
+                            scheduleDebouncedRefresh();
+                        }
+                    }
+                }
+            } catch {
+                // Ignore abort / transient stream disconnects
+            }
+
+            if (
+                !disposed &&
+                !nextController.signal.aborted &&
+                document.visibilityState === 'visible'
+            ) {
+                const wait = backoffMs;
+                backoffMs = Math.min(backoffMs * 2, 10000);
+                reconnectTimer = setTimeout(() => {
+                    reconnectTimer = null;
+                    void connect();
+                }, wait);
+            }
+        };
+
+        if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+            void connect();
+        }
+
+        const safetyInterval = setInterval(triggerRefresh, 60000);
         const onVisibility = () => {
             if (document.visibilityState === 'visible') {
                 triggerRefresh();
+                void connect();
+            } else {
+                disconnect();
             }
         };
         document.addEventListener('visibilitychange', onVisibility);
 
         return () => {
-            clearInterval(interval);
+            disposed = true;
+            clearInterval(safetyInterval);
             document.removeEventListener('visibilitychange', onVisibility);
+            disconnect();
         };
-    }, [autoRefresh, isAuthenticated, currentPage, appliedFilters, sortBy, sortOrder, activeTab, fetchWorkflowRuns]);
+    }, [autoRefresh, isAuthenticated, getAccessToken]);
 
     const handleApplyFilters = useCallback(() => {
         setIsExecutingFilters(true);

@@ -18,11 +18,33 @@ from api.db.models import (
 from api.enums import CallType, StorageBackend
 from api.schemas.workflow import WorkflowRunResponseSchema
 from api.services.workflow.run_usage_response import build_workflow_run_payload
+from api.services.workflow.runs_event_bus import (
+    get_org_runs_event_bus,
+    schedule_org_run_event,
+)
 
 _UNSET = object()
 
 
 class WorkflowRunClient(BaseDBClient):
+    async def _resolve_org_id(
+        self, session: Any, workflow_id: int | None
+    ) -> int | None:
+        if not workflow_id:
+            return None
+        bus = get_org_runs_event_bus()
+        cached = bus.get_cached_org_id(workflow_id)
+        if cached is not None:
+            return cached
+        res = await session.execute(
+            select(WorkflowModel.organization_id).where(
+                WorkflowModel.id == workflow_id
+            )
+        )
+        org_id = res.scalar_one_or_none()
+        if org_id is not None:
+            bus.cache_workflow_org(workflow_id, org_id)
+        return org_id
     async def create_workflow_run(
         self,
         name: str,
@@ -92,6 +114,13 @@ class WorkflowRunClient(BaseDBClient):
                 await session.rollback()
                 raise e
             await session.refresh(new_run)
+            if workflow.organization_id:
+                get_org_runs_event_bus().cache_workflow_org(
+                    workflow.id, workflow.organization_id
+                )
+                schedule_org_run_event(
+                    workflow.organization_id, "run_created", new_run.id
+                )
         return new_run
 
     async def get_all_workflow_runs(self) -> list[WorkflowRunModel]:
@@ -438,12 +467,40 @@ class WorkflowRunClient(BaseDBClient):
                 run.is_completed = is_completed
             if state:
                 run.state = state
+
+            notify_type: str | None = None
+            if is_completed:
+                notify_type = "run_completed"
+            elif state == "running":
+                notify_type = "run_running"
+            elif extracted_data is not None or (
+                gathered_context
+                and any(
+                    k in gathered_context
+                    for k in (
+                        "post_call_status",
+                        "call_outcome",
+                        "mapped_call_disposition",
+                        "call_phase",
+                    )
+                )
+            ):
+                notify_type = "run_updated"
+
+            org_id = (
+                await self._resolve_org_id(session, run.workflow_id)
+                if notify_type is not None
+                else None
+            )
+
             try:
                 await session.commit()
             except Exception as e:
                 await session.rollback()
                 raise e
             await session.refresh(run)
+            if notify_type and org_id:
+                schedule_org_run_event(org_id, notify_type, run.id)
         return run
 
     async def get_workflow_run_with_context(
@@ -619,5 +676,16 @@ class WorkflowRunClient(BaseDBClient):
                 stmt = stmt.values(usage_info=usage_info)
 
             result = await session.execute(stmt)
+            updated = result.rowcount > 0
+            org_id: int | None = None
+            if updated:
+                wf_res = await session.execute(
+                    select(WorkflowModel.organization_id)
+                    .join(WorkflowRunModel, WorkflowRunModel.workflow_id == WorkflowModel.id)
+                    .where(WorkflowRunModel.id == run_id)
+                )
+                org_id = wf_res.scalar_one_or_none()
             await session.commit()
-            return result.rowcount > 0
+            if updated and org_id:
+                schedule_org_run_event(org_id, "run_completed", run_id)
+            return updated

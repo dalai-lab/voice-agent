@@ -59,6 +59,7 @@ from api.services.pipecat.event_handlers import (
     register_event_handlers,
 )
 from api.services.pipecat.in_memory_buffers import InMemoryLogsBuffer
+from api.services.pipecat.live_call_stream import LiveAudioPublisher, LiveCallPublisher
 from api.services.pipecat.pipeline_builder import (
     build_pipeline,
     build_realtime_pipeline,
@@ -1532,9 +1533,24 @@ async def _run_pipeline_impl(
     def _get_audio_offset_ms() -> int | None:
         return audio_buffer.recorded_audio_ms()
 
+    _vad_params = getattr(user_vad_analyzer, "params", None)
     transcript_log_coordinator = TranscriptLogCoordinator(
         in_memory_logs_buffer,
         audio_offset_fn=_get_audio_offset_ms,
+        user_vad_lookback_ms=(
+            (
+                lambda: max(
+                    0,
+                    int(
+                        _vad_params.start_secs * 1000
+                        if getattr(_vad_params, "start_secs", None) is not None
+                        else TranscriptLogCoordinator.USER_VAD_LOOKBACK_MS
+                    ),
+                )
+            )
+            if _vad_params is not None
+            else TranscriptLogCoordinator.USER_VAD_LOOKBACK_MS
+        ),
     )
     if task.turn_tracking_observer is None:
         raise RuntimeError("Transcript logging requires turn tracking to be enabled")
@@ -1558,11 +1574,27 @@ async def _run_pipeline_impl(
     engine.set_task(task)
     engine.set_transport_output(transport.output())
 
+    live_publisher = LiveCallPublisher(
+        workflow_run_id=workflow_run_id,
+        get_backlog_fn=in_memory_logs_buffer.get_events,
+    )
+    in_memory_logs_buffer.set_on_append(live_publisher.publish)
+    await live_publisher.start()
+
+    live_audio_publisher = LiveAudioPublisher(
+        workflow_run_id=workflow_run_id,
+        sample_rate=audio_config.pipeline_sample_rate if audio_config else 16000,
+        set_tap_fn=audio_buffer.set_live_audio_callback,
+        get_offset_ms_fn=_get_audio_offset_ms,
+    )
+    await live_audio_publisher.start()
+
     # Add the observer before initialization so early ErrorFrames are not missed.
     feedback_observer = RealtimeFeedbackObserver(
         ws_sender=ws_sender,
         logs_buffer=in_memory_logs_buffer,
         audio_offset_fn=_get_audio_offset_ms,
+        live_publisher=live_publisher,
     )
     task.add_observer(feedback_observer)
 
@@ -1624,6 +1656,8 @@ async def _run_pipeline_impl(
         user_provider_id=user_provider_id,
         integration_runtime_sessions=integration_runtime_sessions,
         include_transcript_end_timestamps=include_transcript_end_timestamps,
+        live_publisher=live_publisher,
+        live_audio_publisher=live_audio_publisher,
     )
 
     register_audio_data_handler(audio_buffer, workflow_run_id, in_memory_audio_buffer)
@@ -1662,6 +1696,8 @@ async def _run_pipeline_impl(
     except asyncio.CancelledError:
         logger.warning("Received CancelledError in _run_pipeline")
     finally:
+        await live_publisher.close(emit_call_ended=True)
+        await live_audio_publisher.close(emit_call_ended=True)
         if dtmf_listener_task:
             dtmf_listener_task.cancel()
         if _llm_warmup_task and not _llm_warmup_task.done():

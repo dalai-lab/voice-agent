@@ -112,6 +112,25 @@ export function CampaignSplitPane({
     const organizationTimezone = useOrganizationTimezone();
 
     const [activeTab, setActiveTab] = useState<"calls" | "contacts" | "insights">("calls");
+    const [summaryCollapsed, setSummaryCollapsed] = useState<boolean>(() => {
+        if (typeof window === "undefined") return false;
+        try {
+            return window.localStorage.getItem("talkar:campaign_split_collapsed") === "true";
+        } catch {
+            return false;
+        }
+    });
+    const toggleSummaryCollapsed = useCallback(() => {
+        setSummaryCollapsed((prev) => {
+            const next = !prev;
+            try {
+                window.localStorage.setItem("talkar:campaign_split_collapsed", String(next));
+            } catch {
+                // ignore storage errors
+            }
+            return next;
+        });
+    }, []);
     const [detailCampaign, setDetailCampaign] = useState<CampaignResponse | null>(null);
     const [recentRuns, setRecentRuns] = useState<WorkflowRunResponseSchema[]>([]);
     const [loadingRuns, setLoadingRuns] = useState(true);
@@ -481,7 +500,7 @@ export function CampaignSplitPane({
                         variant="ghost"
                         size="sm"
                         onClick={() => onOpenFull(effectiveCampaign.id)}
-                        className="h-7 px-2 text-xs gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                        className="h-7 px-2 rounded-md text-[11px] font-medium gap-1 bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 text-white dark:text-white hover:text-white shadow-xs cursor-pointer"
                         title="Open full campaign details"
                     >
                         <Maximize2 className="h-3 w-3" />
@@ -498,8 +517,9 @@ export function CampaignSplitPane({
                 </div>
             </div>
 
-            {/* Compact Progress, Inline Breakdown & Actions */}
-            <div className="shrink-0 px-4 py-2.5 border-b border-border space-y-2 bg-muted/5">
+            {/* Compact Progress, Inline Breakdown & Actions (collapsible) */}
+            {!summaryCollapsed ? (
+            <div className="shrink-0 px-4 py-2 border-b border-border space-y-1.5 bg-muted/5">
                 <div className="flex items-center justify-between gap-2">
                     <div className="flex items-baseline gap-1.5 text-xs tabular-nums min-w-0">
                         <span className="font-semibold text-foreground">
@@ -509,15 +529,15 @@ export function CampaignSplitPane({
                         <span className="text-[11px] font-medium text-muted-foreground">({contactPercent}%)</span>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-0.5 shrink-0">
                         {canTogglePause && (
                             <Button
                                 type="button"
-                                variant="outline"
+                                variant="ghost"
                                 size="sm"
                                 disabled={togglingPause}
                                 onClick={() => onTogglePause(effectiveCampaign)}
-                                className="h-6.5 px-2 text-[11px] gap-1 cursor-pointer"
+                                className="h-6 px-2 text-[11px] gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
                             >
                                 {togglingPause ? (
                                     <Loader2 className="h-3 w-3 animate-spin" />
@@ -532,10 +552,10 @@ export function CampaignSplitPane({
                         {canEdit && (
                             <Button
                                 type="button"
-                                variant="outline"
+                                variant="ghost"
                                 size="sm"
                                 onClick={() => onEdit(effectiveCampaign.id)}
-                                className="h-6.5 px-2 text-[11px] gap-1 cursor-pointer"
+                                className="h-6 px-2 text-[11px] gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
                             >
                                 <Pencil className="h-3 w-3" />
                                 <span>Edit</span>
@@ -543,10 +563,10 @@ export function CampaignSplitPane({
                         )}
                         <Button
                             type="button"
-                            variant="outline"
+                            variant="ghost"
                             size="icon"
                             onClick={() => onClone(effectiveCampaign.id)}
-                            className="h-6.5 w-6.5 cursor-pointer"
+                            className="h-6 w-6 text-muted-foreground hover:text-foreground cursor-pointer"
                             title="Clone campaign"
                         >
                             <Copy className="h-3 w-3" />
@@ -555,10 +575,10 @@ export function CampaignSplitPane({
                             <DropdownMenuTrigger asChild>
                                 <Button
                                     type="button"
-                                    variant="outline"
+                                    variant="ghost"
                                     size="icon"
                                     disabled={downloadingCsv}
-                                    className="h-6.5 w-6.5 cursor-pointer"
+                                    className="h-6 w-6 text-muted-foreground hover:text-foreground cursor-pointer"
                                     title="Export report or source CSV"
                                 >
                                     {downloadingCsv ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
@@ -587,7 +607,7 @@ export function CampaignSplitPane({
                     </div>
                 </div>
 
-                <div className="w-full bg-muted h-1.5 rounded-full overflow-hidden">
+                <div className="w-full bg-muted h-1 rounded-full overflow-hidden">
                     <div
                         className={`h-full rounded-full transition-all duration-500 ${
                             effectiveCampaign.state === "completed"
@@ -600,38 +620,41 @@ export function CampaignSplitPane({
                     />
                 </div>
 
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-muted-foreground">
-                    <span className="inline-flex items-center gap-1">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                        <strong className="font-semibold text-foreground">{completedContacts}</strong> Completed
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] tabular-nums text-muted-foreground">
+                    <span><strong className="font-medium text-emerald-600 dark:text-emerald-400">{completedContacts}</strong> Completed</span>
+                    <span><strong className="font-medium text-foreground">{pendingContacts}</strong> Queued</span>
+                    <span>
+                        <strong className="font-medium text-amber-600 dark:text-amber-400">{retriesCount}</strong> Retries
+                        {scheduledRetriesCount > 0 && <span className="text-[10px]"> (+{scheduledRetriesCount})</span>}
                     </span>
-                    <span className="inline-flex items-center gap-1">
-                        <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
-                        <strong className="font-semibold text-foreground">{pendingContacts}</strong> Queued
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                        <strong className="font-semibold text-foreground">{retriesCount}</strong> Retries
-                        {scheduledRetriesCount > 0 && <span className="text-[10px]">(+{scheduledRetriesCount})</span>}
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                        <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-                        <strong className="font-semibold text-foreground">{failedContacts}</strong> Failed
-                    </span>
+                    <span><strong className="font-medium text-rose-600 dark:text-rose-400">{failedContacts}</strong> Failed</span>
                 </div>
             </div>
+            ) : (
+                <div className="shrink-0 w-full bg-muted h-0.5 overflow-hidden">
+                    <div
+                        className={`h-full transition-all duration-500 ${
+                            effectiveCampaign.state === "completed"
+                                ? "bg-emerald-500"
+                                : effectiveCampaign.state === "paused"
+                                    ? "bg-amber-500"
+                                    : "bg-orange-500"
+                        }`}
+                        style={{ width: `${contactPercent}%` }}
+                    />
+                </div>
+            )}
 
-            {/* Sub-Tabs: Call History | Contacts | Config & Insights */}
-            <div className="shrink-0 px-4 border-b border-border flex items-center justify-between bg-muted/10">
-                <div className="flex items-center gap-4">
+            {/* Sub-Tabs: Calls | Contacts | Insights */}
+            <div className="shrink-0 px-4 border-b border-border flex items-center justify-between gap-2 bg-muted/10">
+                <div className="flex items-center gap-4 min-w-0">
                     {(
                         [
-                            { id: "calls", label: `Call History (${recentRuns.length})`, icon: PhoneCall },
-                            { id: "contacts", label: `Contacts (${totalContacts})`, icon: Users },
-                            { id: "insights", label: "Config & Insights", icon: Settings2 },
+                            { id: "calls", label: `Calls (${recentRuns.length})` },
+                            { id: "contacts", label: `Contacts (${totalContacts})` },
+                            { id: "insights", label: "Insights" },
                         ] as const
                     ).map((t) => {
-                        const Icon = t.icon;
                         const active = activeTab === t.id;
                         return (
                             <button
@@ -639,26 +662,45 @@ export function CampaignSplitPane({
                                 type="button"
                                 onClick={() => setActiveTab(t.id)}
                                 className={cn(
-                                    "py-2 text-xs font-medium border-b-2 -mb-px transition-colors cursor-pointer inline-flex items-center gap-1.5",
+                                    "py-2 text-xs font-medium border-b-2 -mb-px transition-colors cursor-pointer whitespace-nowrap",
                                     active
                                         ? "border-orange-500 text-foreground"
                                         : "border-transparent text-muted-foreground hover:text-foreground"
                                 )}
                             >
-                                <Icon className={cn("h-3 w-3", active ? "text-orange-500" : "")} />
-                                <span>{t.label}</span>
+                                {t.label}
                             </button>
                         );
                     })}
                 </div>
-                <button
-                    type="button"
-                    onClick={() => void fetchCampaignData()}
-                    className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
-                    title="Refresh campaign data"
-                >
-                    <RefreshCw className={cn("h-3 w-3", loadingRuns && "animate-spin")} />
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                        type="button"
+                        onClick={() => void fetchCampaignData()}
+                        className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                        title="Refresh campaign data"
+                    >
+                        <RefreshCw className={cn("h-3 w-3", loadingRuns && "animate-spin")} />
+                    </button>
+                    <button
+                        type="button"
+                        onClick={toggleSummaryCollapsed}
+                        className="h-6 px-2 rounded-md flex items-center gap-1 text-[11px] font-medium bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 text-white dark:text-white shadow-xs transition-colors cursor-pointer"
+                        title={summaryCollapsed ? "Expand progress & actions" : "Collapse progress & actions"}
+                    >
+                        {summaryCollapsed ? (
+                            <>
+                                <span>Expand</span>
+                                <ChevronDown className="w-3.5 h-3.5" />
+                            </>
+                        ) : (
+                            <>
+                                <span>Mini</span>
+                                <ChevronUp className="w-3.5 h-3.5" />
+                            </>
+                        )}
+                    </button>
+                </div>
             </div>
 
             {/* Tab 1: Call History */}

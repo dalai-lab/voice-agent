@@ -101,12 +101,17 @@ class InMemoryRecordingBuffers:
 class InMemoryLogsBuffer:
     """Buffer real-time feedback events in memory during a call, then save to workflow run logs."""
 
-    def __init__(self, workflow_run_id: int):
+    def __init__(self, workflow_run_id: int, on_append=None):
         self._workflow_run_id = workflow_run_id
         self._events: list[dict] = []
         self._current_turn: int | None = None
         self._current_node_id: str | None = None
         self._current_node_name: str | None = None
+        self._on_append = on_append
+
+    def set_on_append(self, on_append) -> None:
+        """Register an optional callback invoked synchronously on each appended event."""
+        self._on_append = on_append
 
     def set_current_node(self, node_id: str, node_name: str):
         """Set the current node ID and name to be injected into subsequent events."""
@@ -149,6 +154,11 @@ class InMemoryLogsBuffer:
             node_name=node_name,
         )
         self._events.append(timestamped_event)
+        if self._on_append is not None:
+            try:
+                self._on_append(timestamped_event)
+            except Exception as exc:
+                logger.debug(f"on_append callback error: {exc}")
         logger.trace(
             f"Appended event {event.get('type')} to logs buffer for workflow {self._workflow_run_id}"
         )

@@ -31,6 +31,7 @@ import {
 } from '@/client/sdk.gen';
 import { MediaPreviewButton, MediaPreviewDialog } from '@/components/MediaPreviewDialog';
 import { RecordingShareMenu } from '@/components/workflow-runs/RecordingShareMenu';
+import { LiveCallStatusBanner } from '@/components/workflow-runs/LiveCallStatusBanner';
 import { OnboardingTooltip } from '@/components/onboarding/OnboardingTooltip';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
@@ -43,8 +44,10 @@ import { conversationItemsFromRealtimeFeedbackEvents } from '@/components/workfl
 import { PostHogEvent } from '@/constants/posthog-events';
 import { WORKFLOW_RUN_MODES } from '@/constants/workflowRunModes';
 import { useOrgConfig } from '@/context/OrgConfigContext';
+import { useLiveCallAudio } from '@/hooks/useLiveCallAudio';
+import { useLiveCallStream } from '@/hooks/useLiveCallStream';
 import { useOrganizationTimezone } from '@/hooks/useOrganizationTimezone';
-import { formatDispositionLabel, getDispositionBadge, resolveCanonicalOutcome } from '@/lib/dispositionLabels';
+import { formatDispositionLabel, getActiveCallBadge, getDispositionBadge, resolveCanonicalOutcome } from '@/lib/dispositionLabels';
 import { isPostCallAnalyzing } from '@/lib/postCallStatus';
 import { buildRunTitle, useDocumentTitle } from '@/lib/pageTitle';
 import { useAuth } from '@/lib/auth';
@@ -728,19 +731,6 @@ function SplitTracksSection({
                             Agent
                         </button>
                     </div>
-                    {runId && workflowId && (
-                        <RecordingShareMenu
-                            runId={runId}
-                            workflowId={workflowId}
-                            fullAudioUrl={fullRecordingUrl}
-                            userAudioUrl={userRecordingUrl}
-                            botAudioUrl={botRecordingUrl}
-                            playbackMode={userTrackActive && !botTrackActive ? "user" : botTrackActive && !userTrackActive ? "bot" : "both"}
-                            contactLabel={contactLabel}
-                            outcomeLabel={outcomeLabel}
-                            compact={false}
-                        />
-                    )}
                     <div className="relative">
                         <button
                             type="button"
@@ -1371,6 +1361,59 @@ export function RunDetailContent({
 
     let returnValue = null;
     const isTextChatRun = workflowRun?.mode === WORKFLOW_RUN_MODES.TEXTCHAT;
+    const { liveEvents } = useLiveCallStream({
+        workflowId: params.workflowId,
+        runId: params.runId,
+        enabled: Boolean(
+            auth.isAuthenticated &&
+                !auth.loading &&
+                workflowRun &&
+                !workflowRun.is_completed &&
+                !isTextChatRun
+        ),
+        onCallEnded: () => {
+            const workflowIdNum = Number(params.workflowId);
+            const runIdNum = Number(params.runId);
+            if (!Number.isFinite(workflowIdNum) || !Number.isFinite(runIdNum)) return;
+            void (async () => {
+                for (const delay of [0, 500, 1000, 2000]) {
+                    if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+                    try {
+                        const res = await getWorkflowRunApiV1WorkflowWorkflowIdRunsRunIdGet({
+                            path: { workflow_id: workflowIdNum, run_id: runIdNum },
+                        });
+                        if (res.data) {
+                            setSwrCache(`run_detail_v1:${runIdNum}`, res.data as Record<string, unknown>);
+                            setWorkflowRun((prev) => ({
+                                ...(prev ?? {}),
+                                ...(res.data as any),
+                            }));
+                            if (res.data.is_completed) return;
+                        }
+                    } catch {
+                        // ignore transient retry errors
+                    }
+                }
+            })();
+        },
+    });
+    const activeLogsForTranscript = useMemo<WorkflowRunLogs | null>(() => {
+        if (workflowRun && !workflowRun.is_completed && !isTextChatRun && liveEvents.length > 0) {
+            return { realtime_feedback_events: liveEvents };
+        }
+        return workflowRun?.logs ?? null;
+    }, [workflowRun, isTextChatRun, liveEvents]);
+    const liveAudio = useLiveCallAudio({
+        workflowId: params.workflowId,
+        runId: params.runId,
+        enabled: Boolean(
+            auth.isAuthenticated &&
+                !auth.loading &&
+                workflowRun &&
+                !workflowRun.is_completed &&
+                !isTextChatRun
+        ),
+    });
     const showRunDetailsView = Boolean(workflowRun?.is_completed || isTextChatRun);
     const userSplitRecordingUrl = workflowRun?.user_recording_url ?? null;
     const botSplitRecordingUrl = workflowRun?.bot_recording_url ?? null;
@@ -1786,17 +1829,17 @@ export function RunDetailContent({
                                         <button
                                             type="button"
                                             onClick={onBack}
-                                            className="group inline-flex items-center gap-1 rounded-lg border border-border/80 bg-muted/40 hover:bg-muted px-2.5 py-1 text-xs font-medium text-foreground transition-all cursor-pointer"
+                                            className="group inline-flex items-center gap-1 rounded-lg bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 px-2.5 py-1 text-xs font-medium text-white dark:text-white shadow-xs transition-all cursor-pointer"
                                         >
-                                            <ChevronLeft className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground group-hover:-translate-x-0.5 transition-transform" />
+                                            <ChevronLeft className="h-3.5 w-3.5 text-white group-hover:-translate-x-0.5 transition-transform" />
                                             Call History
                                         </button>
                                     ) : (
                                         <Link
                                             href="/runs"
-                                            className="group inline-flex items-center gap-1 rounded-lg border border-border/80 bg-muted/40 hover:bg-muted px-2.5 py-1 text-xs font-medium text-foreground transition-all"
+                                            className="group inline-flex items-center gap-1 rounded-lg bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 px-2.5 py-1 text-xs font-medium text-white dark:text-white shadow-xs transition-all"
                                         >
-                                            <ChevronLeft className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground group-hover:-translate-x-0.5 transition-transform" />
+                                            <ChevronLeft className="h-3.5 w-3.5 text-white group-hover:-translate-x-0.5 transition-transform" />
                                             Call History
                                         </Link>
                                     )}
@@ -1831,6 +1874,17 @@ export function RunDetailContent({
 
                             <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
                                 {headerSlot}
+                                {!isTextChatRun && (workflowRun?.recording_url || userSplitRecordingUrl || botSplitRecordingUrl) && Number.isFinite(Number(params.runId)) && Number.isFinite(Number(params.workflowId)) && (
+                                    <RecordingShareMenu
+                                        runId={Number(params.runId)}
+                                        workflowId={Number(params.workflowId)}
+                                        fullAudioUrl={workflowRun?.recording_url}
+                                        userAudioUrl={userSplitRecordingUrl}
+                                        botAudioUrl={botSplitRecordingUrl}
+                                        outcomeLabel={getDispositionBadge(callDisp).label}
+                                        compact={false}
+                                    />
+                                )}
                                 {isAdmin && workflowRun?.gathered_context?.trace_url && (
                                     <Button asChild variant="outline" size="sm" className="h-8 text-xs font-medium gap-1.5">
                                         <a href={String(workflowRun.gathered_context.trace_url)} target="_blank" rel="noopener noreferrer">
@@ -1985,6 +2039,25 @@ export function RunDetailContent({
                                     <span>Analyzing AI call outcome &amp; post-call summary...</span>
                                 </div>
                             ) : null}
+
+                            {/* Live / Dialing Call Banner */}
+                            {workflowRun && !workflowRun.is_completed && !isTextChatRun && (
+                                <LiveCallStatusBanner
+                                    phaseLabel={getActiveCallBadge({ mode: workflowRun.mode, gathered_context: workflowRun.gathered_context }).label}
+                                    createdAt={workflowRun.created_at}
+                                    variant="card"
+                                    listening={liveAudio.listening}
+                                    isAudioConnected={liveAudio.isConnected}
+                                    dvrStartSec={liveAudio.dvrStartSec}
+                                    liveEdgeSec={liveAudio.liveEdgeSec}
+                                    callCurrentTimeSec={liveAudio.callCurrentTimeSec}
+                                    isAtLiveEdge={liveAudio.isAtLiveEdge}
+                                    onStartListening={liveAudio.startListening}
+                                    onStopListening={liveAudio.stopListening}
+                                    onSeekToTime={liveAudio.seekToCallTime}
+                                    onJumpToLive={liveAudio.jumpToLive}
+                                />
+                            )}
 
                             {/* Split Audio Tracks */}
                             {!isTextChatRun && hasSplitTracks && (
@@ -2237,12 +2310,22 @@ export function RunDetailContent({
                             </ConversationRailFrame>
                         ) : (
                             <CustomerTranscriptPanel
-                                logs={workflowRun?.logs ?? null}
+                                logs={activeLogsForTranscript}
                                 agentName={workflowName ?? undefined}
-                                currentTime={audioCurrentTime}
+                                currentTime={liveAudio.listening ? liveAudio.callCurrentTimeSec : audioCurrentTime}
                                 isAudioLoading={hasSplitTracks && isAudioLoading}
                                 audioSegments={audioSegments}
-                                audioDuration={audioDuration}
+                                audioDuration={liveAudio.listening ? liveAudio.liveEdgeSec : audioDuration}
+                                isLive={Boolean(workflowRun && !workflowRun.is_completed && !isTextChatRun)}
+                                minSeekableTimeSec={liveAudio.listening ? liveAudio.dvrStartSec : undefined}
+                                livePhase={
+                                    workflowRun
+                                        ? getActiveCallBadge({
+                                              mode: workflowRun.mode,
+                                              gathered_context: workflowRun.gathered_context,
+                                          }).label
+                                        : "Ringing"
+                                }
                                 onActiveNodeChange={setActiveFlowNode}
                                 flowTools={flowNodes.flatMap((n) => n.tools ?? [])}
                                 transitionToolNames={
@@ -2257,9 +2340,13 @@ export function RunDetailContent({
                                         ? () => downloadFile(workflowRun.transcript_url)
                                         : undefined
                                 }
-                                onSeekToTime={(time) =>
-                                    setSeekRequest((prev) => ({ time, seq: (prev?.seq ?? 0) + 1 }))
-                                }
+                                onSeekToTime={(time) => {
+                                    if (liveAudio.listening) {
+                                        liveAudio.seekToCallTime(time);
+                                        return;
+                                    }
+                                    setSeekRequest((prev) => ({ time, seq: (prev?.seq ?? 0) + 1 }));
+                                }}
                             />
                         )}
                     </div>

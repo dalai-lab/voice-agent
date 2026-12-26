@@ -60,10 +60,13 @@ class TranscriptLogCoordinator:
         self,
         logs_buffer: "InMemoryLogsBuffer",
         audio_offset_fn=None,
+        user_vad_lookback_ms=USER_VAD_LOOKBACK_MS,
     ):
         self._logs_buffer = logs_buffer
         self._audio_offset_fn = audio_offset_fn
+        self._user_vad_lookback_ms = user_vad_lookback_ms
         self._states: dict[int, _TurnTranscriptState] = {}
+        self._unsolicited_assistant_states: list[_TurnTranscriptState] = []
         self._active_turn_id: int | None = None
         self._last_user_audio_end_ms: int = 0
         self._lock = asyncio.Lock()
@@ -141,10 +144,15 @@ class TranscriptLogCoordinator:
             if self._audio_offset_fn is not None and side.audio_start_ms is None:
                 raw_ms = self._audio_offset_fn()
                 if raw_ms is not None:
+                    lookback_ms = (
+                        self._user_vad_lookback_ms()
+                        if callable(self._user_vad_lookback_ms)
+                        else self._user_vad_lookback_ms
+                    )
                     side.audio_start_ms = max(
                         0,
                         self._last_user_audio_end_ms,
-                        raw_ms - self.USER_VAD_LOOKBACK_MS,
+                        raw_ms - max(0, int(lookback_ms)),
                     )
             side.speaking = True
 
@@ -179,7 +187,27 @@ class TranscriptLogCoordinator:
         self, turn_id: int, timestamp: str | None = None
     ) -> None:
         async with self._lock:
-            side = self._state(turn_id).assistant
+            base_state = self._state(turn_id)
+            if base_state.assistant.emitted:
+                # Post-emit unsolicited bot utterance (e.g. "Are you still there?"
+                # or idle-timeout goodbye) — allocate a collision-free slot.
+                active_unsolicited = next(
+                    (
+                        s
+                        for s in reversed(self._unsolicited_assistant_states)
+                        if not s.assistant.emitted
+                        and (s.assistant.speaking or s.assistant.text is None)
+                    ),
+                    None,
+                )
+                if active_unsolicited is None:
+                    active_unsolicited = _TurnTranscriptState(
+                        turn_id=turn_id, ended=True
+                    )
+                    self._unsolicited_assistant_states.append(active_unsolicited)
+                side = active_unsolicited.assistant
+            else:
+                side = base_state.assistant
             if side.speech_start_timestamp is None:
                 side.speech_start_timestamp = timestamp or _now_iso()
             if self._audio_offset_fn is not None and side.audio_start_ms is None:
@@ -190,7 +218,15 @@ class TranscriptLogCoordinator:
         self, turn_id: int, timestamp: str | None = None
     ) -> None:
         async with self._lock:
-            state = self._state(turn_id)
+            unsolicited = next(
+                (
+                    s
+                    for s in reversed(self._unsolicited_assistant_states)
+                    if not s.assistant.emitted and s.assistant.speaking
+                ),
+                None,
+            )
+            state = unsolicited if unsolicited is not None else self._state(turn_id)
             side = state.assistant
             side.speech_end_timestamp = timestamp or _now_iso()
             if self._audio_offset_fn is not None:
@@ -298,6 +334,13 @@ class TranscriptLogCoordinator:
         return self._state(1)
 
     def _select_assistant_turn(self) -> _TurnTranscriptState:
+        unsolicited_pending = [
+            state
+            for state in self._unsolicited_assistant_states
+            if not state.assistant.emitted and state.assistant.text is None
+        ]
+        if unsolicited_pending:
+            return unsolicited_pending[0]
         candidates = [
             state
             for state in self._states.values()
@@ -310,12 +353,19 @@ class TranscriptLogCoordinator:
             return min(interrupted, key=lambda state: state.turn_id)
         if self._active_turn_id is not None:
             active = self._state(self._active_turn_id)
-            if active.assistant.text is None:
+            if not active.assistant.emitted and active.assistant.text is None:
                 return active
         if candidates:
             return min(candidates, key=lambda state: state.turn_id)
         if self._states:
-            return max(self._states.values(), key=lambda state: state.turn_id)
+            latest = max(self._states.values(), key=lambda state: state.turn_id)
+            if latest.assistant.emitted:
+                unsolicited = _TurnTranscriptState(
+                    turn_id=latest.turn_id, ended=True
+                )
+                self._unsolicited_assistant_states.append(unsolicited)
+                return unsolicited
+            return latest
         return self._state(1)
 
     def _capture_node(self, side: _TranscriptSide) -> None:
@@ -391,5 +441,9 @@ class TranscriptLogCoordinator:
             for state in sorted(self._states.values(), key=lambda item: item.turn_id):
                 state.ended = True
                 state.user.speaking = False
+                state.assistant.speaking = False
+                await self._emit_ready_sides(state)
+            for state in self._unsolicited_assistant_states:
+                state.ended = True
                 state.assistant.speaking = False
                 await self._emit_ready_sides(state)

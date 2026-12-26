@@ -1158,9 +1158,9 @@ export function WorkflowRunsTable({
                                                                     <TableCell className={`text-right py-2 whitespace-nowrap ${splitView ? "px-1.5 pr-2.5" : "px-3 pr-3.5"}`} onClick={(e) => e.stopPropagation()}>
                                                                         <div className="inline-flex items-center justify-end">
                                                                             <Button
-                                                                                variant="outline"
                                                                                 size="icon"
-                                                                                className="h-7 w-7 rounded-lg border-border/70 text-muted-foreground hover:text-orange-500 hover:border-orange-500/50 hover:bg-orange-500/10 transition-colors"
+                                                                                variant="ghost"
+                                                                                className="h-7 w-7 rounded-lg bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 text-white dark:text-white hover:text-white shadow-xs transition-colors cursor-pointer"
                                                                                 onClick={() => setInspectedRun(run)}
                                                                                 title="View Call Details"
                                                                             >

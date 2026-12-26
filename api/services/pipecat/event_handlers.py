@@ -75,6 +75,8 @@ def register_event_handlers(
     user_provider_id: str | None = None,
     integration_runtime_sessions: list[IntegrationRuntimeSession] | None = None,
     include_transcript_end_timestamps: bool = False,
+    live_publisher=None,
+    live_audio_publisher=None,
 ):
     """Register all event handlers for transport and task events.
 
@@ -502,6 +504,11 @@ def register_event_handlers(
             FunctionNames.PROCESS_WORKFLOW_COMPLETION,
             workflow_run_id,
         )
+
+        if live_publisher is not None:
+            await live_publisher.close(emit_call_ended=True)
+        if live_audio_publisher is not None:
+            await live_audio_publisher.close(emit_call_ended=True)
 
     # Return the buffer so it can be passed to other handlers
     return in_memory_audio_buffers

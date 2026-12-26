@@ -616,14 +616,6 @@ export function PciRowDrawer({ run, schema, onOpenRun }: PciRowDrawerProps) {
                                         ))}
                                     </div>
                                 )}
-                                <RecordingShareMenu
-                                    runId={run.id}
-                                    workflowId={run.workflow_id}
-                                    fullAudioUrl={resolvedRecordingUrl || singleSignedUrl}
-                                    userAudioUrl={splitSignedUrls.user || resolvedUserUrl}
-                                    botAudioUrl={splitSignedUrls.bot || resolvedBotUrl}
-                                    playbackMode={playbackMode}
-                                />
                             </div>
                         </div>
 
@@ -776,6 +768,16 @@ export function PciRowDrawer({ run, schema, onOpenRun }: PciRowDrawerProps) {
                                 Call Outcome
                             </span>
                             <div className="flex items-center gap-1">
+                                {hasAnyRecording && (
+                                    <RecordingShareMenu
+                                        runId={run.id}
+                                        workflowId={run.workflow_id}
+                                        fullAudioUrl={resolvedRecordingUrl || singleSignedUrl}
+                                        userAudioUrl={splitSignedUrls.user || resolvedUserUrl}
+                                        botAudioUrl={splitSignedUrls.bot || resolvedBotUrl}
+                                        playbackMode={playbackMode}
+                                    />
+                                )}
                                 {outcomeSummary && (
                                     <Button
                                         variant="ghost"

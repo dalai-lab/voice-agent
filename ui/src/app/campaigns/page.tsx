@@ -603,7 +603,7 @@ export default function CampaignsPage() {
                                                             setInspectedCampaignId(campaign.id);
                                                         }}
                                                         title="Open campaign details"
-                                                        className="h-8 w-8 rounded-md hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+                                                        className="h-7 w-7 rounded-lg bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 flex items-center justify-center text-white dark:text-white shadow-xs transition-colors cursor-pointer"
                                                     >
                                                         <ArrowRight className="h-4 w-4" />
                                                     </button>
@@ -721,9 +721,9 @@ export default function CampaignsPage() {
                                                                 </Button>
                                                             )}
                                                             <Button
-                                                                variant="default"
+                                                                variant="ghost"
                                                                 size="sm"
-                                                                className="h-7 text-xs gap-1.5"
+                                                                className="h-7 text-xs gap-1.5 bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 text-white dark:text-white hover:text-white shadow-xs cursor-pointer"
                                                                 onClick={(e) => {
                                                                     e.stopPropagation();
                                                                     setInspectedCampaignId(campaign.id);

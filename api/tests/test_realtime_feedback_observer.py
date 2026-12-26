@@ -527,3 +527,50 @@ async def test_persisted_tts_text_frame_stamps_sample_clock():
         "audio_start_ms": 2450,
         "audio_clock_version": 3,
     }
+
+
+
+@pytest.mark.asyncio
+async def test_idle_prompt_and_subsequent_user_reply_are_preserved_without_collision():
+    clock_ms = 0
+    logs_buffer = InMemoryLogsBuffer(workflow_run_id=9903)
+    coordinator = TranscriptLogCoordinator(
+        logs_buffer,
+        audio_offset_fn=lambda: clock_ms,
+    )
+
+    # Normal Turn 1 completes and emits
+    await coordinator.record_turn_started(1)
+    clock_ms = 500
+    await coordinator.record_bot_started_speaking(1)
+    clock_ms = 1800
+    await coordinator.record_bot_stopped_speaking(1)
+    await coordinator.record_assistant_transcript(text="How can I help?", timestamp=None)
+    await coordinator.record_turn_ended(1, interrupted=False)
+
+    # User is quiet -> idle prompt triggers after Turn 1 already emitted
+    clock_ms = 9000
+    await coordinator.record_bot_started_speaking(1)
+    clock_ms = 10500
+    await coordinator.record_bot_stopped_speaking(1)
+    await coordinator.record_assistant_transcript(text="Hello, are you still there?", timestamp=None)
+
+    # User wakes up -> TurnTrackingObserver starts Turn 2 (must not collide!)
+    await coordinator.record_turn_started(2)
+    clock_ms = 11200
+    await coordinator.record_user_started_speaking(2)
+    clock_ms = 12000
+    await coordinator.record_user_stopped_speaking(2)
+    await coordinator.record_user_transcript(text="Yes, I am here", timestamp=None)
+    await coordinator.record_turn_ended(2, interrupted=False)
+
+    events = logs_buffer.get_events()
+    assert [e["payload"]["text"] for e in events] == [
+        "How can I help?",
+        "Hello, are you still there?",
+        "Yes, I am here",
+    ]
+    assert events[1]["payload"]["audio_start_ms"] == 9000
+    assert events[1]["payload"]["audio_end_ms"] == 10500
+    assert events[1]["payload"]["audio_clock_version"] == 3
+    assert events[2]["turn"] == 2

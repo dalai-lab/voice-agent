@@ -1,11 +1,15 @@
+import asyncio
+import base64
 import json
 import re
+import time
 import uuid
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
 from fastapi.responses import StreamingResponse
+from starlette.websockets import WebSocketDisconnect
 from httpx import HTTPStatusError
 from loguru import logger
 from pydantic import BaseModel, Field, ValidationError
@@ -20,7 +24,7 @@ from api.schemas.ai_model_configuration import OrganizationAIModelConfigurationV
 from api.schemas.workflow import WorkflowRunResponseSchema
 from api.schemas.workflow_configurations import WorkflowConfigurationDefaults
 from api.sdk_expose import sdk_expose
-from api.services.auth.depends import get_user
+from api.services.auth.depends import get_user, get_user_ws
 from api.services.configuration.ai_model_configuration import (
     WORKFLOW_MODEL_CONFIGURATION_V2_OVERRIDE_KEY,
     check_for_masked_keys_in_ai_model_configuration_v2,
@@ -41,6 +45,7 @@ from api.services.configuration.resolve import (
     resolve_effective_config,
 )
 from api.services.mps_service_key_client import mps_service_key_client
+from api.services.pipecat.live_call_stream import get_live_stream_multiplexer
 from api.services.posthog_client import capture_event
 from api.services.reports import generate_workflow_report_csv
 from api.services.storage import storage_fs
@@ -1587,6 +1592,163 @@ async def get_workflow_run(
         public_access_token=public_access_token,
         include_logs_and_annotations=True,
     )
+
+
+@router.get("/{workflow_id}/runs/{run_id}/live-stream")
+async def stream_workflow_run_live(
+    workflow_id: int,
+    run_id: int,
+    request: Request,
+    user: UserModel = Depends(get_user),
+):
+    """On-demand multiplexed SSE stream for an active call's live transcript."""
+    run = await db_client.get_workflow_run(
+        run_id, organization_id=user.selected_organization_id
+    )
+    if not run:
+        raise HTTPException(status_code=404, detail="Workflow run not found")
+
+    if run.is_completed:
+        async def _completed_stream():
+            yield f"event: call_ended\ndata: {json.dumps({'type': 'rtf-call-ended'})}\n\n"
+
+        return StreamingResponse(
+            _completed_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache, no-transform",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    mux = get_live_stream_multiplexer()
+    allowed, _ = await mux.acquire_viewer_slot(run_id)
+    if not allowed:
+        raise HTTPException(status_code=429, detail="Too many live viewers for this call")
+
+    viewer_queue = await mux.subscribe_viewer(run_id)
+    await mux.publish_ctrl(run_id, "watch")
+
+    async def _event_generator():
+        started_at = time.monotonic()
+        last_lease_refresh = started_at
+        last_seq = 0
+        try:
+            while time.monotonic() - started_at < 1800:
+                if await request.is_disconnected():
+                    break
+                now = time.monotonic()
+                if now - last_lease_refresh >= 20.0:
+                    await mux.refresh_viewer_lease(run_id)
+                    last_lease_refresh = now
+                try:
+                    event = await asyncio.wait_for(viewer_queue.get(), timeout=15.0)
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+
+                seq = int(event.get("seq") or 0)
+                if seq and seq <= last_seq:
+                    continue
+                if seq:
+                    last_seq = seq
+
+                etype = event.get("type")
+                if etype == "rtf-call-ended":
+                    yield f"event: call_ended\ndata: {json.dumps(event)}\n\n"
+                    break
+
+                yield f"id: {seq}\ndata: {json.dumps(event)}\n\n"
+        except asyncio.CancelledError:
+            pass
+        finally:
+            await mux.unsubscribe_viewer(run_id, viewer_queue)
+            remaining = await mux.release_viewer_slot(run_id)
+            if remaining <= 0:
+                await mux.publish_ctrl(run_id, "unwatch")
+
+    return StreamingResponse(
+        _event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.websocket("/{workflow_id}/runs/{run_id}/live-audio")
+async def stream_workflow_run_live_audio(
+    websocket: WebSocket,
+    workflow_id: int,
+    run_id: int,
+    user: UserModel = Depends(get_user_ws),
+):
+    """On-demand multiplexed WebSocket stream for opt-in Listen Live raw PCM audio."""
+    run = await db_client.get_workflow_run(
+        run_id, organization_id=user.selected_organization_id
+    )
+    if not run:
+        await websocket.close(code=4404, reason="Workflow run not found")
+        return
+
+    if run.is_completed:
+        await websocket.accept()
+        await websocket.send_text(json.dumps({"type": "call_ended"}))
+        await websocket.close(code=4000, reason="call_completed")
+        return
+
+    mux = get_live_stream_multiplexer()
+    allowed, _ = await mux.acquire_audio_listener_slot(run_id)
+    if not allowed:
+        await websocket.close(code=4429, reason="Too many audio listeners")
+        return
+
+    await websocket.accept()
+    listener_queue = await mux.subscribe_audio_listener(run_id)
+    await mux.publish_audio_ctrl(run_id, "start_audio")
+
+    last_lease_refresh = time.monotonic()
+    last_seq = 0
+    try:
+        while True:
+            now = time.monotonic()
+            if now - last_lease_refresh >= 15.0:
+                await mux.refresh_audio_listener_lease(run_id)
+                last_lease_refresh = now
+
+            try:
+                msg = await asyncio.wait_for(listener_queue.get(), timeout=15.0)
+            except asyncio.TimeoutError:
+                await websocket.send_text(json.dumps({"type": "ping"}))
+                continue
+
+            seq = int(msg.get("seq") or 0)
+            if seq and seq <= last_seq:
+                continue
+            if seq:
+                last_seq = seq
+
+            mtype = msg.get("type")
+            if mtype == "audio_chunk":
+                pcm_b64 = msg.get("pcm_b64")
+                if pcm_b64:
+                    await websocket.send_bytes(base64.b64decode(pcm_b64))
+            elif mtype == "call_ended":
+                await websocket.send_text(json.dumps({"type": "call_ended"}))
+                break
+            else:
+                await websocket.send_text(json.dumps(msg))
+    except (WebSocketDisconnect, asyncio.CancelledError):
+        pass
+    except Exception as exc:
+        logger.debug(f"[live-audio] websocket error for run {run_id}: {exc}")
+    finally:
+        await mux.unsubscribe_audio_listener(run_id, listener_queue)
+        remaining = await mux.release_audio_listener_slot(run_id)
+        if remaining <= 0:
+            await mux.publish_audio_ctrl(run_id, "stop_audio")
 
 
 class WorkflowRunsResponse(BaseModel):

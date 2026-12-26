@@ -742,9 +742,9 @@ export function CampaignDetailContent({
                     <button
                         type="button"
                         onClick={() => (onBack ? onBack() : router.push('/campaigns'))}
-                        className="group inline-flex items-center gap-1 rounded-lg border border-border/80 bg-muted/40 hover:bg-muted px-2.5 py-1 text-xs font-medium text-foreground transition-all cursor-pointer"
+                        className="group inline-flex items-center gap-1 rounded-lg bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 px-2.5 py-1 text-xs font-medium text-white dark:text-white shadow-xs transition-all cursor-pointer"
                     >
-                        <ChevronLeft className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground group-hover:-translate-x-0.5 transition-transform" />
+                        <ChevronLeft className="h-3.5 w-3.5 text-white group-hover:-translate-x-0.5 transition-transform" />
                         Campaigns
                     </button>
                     <div className="flex flex-wrap items-center gap-3">

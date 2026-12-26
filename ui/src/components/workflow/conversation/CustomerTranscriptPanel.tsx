@@ -22,6 +22,9 @@ interface CustomerTranscriptPanelProps {
     transitionToolNames?: Set<string>;
     flowTools?: Array<{ name?: string; icon?: string; icon_color?: string; category?: string }>;
     compact?: boolean;
+    isLive?: boolean;
+    livePhase?: "Ringing" | "On Call";
+    minSeekableTimeSec?: number;
 }
 
 function formatMessageTime(ts?: string) {
@@ -48,6 +51,9 @@ export function CustomerTranscriptPanel({
     transitionToolNames,
     flowTools,
     compact = false,
+    isLive = false,
+    livePhase,
+    minSeekableTimeSec,
 }: CustomerTranscriptPanelProps) {
     const [searchQuery, setSearchQuery] = useState("");
     const [copied, setCopied] = useState(false);
@@ -419,13 +425,21 @@ export function CustomerTranscriptPanel({
                 )}
                 {filteredMessages.length === 0 ? (
                     <div className="flex h-full min-h-[220px] flex-col items-center justify-center px-6 text-center space-y-1.5">
-                        <MessageSquare className="h-5 w-5 text-muted-foreground/40" />
+                        <MessageSquare className={cn("h-5 w-5", isLive ? "text-orange-500 animate-pulse" : "text-muted-foreground/40")} />
                         <p className="text-xs font-medium text-foreground">
-                            {messages.length === 0 ? "No transcript available" : "No matching messages"}
+                            {messages.length === 0
+                                ? isLive
+                                    ? livePhase === "Ringing"
+                                        ? "Waiting for caller to answer..."
+                                        : "Listening for live speech..."
+                                    : "No transcript available"
+                                : "No matching messages"}
                         </p>
                         <p className="text-[11px] text-muted-foreground">
                             {messages.length === 0
-                                ? "Conversation turns will appear here once recorded."
+                                ? isLive
+                                    ? "Live conversation turns will stream here in real time."
+                                    : "Conversation turns will appear here once recorded."
                                 : "Try a different search term."}
                         </p>
                     </div>
@@ -437,7 +451,11 @@ export function CustomerTranscriptPanel({
                         const timeLabel = formatMessageTime(msg.timestamp);
                         const offsetSeconds = messageRanges.get(msg.id)?.start ?? null;
                         const isActive = activeMessageId === msg.id;
-                        const isClickable = Boolean(onSeekToTime && offsetSeconds !== null);
+                        const isClickable = Boolean(
+                            onSeekToTime &&
+                                offsetSeconds !== null &&
+                                (minSeekableTimeSec === undefined || offsetSeconds >= minSeekableTimeSec)
+                        );
                         const msgNode = messageNodeMap.get(msg.id);
                         const prevNode = idx > 0 ? messageNodeMap.get(filteredMessages[idx - 1].id) : undefined;
                         const showNodeBadge =

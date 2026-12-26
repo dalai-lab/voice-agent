@@ -45,6 +45,7 @@ from loguru import logger
 
 if TYPE_CHECKING:
     from api.services.pipecat.in_memory_buffers import InMemoryLogsBuffer
+    from api.services.pipecat.live_call_stream import LiveCallPublisher
     from api.services.pipecat.transcript_log_coordinator import (
         TranscriptLogCoordinator,
     )
@@ -96,6 +97,7 @@ class RealtimeFeedbackObserver(BaseObserver):
         ws_sender: Callable[[dict], Awaitable[None]],
         logs_buffer: Optional["InMemoryLogsBuffer"] = None,
         audio_offset_fn: Optional[Callable[[], Optional[int]]] = None,
+        live_publisher: Optional["LiveCallPublisher"] = None,
     ):
         """
         Args:
@@ -103,11 +105,13 @@ class RealtimeFeedbackObserver(BaseObserver):
                        Expected signature: async def send(message: dict) -> None
             logs_buffer: Optional InMemoryLogsBuffer to persist events for post-call analysis.
             audio_offset_fn: Optional callback returning current recorded audio ms on the sample clock.
+            live_publisher: Optional LiveCallPublisher for on-demand live transcript streaming.
         """
         super().__init__()
         self._ws_sender = ws_sender
         self._logs_buffer = logs_buffer
         self._audio_offset_fn = audio_offset_fn
+        self._live_publisher = live_publisher
         self._frames_seen: set[str] = set()
 
     async def cleanup(self):
@@ -312,25 +316,36 @@ class RealtimeFeedbackObserver(BaseObserver):
                 )
             )
 
-    async def _send_ws(self, message: dict):
-        """Send message via WebSocket only, handling errors gracefully."""
+    async def _send_ws(self, message: dict, *, publish_live: bool = True):
+        """Send message via WebSocket and on-demand live stream, handling errors gracefully."""
+        # Inject current node info from the logs buffer
+        if self._logs_buffer and self._logs_buffer.current_node_id:
+            message = {
+                **message,
+                "node_id": self._logs_buffer.current_node_id,
+                "node_name": self._logs_buffer.current_node_name,
+            }
+        if publish_live and self._live_publisher is not None and self._live_publisher.is_watched:
+            # Mark streaming bot text chunks as interim when not persisted to logs
+            if message.get("type") == RealtimeFeedbackType.BOT_TEXT.value:
+                payload = message.get("payload") or {}
+                live_msg = {
+                    **message,
+                    "payload": {**payload, "streaming": True},
+                }
+            else:
+                live_msg = message
+            self._live_publisher.publish(live_msg)
         if not self._ws_sender:
             return
         try:
-            # Inject current node info from the logs buffer
-            if self._logs_buffer and self._logs_buffer.current_node_id:
-                message = {
-                    **message,
-                    "node_id": self._logs_buffer.current_node_id,
-                    "node_name": self._logs_buffer.current_node_name,
-                }
             await self._ws_sender(message)
         except Exception as e:
             logger.debug(f"Failed to send real-time feedback message: {e}")
 
     async def _send_message(self, message: dict):
-        """Send message via WebSocket AND append to logs buffer."""
-        await self._send_ws(message)
+        """Send message via WebSocket AND append to logs buffer (live stream via on_append)."""
+        await self._send_ws(message, publish_live=False)
         await self._append_to_buffer(message)
 
     async def _append_to_buffer(self, message: dict):

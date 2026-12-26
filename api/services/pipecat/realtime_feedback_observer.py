@@ -95,16 +95,19 @@ class RealtimeFeedbackObserver(BaseObserver):
         self,
         ws_sender: Callable[[dict], Awaitable[None]],
         logs_buffer: Optional["InMemoryLogsBuffer"] = None,
+        audio_offset_fn: Optional[Callable[[], Optional[int]]] = None,
     ):
         """
         Args:
             ws_sender: Async function to send messages over WebSocket.
                        Expected signature: async def send(message: dict) -> None
             logs_buffer: Optional InMemoryLogsBuffer to persist events for post-call analysis.
+            audio_offset_fn: Optional callback returning current recorded audio ms on the sample clock.
         """
         super().__init__()
         self._ws_sender = ws_sender
         self._logs_buffer = logs_buffer
+        self._audio_offset_fn = audio_offset_fn
         self._frames_seen: set[str] = set()
 
     async def cleanup(self):
@@ -192,7 +195,12 @@ class RealtimeFeedbackObserver(BaseObserver):
         # to avoid word-level log entries from word-timestamp providers.
         elif isinstance(frame, TTSSpeakFrame):
             if getattr(frame, "persist_to_logs", False):
-                await self._append_to_buffer(build_bot_text_event(text=frame.text))
+                event = build_bot_text_event(text=frame.text)
+                audio_ms = self._audio_offset_fn() if self._audio_offset_fn else None
+                if audio_ms is not None:
+                    event["payload"]["audio_start_ms"] = audio_ms
+                    event["payload"]["audio_clock_version"] = 3
+                await self._append_to_buffer(event)
         # Handle bot TTS text after output transport timing, WebSocket only
         # Complete turn text is persisted via register_turn_handlers,
         # except for frames explicitly flagged persist_to_logs (e.g. recording
@@ -201,6 +209,10 @@ class RealtimeFeedbackObserver(BaseObserver):
             message = build_bot_text_event(text=frame.text)
 
             if getattr(frame, "persist_to_logs", False):
+                audio_ms = self._audio_offset_fn() if self._audio_offset_fn else None
+                if audio_ms is not None:
+                    message["payload"]["audio_start_ms"] = audio_ms
+                    message["payload"]["audio_clock_version"] = 3
                 await self._send_message(message)
             else:
                 await self._send_ws(message)

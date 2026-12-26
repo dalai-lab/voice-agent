@@ -77,6 +77,9 @@ export interface ConversationMessageItem extends ConversationItemBase {
     text: string;
     final?: boolean;
     tone?: "default" | "muted";
+    audioStartMs?: number;
+    audioEndMs?: number;
+    audioClockVersion?: number;
 }
 
 export interface ConversationToolCallItem extends ConversationItemBase {

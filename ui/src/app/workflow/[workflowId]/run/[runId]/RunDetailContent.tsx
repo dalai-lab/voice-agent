@@ -38,7 +38,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ConversationRailFrame, RealtimeFeedback, WorkflowRunLogs } from '@/components/workflow/conversation';
 import { CustomerTranscriptPanel } from '@/components/workflow/conversation/CustomerTranscriptPanel';
 import { CallFlowSyncCard, type FlowEdge, type FlowNode } from '@/components/workflow/conversation/CallFlowSyncCard';
-import { alignMessagesToAudioSegments, extractSpeechSegments, type SpeechSegment } from '@/components/workflow/conversation/audioTranscriptSync';
+import { extractSpeechSegments, resolveMessageAudioRanges, type SpeechSegment } from '@/components/workflow/conversation/audioTranscriptSync';
 import { conversationItemsFromRealtimeFeedbackEvents } from '@/components/workflow/conversation/adapters/fromRealtimeFeedback';
 import { PostHogEvent } from '@/constants/posthog-events';
 import { WORKFLOW_RUN_MODES } from '@/constants/workflowRunModes';
@@ -1440,8 +1440,9 @@ export function RunDetailContent({
             }
         }
 
-        if (audioSegments.length > 0 && msgList.length > 0) {
-            const ranges = alignMessagesToAudioSegments(msgList, audioSegments, audioDuration);
+        if (msgList.length > 0 && (audioSegments.length > 0 || msgList.some((m) => m.audioStartMs != null))) {
+            const firstEventTs = events[0]?.timestamp;
+            const ranges = resolveMessageAudioRanges(msgList, audioSegments, audioDuration, firstEventTs);
             for (const m of msgList) {
                 const node = msgNodeMap.get(m.id);
                 const range = ranges.get(m.id);

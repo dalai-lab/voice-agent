@@ -1528,20 +1528,9 @@ async def _run_pipeline_impl(
 
     # Create pipeline task with audio configuration
     task = create_pipeline_task(pipeline, workflow_run_id, audio_config)
-    _recording_anchor_mono: list[float | None] = [None]
-    _orig_start_recording = audio_buffer.start_recording
-
-    async def _anchored_start_recording(*args, **kwargs):
-        if _recording_anchor_mono[0] is None:
-            _recording_anchor_mono[0] = time.monotonic()
-        return await _orig_start_recording(*args, **kwargs)
-
-    audio_buffer.start_recording = _anchored_start_recording
 
     def _get_audio_offset_ms() -> int | None:
-        if not getattr(audio_buffer, "_recording", False) or _recording_anchor_mono[0] is None:
-            return None
-        return max(0, int((time.monotonic() - _recording_anchor_mono[0]) * 1000))
+        return audio_buffer.recorded_audio_ms()
 
     transcript_log_coordinator = TranscriptLogCoordinator(
         in_memory_logs_buffer,
@@ -1573,6 +1562,7 @@ async def _run_pipeline_impl(
     feedback_observer = RealtimeFeedbackObserver(
         ws_sender=ws_sender,
         logs_buffer=in_memory_logs_buffer,
+        audio_offset_fn=_get_audio_offset_ms,
     )
     task.add_observer(feedback_observer)
 
@@ -1613,6 +1603,7 @@ async def _run_pipeline_impl(
         transcript_log_coordinator,
         user_context_aggregator,
         assistant_context_aggregator,
+        audio_offset_fn=_get_audio_offset_ms,
     )
 
     # Register event handlers — resolve provider_id for PostHog tracking

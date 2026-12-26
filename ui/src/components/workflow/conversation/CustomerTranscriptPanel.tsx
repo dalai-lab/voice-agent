@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, Check, Copy, Download, GitBranch, Loader2, MessageSquare, Search, X } from "lucide-react";
 import { conversationItemsFromRealtimeFeedbackEvents } from "@/components/workflow/conversation/adapters/fromRealtimeFeedback";
-import { alignMessagesToAudioSegments, type SpeechSegment } from "@/components/workflow/conversation/audioTranscriptSync";
+import { resolveMessageAudioRanges, type SpeechSegment } from "@/components/workflow/conversation/audioTranscriptSync";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 import type { WorkflowRunLogs } from "@/components/workflow/conversation";
@@ -105,48 +105,13 @@ export function CustomerTranscriptPanel({
     }, [logs, transitionToolNames]);
 
     const messageRanges = useMemo(() => {
-        const hasExactOffsets = messages.some((m) => (m as any).audioStartMs != null);
-        if (hasExactOffsets) {
-            const exactMap = new Map<string, { start: number; end: number }>();
-            for (const m of messages) {
-                const startMs = (m as any).audioStartMs as number | undefined;
-                const endMs = (m as any).audioEndMs as number | undefined;
-                if (typeof startMs === "number") {
-                    const startSec = Math.max(0, startMs / 1000);
-                    const endSec = Math.max(startSec, (typeof endMs === "number" ? endMs : startMs) / 1000);
-                    if (!audioDuration || startSec <= audioDuration) {
-                        exactMap.set(m.id, { start: startSec, end: endSec });
-                    }
-                }
-            }
-            if (exactMap.size > 0) return exactMap;
-        }
-        if (audioSegments && audioSegments.length > 0) {
-            return alignMessagesToAudioSegments(messages, audioSegments, audioDuration || 0);
-        }
-        // Fallback to timestamp-based offsets if split-track audio segments aren't available
-        const map = new Map<string, { start: number; end: number }>();
-        const firstEventTs = logs?.realtime_feedback_events?.[0]?.timestamp || messages[0]?.timestamp;
-        const callStartMs = firstEventTs ? new Date(firstEventTs).getTime() : NaN;
-        if (Number.isNaN(callStartMs)) return map;
-
-        let prevStart = 0;
-        for (let i = 0; i < messages.length; i++) {
-            const m = messages[i];
-            if (!m.timestamp) continue;
-            const ms = new Date(m.timestamp).getTime();
-            if (Number.isNaN(ms)) continue;
-            let start = Math.max(0, (ms - callStartMs) / 1000);
-            if (m.role === "user") {
-                start = Math.max(prevStart > 0 ? prevStart + 0.2 : 0, start - 2.0);
-            }
-            const nextMsg = messages[i + 1];
-            const nextMs = nextMsg?.timestamp ? new Date(nextMsg.timestamp).getTime() : NaN;
-            const end = !Number.isNaN(nextMs) ? Math.max(start, (nextMs - callStartMs) / 1000) : start + 5;
-            map.set(m.id, { start, end });
-            prevStart = start;
-        }
-        return map;
+        const firstEventTs = logs?.realtime_feedback_events?.[0]?.timestamp;
+        return resolveMessageAudioRanges(
+            messages,
+            audioSegments ?? [],
+            audioDuration || 0,
+            firstEventTs
+        );
     }, [messages, logs, audioSegments, audioDuration]);
 
     const activeMessageId = useMemo(() => {

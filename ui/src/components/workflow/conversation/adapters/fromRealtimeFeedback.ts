@@ -163,6 +163,7 @@ export function conversationItemsFromRealtimeFeedbackEvents(events: RealtimeFeed
                 final: event.payload.final,
                 ...((event.payload as any).audio_start_ms != null ? { audioStartMs: (event.payload as any).audio_start_ms } : {}),
                 ...((event.payload as any).audio_end_ms != null ? { audioEndMs: (event.payload as any).audio_end_ms } : {}),
+                ...((event.payload as any).audio_clock_version != null ? { audioClockVersion: (event.payload as any).audio_clock_version } : {}),
             });
             return;
         }
@@ -202,6 +203,12 @@ export function conversationItemsFromRealtimeFeedbackEvents(events: RealtimeFeed
                 items[currentBotItemIndex] = {
                     ...lastItem,
                     text: `${lastItem.text} ${text}`.trim(),
+                    ...((event.payload as any).audio_end_ms != null
+                        ? { audioEndMs: (event.payload as any).audio_end_ms }
+                        : {}),
+                    ...((event.payload as any).audio_clock_version != null
+                        ? { audioClockVersion: (event.payload as any).audio_clock_version }
+                        : {}),
                 };
                 return;
             }
@@ -216,6 +223,7 @@ export function conversationItemsFromRealtimeFeedbackEvents(events: RealtimeFeed
                 reasoningDurationMs: pendingReasoningDurationMs,
                 ...((event.payload as any).audio_start_ms != null ? { audioStartMs: (event.payload as any).audio_start_ms } : {}),
                 ...((event.payload as any).audio_end_ms != null ? { audioEndMs: (event.payload as any).audio_end_ms } : {}),
+                ...((event.payload as any).audio_clock_version != null ? { audioClockVersion: (event.payload as any).audio_clock_version } : {}),
             });
             currentBotItemIndex = items.length - 1;
             currentBotTurn = event.turn;

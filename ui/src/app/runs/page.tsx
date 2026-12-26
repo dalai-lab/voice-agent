@@ -144,16 +144,20 @@ function RunsView() {
         sortByParam?: string | null,
         sortOrderParam?: 'asc' | 'desc',
         isBackground?: boolean,
-        tabParam?: 'all' | 'completed' | 'in_progress' | 'telephony' | 'web'
+        tabParam?: 'all' | 'completed' | 'in_progress' | 'telephony' | 'web',
+        forceRefresh?: boolean
     ) => {
         if (!isAuthenticated) return;
         const seq = ++fetchSeqRef.current;
         const currentTab = tabParam ?? activeTab;
         const cacheKey = `runs_v1:${currentTab}:${page}:${sortByParam || ''}:${sortOrderParam || 'desc'}:${JSON.stringify((filters || []).map(f => ({ id: f.attribute.id, value: f.value })))}`;
-        const cachedPage = getSwrCache<CachedRunsPage>(cacheKey);
-        const shouldShowLoader = !isBackground && !restoredSnapshotRef.current && !cachedPage;
+        const cachedPage = forceRefresh ? null : getSwrCache<CachedRunsPage>(cacheKey);
+        const shouldShowLoader = forceRefresh || (!isBackground && !restoredSnapshotRef.current && !cachedPage);
+        if (forceRefresh) {
+            restoredSnapshotRef.current = false;
+        }
         try {
-            if (cachedPage && !isBackground) {
+            if (cachedPage && !isBackground && !forceRefresh) {
                 setWorkflowRuns(cachedPage.runs);
                 setTotalPages(cachedPage.totalPages);
                 setTotalCount(cachedPage.totalCount);
@@ -402,8 +406,8 @@ function RunsView() {
     }, [sortBy, sortOrder, updatePageInUrl, appliedFilters]);
 
     const handleReload = useCallback(() => {
-        fetchWorkflowRuns(currentPage, appliedFilters, sortBy, sortOrder);
-    }, [fetchWorkflowRuns, currentPage, appliedFilters, sortBy, sortOrder]);
+        fetchWorkflowRuns(currentPage, appliedFilters, sortBy, sortOrder, false, activeTab, true);
+    }, [fetchWorkflowRuns, currentPage, appliedFilters, sortBy, sortOrder, activeTab]);
 
     return (
         <div className="w-full px-4 sm:px-6 lg:px-10 py-5 space-y-4 bg-background text-foreground">

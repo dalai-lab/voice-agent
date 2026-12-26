@@ -96,6 +96,9 @@ export interface AlignableMessage {
     role: "user" | "assistant";
     text: string;
     timestamp?: string;
+    audioStartMs?: number;
+    audioEndMs?: number;
+    audioClockVersion?: number;
 }
 
 /**
@@ -221,4 +224,102 @@ export function alignMessagesToAudioSegments(
     }
 
     return result;
+}
+
+/**
+ * Hybrid audio-range resolver supporting Phase 3 (sample-clock offsets),
+ * Phase 2 (split-track RMS DP alignment), and Phase 1 (wall-clock timestamps).
+ */
+export function resolveMessageAudioRanges(
+    messages: AlignableMessage[],
+    audioSegments: SpeechSegment[],
+    audioDuration: number,
+    firstEventTimestamp?: string
+): Map<string, { start: number; end: number }> {
+    const anchored = messages.filter((m) => typeof m.audioStartMs === "number");
+    if (anchored.length > 0) {
+        const hasV3Clock = anchored.some((m) => m.audioClockVersion === 3);
+        const outOfBoundsCount =
+            audioDuration > 0
+                ? anchored.filter((m) => (m.audioStartMs as number) / 1000 > audioDuration + 1.0).length
+                : 0;
+        const isDriftedPhase2 =
+            !hasV3Clock &&
+            audioDuration > 0 &&
+            outOfBoundsCount * 2 > anchored.length &&
+            audioSegments.length > 0;
+
+        if (!isDriftedPhase2) {
+            const exactMap = new Map<string, { start: number; end: number }>();
+            for (const m of anchored) {
+                let startSec = Math.max(0, (m.audioStartMs as number) / 1000);
+                if (audioDuration > 0 && startSec > audioDuration + 0.5) {
+                    if (!hasV3Clock) continue;
+                    startSec = audioDuration;
+                }
+                const rawEndSec =
+                    typeof m.audioEndMs === "number" ? m.audioEndMs / 1000 : startSec;
+                const endSec = Math.max(startSec, rawEndSec);
+                exactMap.set(m.id, { start: startSec, end: endSec });
+            }
+
+            if (exactMap.size > 0) {
+                // Never drop unanchored messages: interpolate monotonically between neighbors
+                const totalDur = Math.max(
+                    1,
+                    audioDuration || Math.max(...Array.from(exactMap.values()).map((r) => r.end))
+                );
+                let lastEnd = 0;
+                for (let k = 0; k < messages.length; k++) {
+                    const msg = messages[k];
+                    const existing = exactMap.get(msg.id);
+                    if (existing) {
+                        lastEnd = Math.max(lastEnd, existing.end);
+                        continue;
+                    }
+                    let nextStart = totalDur;
+                    for (let n = k + 1; n < messages.length; n++) {
+                        const nextRange = exactMap.get(messages[n].id);
+                        if (nextRange) {
+                            nextStart = nextRange.start;
+                            break;
+                        }
+                    }
+                    const estStart = Math.min(nextStart, lastEnd + 0.1);
+                    const estEnd = Math.max(estStart, nextStart);
+                    exactMap.set(msg.id, { start: estStart, end: estEnd });
+                    lastEnd = estStart;
+                }
+                return exactMap;
+            }
+        }
+    }
+
+    if (audioSegments.length > 0) {
+        return alignMessagesToAudioSegments(messages, audioSegments, audioDuration || 0);
+    }
+
+    // Phase 1 fallback: wall-clock timestamp deltas
+    const map = new Map<string, { start: number; end: number }>();
+    const firstTs = firstEventTimestamp || messages[0]?.timestamp;
+    const callStartMs = firstTs ? new Date(firstTs).getTime() : NaN;
+    if (Number.isNaN(callStartMs)) return map;
+
+    let prevStart = 0;
+    for (let i = 0; i < messages.length; i++) {
+        const m = messages[i];
+        if (!m.timestamp) continue;
+        const ms = new Date(m.timestamp).getTime();
+        if (Number.isNaN(ms)) continue;
+        let start = Math.max(0, (ms - callStartMs) / 1000);
+        if (m.role === "user") {
+            start = Math.max(prevStart > 0 ? prevStart + 0.2 : 0, start - 2.0);
+        }
+        const nextMsg = messages[i + 1];
+        const nextMs = nextMsg?.timestamp ? new Date(nextMsg.timestamp).getTime() : NaN;
+        const end = !Number.isNaN(nextMs) ? Math.max(start, (nextMs - callStartMs) / 1000) : start + 5;
+        map.set(m.id, { start, end });
+        prevStart = start;
+    }
+    return map;
 }

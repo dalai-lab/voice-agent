@@ -54,6 +54,8 @@ class _TurnTranscriptState:
 class TranscriptLogCoordinator:
     """Join turn, transcript, and speech facts before appending log events."""
 
+    USER_VAD_LOOKBACK_MS = 250
+
     def __init__(
         self,
         logs_buffer: "InMemoryLogsBuffer",
@@ -63,6 +65,7 @@ class TranscriptLogCoordinator:
         self._audio_offset_fn = audio_offset_fn
         self._states: dict[int, _TurnTranscriptState] = {}
         self._active_turn_id: int | None = None
+        self._last_user_audio_end_ms: int = 0
         self._lock = asyncio.Lock()
 
     def attach_turn_tracking_observer(self, observer: "TurnTrackingObserver") -> None:
@@ -136,7 +139,13 @@ class TranscriptLogCoordinator:
                 else candidate_start
             )
             if self._audio_offset_fn is not None and side.audio_start_ms is None:
-                side.audio_start_ms = self._audio_offset_fn()
+                raw_ms = self._audio_offset_fn()
+                if raw_ms is not None:
+                    side.audio_start_ms = max(
+                        0,
+                        self._last_user_audio_end_ms,
+                        raw_ms - self.USER_VAD_LOOKBACK_MS,
+                    )
             side.speaking = True
 
     async def record_user_stopped_speaking(
@@ -152,7 +161,18 @@ class TranscriptLogCoordinator:
                 else candidate_end
             )
             if self._audio_offset_fn is not None:
-                side.audio_end_ms = self._audio_offset_fn()
+                end_ms = self._audio_offset_fn()
+                if end_ms is not None:
+                    if side.audio_start_ms is not None:
+                        end_ms = max(side.audio_start_ms, end_ms)
+                    side.audio_end_ms = (
+                        max(side.audio_end_ms, end_ms)
+                        if side.audio_end_ms is not None
+                        else end_ms
+                    )
+                    self._last_user_audio_end_ms = max(
+                        self._last_user_audio_end_ms, side.audio_end_ms
+                    )
             side.speaking = False
 
     async def record_bot_started_speaking(
@@ -174,7 +194,15 @@ class TranscriptLogCoordinator:
             side = state.assistant
             side.speech_end_timestamp = timestamp or _now_iso()
             if self._audio_offset_fn is not None:
-                side.audio_end_ms = self._audio_offset_fn()
+                end_ms = self._audio_offset_fn()
+                if end_ms is not None:
+                    if side.audio_start_ms is not None:
+                        end_ms = max(side.audio_start_ms, end_ms)
+                    side.audio_end_ms = (
+                        max(side.audio_end_ms, end_ms)
+                        if side.audio_end_ms is not None
+                        else end_ms
+                    )
             side.speaking = False
             await self._emit_ready_sides(state)
 
@@ -202,7 +230,19 @@ class TranscriptLogCoordinator:
             if audio_start_ms is not None and side.audio_start_ms is None:
                 side.audio_start_ms = audio_start_ms
             if audio_end_ms is not None:
-                side.audio_end_ms = audio_end_ms
+                clamped_end = (
+                    max(side.audio_start_ms, audio_end_ms)
+                    if side.audio_start_ms is not None
+                    else audio_end_ms
+                )
+                side.audio_end_ms = (
+                    max(side.audio_end_ms, clamped_end)
+                    if side.audio_end_ms is not None
+                    else clamped_end
+                )
+                self._last_user_audio_end_ms = max(
+                    self._last_user_audio_end_ms, side.audio_end_ms
+                )
             await self._emit_ready_sides(state)
 
     async def record_assistant_transcript(
@@ -229,7 +269,16 @@ class TranscriptLogCoordinator:
             if audio_start_ms is not None and side.audio_start_ms is None:
                 side.audio_start_ms = audio_start_ms
             if audio_end_ms is not None:
-                side.audio_end_ms = audio_end_ms
+                clamped_end = (
+                    max(side.audio_start_ms, audio_end_ms)
+                    if side.audio_start_ms is not None
+                    else audio_end_ms
+                )
+                side.audio_end_ms = (
+                    max(side.audio_end_ms, clamped_end)
+                    if side.audio_end_ms is not None
+                    else clamped_end
+                )
             await self._emit_ready_sides(state)
 
     def _select_user_turn(self) -> _TurnTranscriptState:
@@ -293,7 +342,13 @@ class TranscriptLogCoordinator:
         if side.audio_start_ms is not None:
             event["payload"]["audio_start_ms"] = side.audio_start_ms
         if side.audio_end_ms is not None:
-            event["payload"]["audio_end_ms"] = side.audio_end_ms
+            event["payload"]["audio_end_ms"] = (
+                max(side.audio_start_ms, side.audio_end_ms)
+                if side.audio_start_ms is not None
+                else side.audio_end_ms
+            )
+        if side.audio_start_ms is not None or side.audio_end_ms is not None:
+            event["payload"]["audio_clock_version"] = 3
         await self._append(state, side, event)
 
     async def _emit_assistant(self, state: _TurnTranscriptState) -> None:
@@ -308,7 +363,13 @@ class TranscriptLogCoordinator:
         if side.audio_start_ms is not None:
             event["payload"]["audio_start_ms"] = side.audio_start_ms
         if side.audio_end_ms is not None:
-            event["payload"]["audio_end_ms"] = side.audio_end_ms
+            event["payload"]["audio_end_ms"] = (
+                max(side.audio_start_ms, side.audio_end_ms)
+                if side.audio_start_ms is not None
+                else side.audio_end_ms
+            )
+        if side.audio_start_ms is not None or side.audio_end_ms is not None:
+            event["payload"]["audio_clock_version"] = 3
         await self._append(state, side, event)
 
     async def _append(

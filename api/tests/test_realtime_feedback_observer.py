@@ -403,3 +403,127 @@ async def test_interrupted_bot_transcript_keeps_the_interrupted_turn_interval():
 
     await coordinator.record_bot_started_speaking(3, "2026-07-14T13:33:06.654+00:00")
     assert event["payload"]["timestamp"] == "2026-07-14T13:33:02.254+00:00"
+
+
+
+@pytest.mark.asyncio
+async def test_audio_buffer_sample_clock_across_flush_and_stop_recording():
+    from pipecat.clocks.system_clock import SystemClock
+    from pipecat.frames.frames import InputAudioRawFrame, StartFrame
+    from pipecat.processors.audio.audio_buffer_processor import AudioBufferProcessor
+    from pipecat.processors.frame_processor import FrameProcessorSetup
+    from pipecat.utils.asyncio.task_manager import TaskManager
+
+    task_manager = TaskManager()
+
+    # 16kHz 16-bit mono = 32,000 bytes/sec -> 16,000 bytes = 500ms
+    processor = AudioBufferProcessor(sample_rate=16000, buffer_size=16000)
+    await processor.setup(
+        FrameProcessorSetup(clock=SystemClock(), task_manager=task_manager, pipeline_worker=None)
+    )
+    assert processor.recorded_audio_ms() is None
+
+    await processor.process_frame(StartFrame(audio_out_sample_rate=16000), FrameDirection.DOWNSTREAM)
+    assert processor.recorded_audio_ms() is None
+
+    await processor.start_recording()
+    # Startup delay before any audio arrives must stay 0ms on the sample clock
+    assert processor.recorded_audio_ms() == 0
+
+    # Push 0.5s (16,000 bytes), triggering a flush and buffer reset
+    await processor.process_frame(
+        InputAudioRawFrame(audio=b"\x01\x00" * 8000, sample_rate=16000, num_channels=1),
+        FrameDirection.DOWNSTREAM,
+    )
+    assert processor.recorded_audio_ms() == 500
+
+    # Push another 0.25s (8,000 bytes) after flush
+    await processor.process_frame(
+        InputAudioRawFrame(audio=b"\x01\x00" * 4000, sample_rate=16000, num_channels=1),
+        FrameDirection.DOWNSTREAM,
+    )
+    assert processor.recorded_audio_ms() == 750
+
+    # Stop recording and verify duration remains latched for post-stop flush()
+    await processor.stop_recording()
+    assert processor.recorded_audio_ms() == 750
+    await processor.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_sample_clock_offsets_with_vad_lookback_and_barge_in():
+    clock_ms = 0
+    logs_buffer = InMemoryLogsBuffer(workflow_run_id=9901)
+    coordinator = TranscriptLogCoordinator(
+        logs_buffer,
+        audio_offset_fn=lambda: clock_ms,
+    )
+
+    # Turn 1: User speaks at 100ms (VAD fires at 350ms -> lookback 250ms => 100ms)
+    await coordinator.record_turn_started(1)
+    clock_ms = 350
+    await coordinator.record_user_started_speaking(1)
+    clock_ms = 1200
+    await coordinator.record_user_stopped_speaking(1)
+    await coordinator.record_user_transcript(text="Hello", timestamp=None)
+
+    # Bot starts speaking at 1500ms, user interrupts at 2800ms
+    clock_ms = 1500
+    await coordinator.record_bot_started_speaking(1)
+    clock_ms = 2800
+    await coordinator.record_turn_ended(1, interrupted=True)
+    await coordinator.record_turn_started(2)
+    await coordinator.record_user_started_speaking(2)  # 2800 - 250 = 2550ms (>= last user end 1200ms)
+    clock_ms = 3100
+    await coordinator.record_bot_stopped_speaking(1)
+    await coordinator.record_assistant_transcript(text="Hi there, I can help—", timestamp=None)
+
+    clock_ms = 4000
+    await coordinator.record_user_stopped_speaking(2)
+    await coordinator.record_user_transcript(text="Stop please", timestamp=None)
+    await coordinator.record_turn_ended(2, interrupted=False)
+
+    events = logs_buffer.get_events()
+    assert len(events) == 3
+
+    user1, bot1, user2 = events
+    assert user1["payload"]["audio_start_ms"] == 100
+    assert user1["payload"]["audio_end_ms"] == 1200
+    assert user1["payload"]["audio_clock_version"] == 3
+
+    assert bot1["payload"]["audio_start_ms"] == 1500
+    assert bot1["payload"]["audio_end_ms"] == 3100
+    assert bot1["payload"]["audio_clock_version"] == 3
+
+    assert user2["payload"]["audio_start_ms"] == 2550
+    assert user2["payload"]["audio_end_ms"] == 4000
+    assert user2["payload"]["audio_clock_version"] == 3
+
+
+@pytest.mark.asyncio
+async def test_persisted_tts_text_frame_stamps_sample_clock():
+    from pipecat.frames.frames import TTSTextFrame
+    from pipecat.transports.base_output import BaseOutputTransport
+
+    logs_buffer = InMemoryLogsBuffer(workflow_run_id=9902)
+    observer = RealtimeFeedbackObserver(
+        ws_sender=None,
+        logs_buffer=logs_buffer,
+        audio_offset_fn=lambda: 2450,
+    )
+
+    frame = TTSTextFrame(text="Pre-recorded greeting", aggregated_by="sentence")
+    frame.persist_to_logs = True
+    output_source = BaseOutputTransport.__new__(BaseOutputTransport)
+
+    await observer.on_push_frame(
+        _frame_pushed(frame, FrameDirection.DOWNSTREAM, source=output_source)
+    )
+
+    [event] = logs_buffer.get_events()
+    assert event["type"] == "rtf-bot-text"
+    assert event["payload"] == {
+        "text": "Pre-recorded greeting",
+        "audio_start_ms": 2450,
+        "audio_clock_version": 3,
+    }

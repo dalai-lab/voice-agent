@@ -324,11 +324,13 @@ function RunsView() {
         setCurrentPage(1);
     }, []);
 
-    // Background auto-refresh polling (every 15 seconds while tab is active)
+    // Background auto-refresh polling (5s on page 1 for new calls, 15s on deeper pages;
+    // pauses completely when tab is hidden and refreshes immediately on tab focus)
     useEffect(() => {
         if (!autoRefresh || !isAuthenticated) return;
 
-        const interval = setInterval(() => {
+        const pollMs = currentPage === 1 ? 5000 : 15000;
+        const triggerRefresh = () => {
             if (
                 typeof document !== 'undefined' &&
                 document.visibilityState === 'visible' &&
@@ -337,9 +339,20 @@ function RunsView() {
             ) {
                 fetchWorkflowRuns(currentPage, appliedFilters, sortBy, sortOrder, true, activeTab);
             }
-        }, 15000);
+        };
 
-        return () => clearInterval(interval);
+        const interval = setInterval(triggerRefresh, pollMs);
+        const onVisibility = () => {
+            if (document.visibilityState === 'visible') {
+                triggerRefresh();
+            }
+        };
+        document.addEventListener('visibilitychange', onVisibility);
+
+        return () => {
+            clearInterval(interval);
+            document.removeEventListener('visibilitychange', onVisibility);
+        };
     }, [autoRefresh, isAuthenticated, currentPage, appliedFilters, sortBy, sortOrder, activeTab, fetchWorkflowRuns]);
 
     const handleApplyFilters = useCallback(() => {

@@ -210,6 +210,12 @@ def register_event_handlers(
             f"In on_client_disconnected callback handler. Call disposed: {call_disposed}"
         )
 
+        # Notify live viewers immediately that call is ending and stop live audio
+        if live_publisher is not None:
+            live_publisher.publish_call_ending()
+        if live_audio_publisher is not None:
+            await live_audio_publisher.close(emit_call_ended=True)
+
         # Stop recordings and flush any in-progress spoken turn so Layer 2 sees the complete transcript
         await audio_buffer.stop_recording()
         await transcript_log_coordinator.flush()
@@ -257,6 +263,8 @@ def register_event_handlers(
         await engine.end_call_with_reason(
             EndTaskReason.PIPELINE_ERROR.value, abort_immediately=True
         )
+        if live_publisher is not None:
+            live_publisher.publish_call_ending()
 
     @task.event_handler("on_pipeline_finished")
     async def on_pipeline_finished(

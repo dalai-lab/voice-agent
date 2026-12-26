@@ -6,7 +6,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 interface LiveCallStatusBannerProps {
-    phaseLabel: "Ringing" | "On Call";
+    phaseLabel: "Ringing" | "On Call" | "Ending";
     createdAt?: string | null;
     variant?: "compact" | "card";
     collapsed?: boolean;
@@ -95,10 +95,17 @@ export function LiveCallStatusBanner({
     };
 
     const isOnCall = phaseLabel === "On Call";
-    const statusTitle = isOnCall ? "Call in Progress" : "Dialing / Ringing";
-    const statusSub = isOnCall
-        ? "Live conversation active · transcript updates automatically"
-        : "Waiting for caller to pick up · live updates enabled";
+    const isEnding = phaseLabel === "Ending";
+    const statusTitle = isEnding
+        ? "Ending Call"
+        : isOnCall
+          ? "Call in Progress"
+          : "Dialing / Ringing";
+    const statusSub = isEnding
+        ? "Saving recording & generating summary..."
+        : isOnCall
+          ? "Live conversation active · transcript updates automatically"
+          : "Waiting for caller to pick up · live updates enabled";
 
     const listenButton =
         isOnCall && onStartListening && onStopListening ? (

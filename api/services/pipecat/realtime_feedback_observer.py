@@ -326,12 +326,20 @@ class RealtimeFeedbackObserver(BaseObserver):
                 "node_name": self._logs_buffer.current_node_name,
             }
         if publish_live and self._live_publisher is not None and self._live_publisher.is_watched:
-            # Mark streaming bot text chunks as interim when not persisted to logs
-            if message.get("type") == RealtimeFeedbackType.BOT_TEXT.value:
-                payload = message.get("payload") or {}
+            # Mark ephemeral STT/TTS chunks as interim/streaming so they update
+            # the single live bubble without duplicating TranscriptLogCoordinator's
+            # canonical turn-level events emitted via InMemoryLogsBuffer.
+            etype = message.get("type")
+            payload = message.get("payload") or {}
+            if etype == RealtimeFeedbackType.BOT_TEXT.value:
                 live_msg = {
                     **message,
                     "payload": {**payload, "streaming": True},
+                }
+            elif etype == RealtimeFeedbackType.USER_TRANSCRIPTION.value:
+                live_msg = {
+                    **message,
+                    "payload": {**payload, "final": False},
                 }
             else:
                 live_msg = message

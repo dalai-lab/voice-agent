@@ -1655,6 +1655,9 @@ async def stream_workflow_run_live(
                     last_seq = seq
 
                 etype = event.get("type")
+                if etype == "rtf-call-ending":
+                    yield f"id: {seq}\nevent: call_ending\ndata: {json.dumps(event)}\n\n"
+                    continue
                 if etype == "rtf-call-ended":
                     yield f"event: call_ended\ndata: {json.dumps(event)}\n\n"
                     break

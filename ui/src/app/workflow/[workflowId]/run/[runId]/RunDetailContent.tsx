@@ -1361,7 +1361,15 @@ export function RunDetailContent({
 
     let returnValue = null;
     const isTextChatRun = workflowRun?.mode === WORKFLOW_RUN_MODES.TEXTCHAT;
-    const { liveEvents } = useLiveCallStream({
+    const detailRetryAbortRef = useRef(false);
+    useEffect(() => {
+        detailRetryAbortRef.current = false;
+        return () => {
+            detailRetryAbortRef.current = true;
+        };
+    }, [params.runId]);
+
+    const { liveEvents, isCallEnding } = useLiveCallStream({
         workflowId: params.workflowId,
         runId: params.runId,
         enabled: Boolean(
@@ -1376,13 +1384,15 @@ export function RunDetailContent({
             const runIdNum = Number(params.runId);
             if (!Number.isFinite(workflowIdNum) || !Number.isFinite(runIdNum)) return;
             void (async () => {
-                for (const delay of [0, 500, 1000, 2000]) {
+                for (const delay of [0, 500, 1000, 1500, 2000, 2500, 3000, 4500]) {
+                    if (detailRetryAbortRef.current) return;
                     if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+                    if (detailRetryAbortRef.current) return;
                     try {
                         const res = await getWorkflowRunApiV1WorkflowWorkflowIdRunsRunIdGet({
                             path: { workflow_id: workflowIdNum, run_id: runIdNum },
                         });
-                        if (res.data) {
+                        if (!detailRetryAbortRef.current && res.data) {
                             setSwrCache(`run_detail_v1:${runIdNum}`, res.data as Record<string, unknown>);
                             setWorkflowRun((prev) => ({
                                 ...(prev ?? {}),
@@ -2043,7 +2053,11 @@ export function RunDetailContent({
                             {/* Live / Dialing Call Banner */}
                             {workflowRun && !workflowRun.is_completed && !isTextChatRun && (
                                 <LiveCallStatusBanner
-                                    phaseLabel={getActiveCallBadge({ mode: workflowRun.mode, gathered_context: workflowRun.gathered_context }).label}
+                                    phaseLabel={
+                                        isCallEnding
+                                            ? "Ending"
+                                            : getActiveCallBadge({ mode: workflowRun.mode, gathered_context: workflowRun.gathered_context }).label
+                                    }
                                     createdAt={workflowRun.created_at}
                                     variant="card"
                                     listening={liveAudio.listening}

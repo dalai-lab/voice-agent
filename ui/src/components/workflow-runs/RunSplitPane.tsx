@@ -231,15 +231,25 @@ export function RunSplitPane({
     const liveCompleted = Boolean(detailData?.is_completed ?? run.is_completed);
     const isTextChatRun = run.mode === "text_chat" || run.mode === "chat";
 
+    const retryAbortRef = useRef(false);
+    useEffect(() => {
+        retryAbortRef.current = false;
+        return () => {
+            retryAbortRef.current = true;
+        };
+    }, [run.id]);
+
     const fetchFinalRunWithRetry = useCallback(async () => {
-        const delays = [0, 500, 1000, 2000];
+        const delays = [0, 500, 1000, 1500, 2000, 2500, 3000, 4500];
         for (const delay of delays) {
+            if (retryAbortRef.current) return;
             if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+            if (retryAbortRef.current) return;
             try {
                 const res = await getWorkflowRunApiV1WorkflowWorkflowIdRunsRunIdGet({
                     path: { workflow_id: run.workflow_id, run_id: run.id },
                 });
-                if (res.data) {
+                if (!retryAbortRef.current && res.data) {
                     const d = res.data as Record<string, any>;
                     setSwrCache(`run_detail_v1:${run.id}`, d);
                     setDetailData(d);
@@ -251,7 +261,7 @@ export function RunSplitPane({
         }
     }, [run.id, run.workflow_id]);
 
-    const { liveEvents } = useLiveCallStream({
+    const { liveEvents, isCallEnding } = useLiveCallStream({
         workflowId: run.workflow_id,
         runId: run.id,
         enabled: !liveCompleted && !isTextChatRun,
@@ -611,7 +621,13 @@ export function RunSplitPane({
             {/* Live / Dialing Call Banner when call is ongoing */}
             {!liveCompleted && !isTextChatRun && (
                 <LiveCallStatusBanner
-                    phaseLabel={badge.label === "On Call" ? "On Call" : "Ringing"}
+                    phaseLabel={
+                        isCallEnding
+                            ? "Ending"
+                            : badge.label === "On Call"
+                              ? "On Call"
+                              : "Ringing"
+                    }
                     createdAt={run.created_at}
                     variant="compact"
                     collapsed={playerCollapsed}

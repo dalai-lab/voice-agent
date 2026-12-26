@@ -182,3 +182,62 @@ async def test_live_audio_publisher_is_dormant_until_started_and_emits_anchor():
     assert mux.audio_data[-1][1]["type"] == "call_ended"
     assert 888 not in mux.audio_ctrl
     await processor.cleanup()
+
+
+
+@pytest.mark.asyncio
+async def test_live_publisher_emits_call_ending_when_watched():
+    mux = _FakeMux()
+    pub = LiveCallPublisher(workflow_run_id=779, get_backlog_fn=lambda: [], multiplexer=mux)
+    await pub.start()
+
+    # Dormant when unwatched
+    pub.publish_call_ending()
+    await asyncio.sleep(0.02)
+    assert mux.published_data == []
+
+    # Emits rtf-call-ending immediately when watched
+    pub._on_ctrl({"action": "watch"})
+    pub.publish_call_ending()
+    await asyncio.sleep(0.05)
+
+    assert [item["type"] for _, item in mux.published_data] == [
+        "rtf-backlog",
+        "rtf-call-ending",
+    ]
+    await pub.close(emit_call_ended=False)
+
+
+@pytest.mark.asyncio
+async def test_observer_downgrades_ephemeral_user_transcription_for_live_stream():
+    from pipecat.frames.frames import TranscriptionFrame
+    from pipecat.observers.base_observer import FramePushed
+    from pipecat.processors.frame_processor import FrameDirection
+
+    from api.services.pipecat.realtime_feedback_observer import RealtimeFeedbackObserver
+
+    mux = _FakeMux()
+    pub = LiveCallPublisher(workflow_run_id=780, get_backlog_fn=lambda: [], multiplexer=mux)
+    await pub.start()
+    pub._on_ctrl({"action": "watch"})
+
+    observer = RealtimeFeedbackObserver(ws_sender=None, live_publisher=pub)
+    frame = TranscriptionFrame(text="Yes doctor", user_id="u1", timestamp="2026-12-26T20:00:00Z")
+    await observer.on_push_frame(
+        FramePushed(
+            source=object(),
+            destination=object(),
+            frame=frame,
+            direction=FrameDirection.DOWNSTREAM,
+            timestamp=0,
+        )
+    )
+    await asyncio.sleep(0.05)
+
+    user_events = [
+        item for _, item in mux.published_data if item.get("type") == "rtf-user-transcription"
+    ]
+    assert len(user_events) == 1
+    assert user_events[0]["payload"]["final"] is False
+    assert user_events[0]["payload"]["text"] == "Yes doctor"
+    await pub.close(emit_call_ended=False)

@@ -498,6 +498,13 @@ class LiveCallPublisher:
         else:
             self._enqueue_priority(envelope)
 
+    def publish_call_ending(self) -> None:
+        """Immediately notify live viewers that teardown has begun (non-blocking)."""
+        if not self._watched or self._closed:
+            return
+        self._seq += 1
+        self._enqueue_priority({"type": "rtf-call-ending", "seq": self._seq})
+
     async def close(self, *, emit_call_ended: bool = True) -> None:
         if self._closed:
             return

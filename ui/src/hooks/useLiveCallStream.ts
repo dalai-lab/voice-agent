@@ -23,6 +23,7 @@ export function useLiveCallStream({
     const [finalEvents, setFinalEvents] = useState<RealtimeFeedbackEvent[]>([]);
     const [interimUserEvent, setInterimUserEvent] = useState<RealtimeFeedbackEvent | null>(null);
     const [interimBotEvent, setInterimBotEvent] = useState<RealtimeFeedbackEvent | null>(null);
+    const [isCallEnding, setIsCallEnding] = useState(false);
 
     const onCallEndedRef = useRef(onCallEnded);
     onCallEndedRef.current = onCallEnded;
@@ -31,6 +32,7 @@ export function useLiveCallStream({
         setFinalEvents([]);
         setInterimUserEvent(null);
         setInterimBotEvent(null);
+        setIsCallEnding(false);
 
         if (!enabled || !workflowId || !runId) return;
 
@@ -67,7 +69,15 @@ export function useLiveCallStream({
                     if (seq > 0 && seq <= seenSeq) return;
                     if (seq > 0) seenSeq = seq;
 
+                    if (eventName === "call_ending" || parsed?.type === "rtf-call-ending") {
+                        setIsCallEnding(true);
+                        setInterimUserEvent(null);
+                        setInterimBotEvent(null);
+                        return;
+                    }
+
                     if (eventName === "call_ended" || parsed?.type === "rtf-call-ended") {
+                        setIsCallEnding(true);
                         setInterimUserEvent(null);
                         setInterimBotEvent(null);
                         onCallEndedRef.current?.();
@@ -158,5 +168,5 @@ export function useLiveCallStream({
         return out;
     }, [finalEvents, interimUserEvent, interimBotEvent]);
 
-    return { liveEvents };
+    return { liveEvents, isCallEnding };
 }

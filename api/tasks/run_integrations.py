@@ -299,6 +299,10 @@ async def run_integrations_post_workflow_run(_ctx, workflow_run_id: int):
         # Step 3b: Universal Call Outcome evaluation (always runs before webhooks/early-return)
         combined_gc_updates: dict[str, Any] = {}
         existing_gc = dict(workflow_run.gathered_context or {})
+        if existing_gc.get("post_call_status") not in ("completed", "skipped"):
+            await db_client.update_workflow_run(
+                workflow_run_id, gathered_context={"post_call_status": "processing"}
+            )
         if not existing_gc.get("call_outcome"):
             try:
                 outcome_result = await evaluate_call_outcome(
@@ -364,6 +368,10 @@ async def run_integrations_post_workflow_run(_ctx, workflow_run_id: int):
             logger.warning(
                 f"Non-fatal terminal node fallback extraction error for run {workflow_run_id}: {ext_exc}"
             )
+
+        has_deferred_analysis = bool(qa_nodes or post_call_schema)
+        if not has_deferred_analysis:
+            combined_gc_updates["post_call_status"] = "completed"
 
         if combined_gc_updates:
             await db_client.update_workflow_run(
@@ -439,6 +447,12 @@ async def run_integrations_post_workflow_run(_ctx, workflow_run_id: int):
                 workflow_run, _ = await db_client.get_workflow_run_with_context(
                     workflow_run_id
                 )
+
+        # Mark post-call AI analysis (outcome + QA + PCI extraction) as completed
+        if has_deferred_analysis:
+            await db_client.update_workflow_run(
+                workflow_run_id, gathered_context={"post_call_status": "completed"}
+            )
 
         # Step 6: Run registered third-party integrations after uploads are complete
         integration_results = await run_completion_handlers(
@@ -516,6 +530,12 @@ async def run_integrations_post_workflow_run(_ctx, workflow_run_id: int):
                 )
 
     except Exception as e:
+        try:
+            await db_client.update_workflow_run(
+                workflow_run_id, gathered_context={"post_call_status": "failed"}
+            )
+        except Exception:
+            pass
         log_failure(
             classify_exception(e, source=ErrorSource.INTEGRATION),
             workflow_run_id=workflow_run_id,

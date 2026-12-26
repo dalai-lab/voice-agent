@@ -1163,8 +1163,8 @@ export function RunDetailContent({
     const workflowIdNum = Number(params.workflowId);
     const cachedWorkflowMeta = Number.isFinite(workflowIdNum)
         ? getSwrCache<{ name?: string | null; post_call_schema?: Array<{ name: string; type?: string; description?: string }> | null }>(
-              `workflow_meta_v1:${workflowIdNum}`
-          )
+            `workflow_meta_v1:${workflowIdNum}`
+        )
         : null;
     const cachedCostMap = getSwrCache<Record<string, number>>('runs_cost_v1');
     const cachedRunCost = cachedCostMap?.[String(params.runId)] ?? null;
@@ -1351,7 +1351,7 @@ export function RunDetailContent({
                         }));
                     }
                 })
-                .catch(() => {});
+                .catch(() => { });
         }, 3000);
         return () => {
             cancelled = true;
@@ -1374,10 +1374,10 @@ export function RunDetailContent({
         runId: params.runId,
         enabled: Boolean(
             auth.isAuthenticated &&
-                !auth.loading &&
-                workflowRun &&
-                !workflowRun.is_completed &&
-                !isTextChatRun
+            !auth.loading &&
+            workflowRun &&
+            !workflowRun.is_completed &&
+            !isTextChatRun
         ),
         onCallEnded: () => {
             const workflowIdNum = Number(params.workflowId);
@@ -1418,13 +1418,13 @@ export function RunDetailContent({
         runId: params.runId,
         enabled: Boolean(
             auth.isAuthenticated &&
-                !auth.loading &&
-                workflowRun &&
-                !workflowRun.is_completed &&
-                !isTextChatRun
+            !auth.loading &&
+            workflowRun &&
+            !workflowRun.is_completed &&
+            !isTextChatRun
         ),
     });
-    const showRunDetailsView = Boolean(workflowRun?.is_completed || isTextChatRun);
+    const showRunDetailsView = Boolean(workflowRun);
     const userSplitRecordingUrl = workflowRun?.user_recording_url ?? null;
     const botSplitRecordingUrl = workflowRun?.bot_recording_url ?? null;
     const hasSplitTracks = Boolean(userSplitRecordingUrl && botSplitRecordingUrl);
@@ -1933,10 +1933,25 @@ export function RunDetailContent({
                                     <div className="px-4 py-3.5 space-y-1">
                                         <div className="flex items-center justify-between">
                                             <span className="text-[11px] font-medium text-muted-foreground">To</span>
-                                            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-foreground">
-                                                <span className={cn("h-1.5 w-1.5 rounded-full", getDispositionBadge(callDisp).dotClass)} />
-                                                {callDisp ? formatDetailLabel(callDisp) : "Completed"}
-                                            </span>
+                                            {(() => {
+                                                if (workflowRun && !workflowRun.is_completed && !isTextChatRun) {
+                                                    const activeBadge = isCallEnding
+                                                        ? { dotClass: "bg-amber-500 animate-pulse", label: "Ending" }
+                                                        : getActiveCallBadge({ mode: workflowRun.mode, gathered_context: workflowRun.gathered_context });
+                                                    return (
+                                                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-foreground">
+                                                            <span className={cn("h-1.5 w-1.5 rounded-full", activeBadge.dotClass)} />
+                                                            {activeBadge.label}
+                                                        </span>
+                                                    );
+                                                }
+                                                return (
+                                                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-foreground">
+                                                        <span className={cn("h-1.5 w-1.5 rounded-full", getDispositionBadge(callDisp).dotClass)} />
+                                                        {callDisp ? formatDetailLabel(callDisp) : "Completed"}
+                                                    </span>
+                                                );
+                                            })()}
                                         </div>
                                         <p className="text-sm font-semibold tracking-tight text-foreground tabular-nums select-all">
                                             {isTextChatRun ? "Web Agent" : (calledNumber || "—")}
@@ -1978,7 +1993,7 @@ export function RunDetailContent({
                             </div>
 
                             {/* Call Outcome & Termination Card */}
-                            {!isTextChatRun && (callDisp || terminationReason) && (
+                            {!isTextChatRun && workflowRun?.is_completed && (callDisp || terminationReason) && (
                                 <div className="rounded-lg border border-border bg-card overflow-hidden">
                                     <div className={`grid grid-cols-1 ${terminationReason ? "sm:grid-cols-2" : ""} divide-y sm:divide-y-0 sm:divide-x divide-border`}>
                                         <div className="px-4 py-3.5 space-y-1.5">
@@ -2299,8 +2314,8 @@ export function RunDetailContent({
                                 type="button"
                                 onClick={() => setAdminTranscriptView('customer')}
                                 className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${adminTranscriptView === 'customer'
-                                        ? 'bg-background text-foreground shadow-2xs'
-                                        : 'text-muted-foreground hover:text-foreground'
+                                    ? 'bg-background text-foreground shadow-2xs'
+                                    : 'text-muted-foreground hover:text-foreground'
                                     }`}
                             >
                                 Customer
@@ -2309,8 +2324,8 @@ export function RunDetailContent({
                                 type="button"
                                 onClick={() => setAdminTranscriptView('default')}
                                 className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${adminTranscriptView === 'default'
-                                        ? 'bg-background text-foreground shadow-2xs'
-                                        : 'text-muted-foreground hover:text-foreground'
+                                    ? 'bg-background text-foreground shadow-2xs'
+                                    : 'text-muted-foreground hover:text-foreground'
                                     }`}
                             >
                                 Default
@@ -2335,9 +2350,9 @@ export function RunDetailContent({
                                 livePhase={
                                     workflowRun
                                         ? getActiveCallBadge({
-                                              mode: workflowRun.mode,
-                                              gathered_context: workflowRun.gathered_context,
-                                          }).label
+                                            mode: workflowRun.mode,
+                                            gathered_context: workflowRun.gathered_context,
+                                        }).label
                                         : "Ringing"
                                 }
                                 onActiveNodeChange={setActiveFlowNode}

@@ -171,13 +171,94 @@ export function LiveCallStatusBanner({
         );
     }
 
+    if (variant === "card") {
+        return (
+            <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="text-sm font-medium text-foreground">Audio Recording</span>
+                        <span
+                            className={cn(
+                                "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums",
+                                isOnCall
+                                    ? "bg-orange-500/15 text-orange-600 dark:text-orange-400"
+                                    : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                            )}
+                        >
+                            <span
+                                className={cn(
+                                    "h-1.5 w-1.5 rounded-full animate-pulse",
+                                    isOnCall ? "bg-orange-500" : "bg-amber-500"
+                                )}
+                            />
+                            {phaseLabel} · {formatElapsed(elapsedSec)}
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                        {listenButton}
+                    </div>
+                </div>
+
+                {listening ? (
+                    <div className="space-y-2.5">
+                        <div
+                            ref={scrubberRef}
+                            onClick={handleScrub}
+                            className={cn(
+                                "group relative h-8 flex items-center select-none rounded-lg bg-muted/30 px-3",
+                                dvrSpan > 0 ? "cursor-pointer hover:bg-muted/45" : "opacity-60"
+                            )}
+                            title="Drag or click to seek live audio"
+                        >
+                            <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
+                                <div
+                                    className="h-full bg-orange-500 rounded-full transition-[width] duration-75"
+                                    style={{ width: `${dvrProgress * 100}%` }}
+                                />
+                            </div>
+                            {dvrSpan > 0 && (
+                                <div
+                                    className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-3 w-3 rounded-full bg-orange-500 ring-2 ring-background shadow-xs"
+                                    style={{ left: `calc(${dvrProgress * 100}% )` }}
+                                />
+                            )}
+                        </div>
+                        <div className="flex items-center justify-between gap-3">
+                            <div className="text-xs font-sans tabular-nums text-muted-foreground">
+                                <span className="text-foreground font-medium">{formatElapsed(callCurrentTimeSec)}</span>
+                                <span className="mx-1 text-border">/</span>
+                                <span>{formatElapsed(liveEdgeSec)}</span>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={onJumpToLive}
+                                className={cn(
+                                    "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer",
+                                    isAtLiveEdge
+                                        ? "bg-orange-500/15 text-orange-600 dark:text-orange-400"
+                                        : "bg-orange-500 dark:bg-orange-500 text-white dark:text-white hover:bg-orange-600 dark:hover:bg-orange-600"
+                                )}
+                                title={isAtLiveEdge ? "At live edge" : "Jump back to live edge"}
+                            >
+                                <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />
+                                <span>LIVE {formatElapsed(liveEdgeSec)}</span>
+                            </button>
+                        </div>
+                    </div>
+                ) : (
+                    <div className="flex items-center justify-between gap-3 py-1 text-xs text-muted-foreground">
+                        <span>{statusSub}</span>
+                        <span className="tabular-nums shrink-0">{formatElapsed(elapsedSec)}</span>
+                    </div>
+                )}
+            </div>
+        );
+    }
+
     return (
         <div
             className={cn(
-                "bg-gradient-to-r from-orange-500/[0.08] via-orange-500/[0.04] to-transparent space-y-2",
-                variant === "compact"
-                    ? "shrink-0 px-3.5 py-2.5 border-b border-border"
-                    : "rounded-xl border border-orange-500/25 px-4 py-3"
+                "bg-gradient-to-r from-orange-500/[0.08] via-orange-500/[0.04] to-transparent space-y-2 shrink-0 px-3.5 py-2.5 border-b border-border"
             )}
         >
             <div className="flex items-center justify-between gap-3">

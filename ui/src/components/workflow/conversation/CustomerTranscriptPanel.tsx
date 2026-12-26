@@ -175,6 +175,18 @@ export function CustomerTranscriptPanel({
         }
     }, [activeMessageId, autoScrollPaused]);
 
+    // Auto-scroll to bottom as new live transcript turns / words stream in
+    const lastLiveText = messages[messages.length - 1]?.text ?? "";
+    useEffect(() => {
+        if (!isLive || autoScrollPaused) return;
+        const container = scrollContainerRef.current;
+        if (!container) return;
+        container.scrollTo({
+            top: container.scrollHeight,
+            behavior: "smooth",
+        });
+    }, [isLive, messages.length, lastLiveText, autoScrollPaused]);
+
     const filteredMessages = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
         if (!q) return messages;
@@ -395,9 +407,18 @@ export function CustomerTranscriptPanel({
                     if (current !== scrolledNodeSection) {
                         setScrolledNodeSection(current);
                     }
+                    if (isLive) {
+                        const distFromBottom =
+                            container.scrollHeight - container.scrollTop - container.clientHeight;
+                        if (distFromBottom < 48) {
+                            if (autoScrollPaused) setAutoScrollPaused(false);
+                        } else {
+                            if (!autoScrollPaused) setAutoScrollPaused(true);
+                        }
+                    }
                 }}
                 onWheel={() => {
-                    if (activeMessageId) setAutoScrollPaused(true);
+                    if (activeMessageId || isLive) setAutoScrollPaused(true);
                 }}
                 onTouchMove={() => {
                     if (activeMessageId) setAutoScrollPaused(true);

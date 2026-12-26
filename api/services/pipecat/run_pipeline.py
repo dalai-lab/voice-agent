@@ -1574,11 +1574,30 @@ async def _run_pipeline_impl(
     engine.set_task(task)
     engine.set_transport_output(transport.output())
 
+    feedback_observer_ref: list[RealtimeFeedbackObserver] = []
+
+    def _get_live_backlog() -> list[dict]:
+        events = in_memory_logs_buffer.get_events()
+        if feedback_observer_ref:
+            active_bot = feedback_observer_ref[0].get_active_bot_event()
+            if active_bot is not None:
+                return [*events, active_bot]
+        return events
+
+    def _on_log_append(event: dict) -> None:
+        if (
+            feedback_observer_ref
+            and event.get("type") == "rtf-bot-text"
+            and not (event.get("payload") or {}).get("streaming")
+        ):
+            feedback_observer_ref[0].clear_active_bot_buffer()
+        live_publisher.publish(event)
+
     live_publisher = LiveCallPublisher(
         workflow_run_id=workflow_run_id,
-        get_backlog_fn=in_memory_logs_buffer.get_events,
+        get_backlog_fn=_get_live_backlog,
     )
-    in_memory_logs_buffer.set_on_append(live_publisher.publish)
+    in_memory_logs_buffer.set_on_append(_on_log_append)
     await live_publisher.start()
 
     live_audio_publisher = LiveAudioPublisher(
@@ -1596,6 +1615,7 @@ async def _run_pipeline_impl(
         audio_offset_fn=_get_audio_offset_ms,
         live_publisher=live_publisher,
     )
+    feedback_observer_ref.append(feedback_observer)
     task.add_observer(feedback_observer)
 
     # Initialize the engine to set the initial context with

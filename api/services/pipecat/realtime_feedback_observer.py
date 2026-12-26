@@ -113,6 +113,29 @@ class RealtimeFeedbackObserver(BaseObserver):
         self._audio_offset_fn = audio_offset_fn
         self._live_publisher = live_publisher
         self._frames_seen: set[str] = set()
+        self._active_bot_chunks: list[str] = []
+        self._active_bot_ts: str | None = None
+        self._active_bot_node_id: str | None = None
+        self._active_bot_node_name: str | None = None
+
+    def clear_active_bot_buffer(self) -> None:
+        self._active_bot_chunks.clear()
+        self._active_bot_ts = None
+        self._active_bot_node_id = None
+        self._active_bot_node_name = None
+
+    def get_active_bot_event(self) -> dict | None:
+        if not self._active_bot_chunks:
+            return None
+        text = " ".join(self._active_bot_chunks).strip()
+        if not text:
+            return None
+        ev = build_bot_text_event(text=text, timestamp=self._active_bot_ts)
+        ev["payload"]["streaming"] = True
+        if self._active_bot_node_id:
+            ev["node_id"] = self._active_bot_node_id
+            ev["node_name"] = self._active_bot_node_name
+        return ev
 
     async def cleanup(self):
         """Clean up resources. Must be called when the observer is no longer needed."""
@@ -156,6 +179,7 @@ class RealtimeFeedbackObserver(BaseObserver):
             return
         # Bot speaking state - WS only (ephemeral state signals, not persisted)
         elif isinstance(frame, BotStartedSpeakingFrame):
+            self.clear_active_bot_buffer()
             await self._send_ws(
                 {"type": RealtimeFeedbackType.BOT_STARTED_SPEAKING.value, "payload": {}}
             )
@@ -219,6 +243,15 @@ class RealtimeFeedbackObserver(BaseObserver):
                     message["payload"]["audio_clock_version"] = 3
                 await self._send_message(message)
             else:
+                chunk_text = str(frame.text or "").strip()
+                if chunk_text:
+                    if self._active_bot_ts is None:
+                        self._active_bot_ts = message.get("timestamp")
+                        if self._logs_buffer:
+                            self._active_bot_node_id = self._logs_buffer.current_node_id
+                            self._active_bot_node_name = self._logs_buffer.current_node_name
+                    if len(self._active_bot_chunks) < 2000:
+                        self._active_bot_chunks.append(chunk_text)
                 await self._send_ws(message)
         # Handle DTMF input
         elif isinstance(frame, DTMFLogFrame):

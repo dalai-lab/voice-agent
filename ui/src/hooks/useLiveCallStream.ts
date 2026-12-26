@@ -105,7 +105,19 @@ export function useLiveCallStream({
                     if (parsed?.type === "rtf-backlog" && Array.isArray(parsed.events)) {
                         interimUserRef.current = null;
                         setInterimUserEvent(null);
-                        setFinalEvents(parsed.events as RealtimeFeedbackEvent[]);
+                        const backlog = parsed.events as RealtimeFeedbackEvent[];
+                        const lastEv = backlog[backlog.length - 1];
+                        if (
+                            lastEv &&
+                            lastEv.type === "rtf-bot-text" &&
+                            (lastEv.payload as any)?.streaming === true
+                        ) {
+                            setFinalEvents(backlog.slice(0, -1));
+                            setInterimBotEvent(lastEv);
+                        } else {
+                            setFinalEvents(backlog);
+                            setInterimBotEvent(null);
+                        }
                         return;
                     }
 

@@ -37,6 +37,12 @@ class LiveDvrProcessor extends AudioWorkletProcessor {
                 this.readIndex = target;
                 this.atLiveEdge = this.totalSamples - target <= this.targetLagSamples * 1.5;
                 this.buffering = false;
+                this.port.postMessage({
+                    type: "pos",
+                    readSamples: this.readIndex,
+                    totalSamples: this.totalSamples,
+                    atLiveEdge: this.atLiveEdge,
+                });
             } else if (msg.type === "jumpToLive") {
                 this.atLiveEdge = true;
                 this.readIndex = Math.max(0, this.totalSamples - this.targetLagSamples);

@@ -470,12 +470,20 @@ export function CustomerTranscriptPanel({
                         const prevRole = idx > 0 ? filteredMessages[idx - 1].role : null;
                         const showSpeaker = prevRole !== msg.role;
                         const timeLabel = formatMessageTime(msg.timestamp);
-                        const offsetSeconds = messageRanges.get(msg.id)?.start ?? null;
+                        const msgRange = messageRanges.get(msg.id);
+                        const offsetSeconds = msgRange?.start ?? null;
+                        const endSeconds = msgRange?.end ?? offsetSeconds;
                         const isActive = activeMessageId === msg.id;
+                        const isBeforeLiveDvr = Boolean(
+                            minSeekableTimeSec !== undefined &&
+                            endSeconds !== null &&
+                            endSeconds < minSeekableTimeSec
+                        );
                         const isClickable = Boolean(
                             onSeekToTime &&
                             offsetSeconds !== null &&
-                            (minSeekableTimeSec === undefined || offsetSeconds >= minSeekableTimeSec)
+                            endSeconds !== null &&
+                            (minSeekableTimeSec === undefined || endSeconds >= minSeekableTimeSec)
                         );
                         const msgNode = messageNodeMap.get(msg.id);
                         const prevNode = idx > 0 ? messageNodeMap.get(filteredMessages[idx - 1].id) : undefined;
@@ -523,14 +531,24 @@ export function CustomerTranscriptPanel({
                                         onClick={() => {
                                             if (isClickable && offsetSeconds !== null) {
                                                 setAutoScrollPaused(false);
+                                                const seekTarget =
+                                                    minSeekableTimeSec !== undefined
+                                                        ? Math.max(minSeekableTimeSec, offsetSeconds)
+                                                        : offsetSeconds;
                                                 if (isAudioLoading) {
                                                     setPendingSeekMessageId(msg.id);
                                                 } else {
-                                                    onSeekToTime?.(offsetSeconds);
+                                                    onSeekToTime?.(seekTarget);
                                                 }
                                             }
                                         }}
-                                        title={isClickable ? "Click to play from here" : undefined}
+                                        title={
+                                            isClickable
+                                                ? "Click to play from here"
+                                                : isBeforeLiveDvr
+                                                    ? "Spoken before Listen Live started"
+                                                    : undefined
+                                        }
                                         className={`max-w-[84%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed transition-all ${isClickable ? "cursor-pointer hover:ring-1 hover:ring-orange-500/40" : ""
                                             } ${isActive
                                                 ? "ring-2 ring-orange-500/80 bg-orange-500/15 text-foreground shadow-sm"

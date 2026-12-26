@@ -310,12 +310,7 @@ export function WorkflowRunsTable({
 
     // Determine admin status
     const { orgContext } = useOrgConfig();
-    const [perRunPaise, setPerRunPaise] = useState<Record<string, number>>(
-        () => getSwrCache<Record<string, number>>("runs_cost_v1") ?? {}
-    );
-    const [costReady, setCostReady] = useState<boolean>(
-        () => Object.keys(getSwrCache<Record<string, number>>("runs_cost_v1") ?? {}).length > 0
-    );
+    const [perRunPaise, setPerRunPaise] = useState<Record<string, number>>({});
     const [costSortOrder, setCostSortOrder] = useState<'asc' | 'desc' | null>(null);
     const { isTalkarCustomer, isAdminBypass } = useTalkarCustomer();
     const isAdmin = typeof isAdminProp === 'boolean'
@@ -367,31 +362,18 @@ export function WorkflowRunsTable({
     useEffect(() => {
         const orgId = orgContext?.organization_id;
         const runIds = visibleRuns.map((r) => r.id).filter((id) => Number.isFinite(id) && id > 0);
-        if (!orgId || runIds.length === 0) {
-            if (!loading && visibleRuns.length === 0) {
-                setCostReady(true);
-            }
-            return;
-        }
+        if (!orgId || runIds.length === 0) return;
 
         let cancelled = false;
-        fetchUsageByRuns(orgId, runIds)
-            .then((res) => {
-                if (!cancelled && res?.per_run_paise) {
-                    setPerRunPaise((prev) => {
-                        const merged = { ...prev, ...res.per_run_paise };
-                        setSwrCache("runs_cost_v1", merged);
-                        return merged;
-                    });
-                }
-            })
-            .finally(() => {
-                if (!cancelled) setCostReady(true);
-            });
+        fetchUsageByRuns(orgId, runIds).then((res) => {
+            if (!cancelled && res?.per_run_paise) {
+                setPerRunPaise(res.per_run_paise);
+            }
+        });
         return () => {
             cancelled = true;
         };
-    }, [orgContext?.organization_id, visibleRuns, loading]);
+    }, [orgContext?.organization_id, visibleRuns]);
 
     const formatTimeOnly = (dateString: string) => {
         return new Date(dateString).toLocaleTimeString('en-US', {
@@ -710,8 +692,8 @@ export function WorkflowRunsTable({
     return (
         <div className="min-h-[calc(100vh-2.75rem)] flex flex-col justify-between gap-3">
             <div className="flex-1 min-w-0">
-            {/* Loading / Error States (wait for initial cost fetch before showing table so Cost never pops in late) */}
-            {loading || isExecutingFilters || (visibleRuns.length > 0 && !costReady) ? (
+            {/* Loading / Error States */}
+            {loading || isExecutingFilters ? (
                 <div className="flex items-start">
                     <div className="flex-1 min-w-0 min-h-[calc(100vh-130px)] rounded-lg border border-border bg-card overflow-hidden">
                         <div className="bg-muted/20 border-b border-border px-3 py-2.5 grid grid-cols-12 gap-3">
@@ -1158,9 +1140,9 @@ export function WorkflowRunsTable({
                                                                     <TableCell className={`text-right py-2 whitespace-nowrap ${splitView ? "px-1.5 pr-2.5" : "px-3 pr-3.5"}`} onClick={(e) => e.stopPropagation()}>
                                                                         <div className="inline-flex items-center justify-end">
                                                                             <Button
+                                                                                variant="outline"
                                                                                 size="icon"
-                                                                                variant="ghost"
-                                                                                className="h-7 w-7 rounded-lg bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 text-white dark:text-white hover:text-white shadow-xs transition-colors cursor-pointer"
+                                                                                className="h-7 w-7 rounded-lg border-border/70 text-muted-foreground hover:text-orange-500 hover:border-orange-500/50 hover:bg-orange-500/10 transition-colors"
                                                                                 onClick={() => setInspectedRun(run)}
                                                                                 title="View Call Details"
                                                                             >

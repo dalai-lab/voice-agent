@@ -36,7 +36,9 @@ export function isPostCallAnalyzing(
     if (run.mode === "chat" || run.mode === "text_chat") return false;
 
     const gc = run.gathered_context;
-    if (gc && gc.post_call_status === "processing") return true;
+    const pcStatus = typeof gc?.post_call_status === "string" ? gc.post_call_status.toLowerCase() : "";
+    if (pcStatus === "processing") return true;
+    if (pcStatus === "completed" || pcStatus === "failed" || pcStatus === "skipped") return false;
 
     // Non-connected / voicemail / no-speech / failed outcomes do NOT run post-call LLM summary
     const rawDisp = String(
@@ -55,17 +57,12 @@ export function isPostCallAnalyzing(
     const tags = Array.isArray(gc?.call_tags) ? gc.call_tags.map((t) => String(t).toLowerCase()) : [];
     if (tags.includes("voicemail_detected")) return false;
 
-    // If post-call evaluator already ran and set call_outcome without a summary, don't keep spinning
-    if (gc && typeof gc.call_outcome === "string" && gc.call_outcome.trim().length > 0) {
-        return false;
-    }
-
     const duration =
         Number(run.usage_info?.call_duration_seconds ?? run.cost_info?.call_duration_seconds ?? 0);
     if (!Number.isFinite(duration) || duration <= 0) return false;
 
     if (!run.created_at) return false;
     const ageMs = Date.now() - new Date(run.created_at).getTime();
-    // Post-call AI analysis typically finishes within 5–45 seconds after hangup
-    return ageMs >= 0 && ageMs < 3 * 60 * 1000;
+    // Post-call AI analysis (outcome + extraction prompt) typically finishes within 5–45 seconds after hangup
+    return ageMs >= 0 && ageMs < 90 * 1000;
 }

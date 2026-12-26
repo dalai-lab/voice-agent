@@ -25,12 +25,14 @@ export function useLiveCallStream({
     const [interimBotEvent, setInterimBotEvent] = useState<RealtimeFeedbackEvent | null>(null);
     const [isCallEnding, setIsCallEnding] = useState(false);
 
+    const interimUserRef = useRef<RealtimeFeedbackEvent | null>(null);
     const onCallEndedRef = useRef(onCallEnded);
     onCallEndedRef.current = onCallEnded;
 
     useEffect(() => {
         setFinalEvents([]);
         setInterimUserEvent(null);
+        interimUserRef.current = null;
         setInterimBotEvent(null);
         setIsCallEnding(false);
 
@@ -57,6 +59,20 @@ export function useLiveCallStream({
                 let buffer = "";
                 let seenSeq = 0;
 
+                const promotePendingUserToFinal = (
+                    list: RealtimeFeedbackEvent[]
+                ): RealtimeFeedbackEvent[] => {
+                    const pending = interimUserRef.current;
+                    if (!pending) return list;
+                    interimUserRef.current = null;
+                    setInterimUserEvent(null);
+                    const promoted = {
+                        ...pending,
+                        __promotedFromInterim: true,
+                    } as RealtimeFeedbackEvent & { __promotedFromInterim?: boolean };
+                    return [...list, promoted];
+                };
+
                 const handlePayload = (rawJson: string, eventName: string) => {
                     let parsed: any;
                     try {
@@ -72,6 +88,7 @@ export function useLiveCallStream({
                     if (eventName === "call_ending" || parsed?.type === "rtf-call-ending") {
                         setIsCallEnding(true);
                         setInterimUserEvent(null);
+                        interimUserRef.current = null;
                         setInterimBotEvent(null);
                         return;
                     }
@@ -79,6 +96,7 @@ export function useLiveCallStream({
                     if (eventName === "call_ended" || parsed?.type === "rtf-call-ended") {
                         setIsCallEnding(true);
                         setInterimUserEvent(null);
+                        interimUserRef.current = null;
                         setInterimBotEvent(null);
                         onCallEndedRef.current?.();
                         controller.abort();
@@ -86,6 +104,8 @@ export function useLiveCallStream({
                     }
 
                     if (parsed?.type === "rtf-backlog" && Array.isArray(parsed.events)) {
+                        interimUserRef.current = null;
+                        setInterimUserEvent(null);
                         setFinalEvents(parsed.events as RealtimeFeedbackEvent[]);
                         return;
                     }
@@ -93,16 +113,43 @@ export function useLiveCallStream({
                     const ev = parsed as RealtimeFeedbackEvent;
                     if (ev.type === "rtf-user-transcription") {
                         if ((ev.payload as any)?.final === false) {
+                            interimUserRef.current = ev;
                             setInterimUserEvent(ev);
                             return;
                         }
+                        interimUserRef.current = null;
                         setInterimUserEvent(null);
-                        setFinalEvents((prev) => [...prev, ev]);
+                        // Replace any promoted interim bubble in-place so the user turn stays
+                        // in its true chronological position before agent replies/tool calls.
+                        setFinalEvents((prev) => {
+                            let targetIdx = -1;
+                            for (let i = prev.length - 1; i >= 0; i--) {
+                                const item = prev[i] as RealtimeFeedbackEvent & {
+                                    __promotedFromInterim?: boolean;
+                                };
+                                if (
+                                    item.__promotedFromInterim &&
+                                    item.type === "rtf-user-transcription"
+                                ) {
+                                    targetIdx = i;
+                                    break;
+                                }
+                            }
+                            if (targetIdx !== -1) {
+                                const next = [...prev];
+                                next[targetIdx] = ev;
+                                return next;
+                            }
+                            return [...prev, ev];
+                        });
                         return;
                     }
 
                     if (ev.type === "rtf-bot-text") {
                         if ((ev.payload as any)?.streaming === true) {
+                            if (interimUserRef.current) {
+                                setFinalEvents((prev) => promotePendingUserToFinal(prev));
+                            }
                             setInterimBotEvent((prev) => {
                                 const chunk = String((ev.payload as any)?.text || "");
                                 if (!prev) return ev;
@@ -118,11 +165,11 @@ export function useLiveCallStream({
                             return;
                         }
                         setInterimBotEvent(null);
-                        setFinalEvents((prev) => [...prev, ev]);
+                        setFinalEvents((prev) => [...promotePendingUserToFinal(prev), ev]);
                         return;
                     }
 
-                    setFinalEvents((prev) => [...prev, ev]);
+                    setFinalEvents((prev) => [...promotePendingUserToFinal(prev), ev]);
                 };
 
                 while (active) {

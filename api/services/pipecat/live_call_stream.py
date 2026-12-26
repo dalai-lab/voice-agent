@@ -117,6 +117,10 @@ class LiveStreamMultiplexer:
                     if channels:
                         await self._pubsub.subscribe(*channels)
 
+                if getattr(self._pubsub, "connection", None) is None:
+                    await asyncio.sleep(0.05)
+                    continue
+
                 msg = await self._pubsub.get_message(timeout=1.0)
                 if msg is None:
                     if (
@@ -181,8 +185,11 @@ class LiveStreamMultiplexer:
         async with self._lock:
             self._ctrl_handlers[channel] = callback
             try:
-                pubsub = await self._ensure_reader()
-                await pubsub.subscribe(channel)
+                if self._pubsub is None:
+                    redis = await self._get_redis()
+                    self._pubsub = redis.pubsub(ignore_subscribe_messages=True)
+                await self._pubsub.subscribe(channel)
+                await self._ensure_reader()
             except Exception as exc:
                 logger.debug(f"[live-stream] ctrl subscribe failed (fail-open): {exc}")
 
@@ -193,8 +200,11 @@ class LiveStreamMultiplexer:
         async with self._lock:
             self._ctrl_handlers[channel] = callback
             try:
-                pubsub = await self._ensure_reader()
-                await pubsub.subscribe(channel)
+                if self._pubsub is None:
+                    redis = await self._get_redis()
+                    self._pubsub = redis.pubsub(ignore_subscribe_messages=True)
+                await self._pubsub.subscribe(channel)
+                await self._ensure_reader()
             except Exception as exc:
                 logger.debug(f"[live-audio] ctrl subscribe failed (fail-open): {exc}")
 
@@ -215,8 +225,11 @@ class LiveStreamMultiplexer:
             first_local = channel not in self._viewer_queues
             self._viewer_queues.setdefault(channel, set()).add(q)
             if first_local:
-                pubsub = await self._ensure_reader()
-                await pubsub.subscribe(channel)
+                if self._pubsub is None:
+                    redis = await self._get_redis()
+                    self._pubsub = redis.pubsub(ignore_subscribe_messages=True)
+                await self._pubsub.subscribe(channel)
+                await self._ensure_reader()
         return q
 
     async def unsubscribe_audio_listener(
@@ -299,8 +312,11 @@ class LiveStreamMultiplexer:
             first_local = channel not in self._viewer_queues
             self._viewer_queues.setdefault(channel, set()).add(q)
             if first_local:
-                pubsub = await self._ensure_reader()
-                await pubsub.subscribe(channel)
+                if self._pubsub is None:
+                    redis = await self._get_redis()
+                    self._pubsub = redis.pubsub(ignore_subscribe_messages=True)
+                await self._pubsub.subscribe(channel)
+                await self._ensure_reader()
         return q
 
     async def unsubscribe_viewer(

@@ -1634,6 +1634,7 @@ async def stream_workflow_run_live(
         last_lease_refresh = started_at
         last_seq = 0
         try:
+            yield ": connected\n\n"
             while time.monotonic() - started_at < 1800:
                 if await request.is_disconnected():
                     break

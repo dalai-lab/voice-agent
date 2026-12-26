@@ -32,13 +32,14 @@ export function isPostCallAnalyzing(
     outcomeSummary: string | null | undefined
 ): boolean {
     if (!run || !run.is_completed) return false;
-    if (outcomeSummary && outcomeSummary.trim().length > 0) return false;
     if (run.mode === "chat" || run.mode === "text_chat") return false;
 
     const gc = run.gathered_context;
     const pcStatus = typeof gc?.post_call_status === "string" ? gc.post_call_status.toLowerCase() : "";
     if (pcStatus === "processing") return true;
     if (pcStatus === "completed" || pcStatus === "failed" || pcStatus === "skipped") return false;
+
+    if (outcomeSummary && outcomeSummary.trim().length > 0) return false;
 
     // Non-connected / voicemail / no-speech / failed outcomes do NOT run post-call LLM summary
     const rawDisp = String(

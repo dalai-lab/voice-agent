@@ -34,7 +34,7 @@ export const HeroSection: React.FC = () => {
       {/* Hero Content Grid (Talkar Wordings & Arts + Voxera Theme) */}
       <div className="flex-grow container mx-auto px-4 sm:px-6 py-6 sm:py-8 lg:py-12 relative z-20 flex items-center justify-center">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center w-full max-w-7xl my-auto">
-          
+
           {/* Left Column: Talkar Hero Copy & Social Proof */}
           <div className="lg:col-span-7 flex flex-col items-start text-left">
             {/* Talkar Voice Badge & Hindi Tagline */}

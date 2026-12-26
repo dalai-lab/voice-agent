@@ -98,7 +98,7 @@ export function CustomerTranscriptPanel({
             if (
                 item.kind === "message" &&
                 Boolean(item.text?.trim()) &&
-                (item.role !== "user" || item.final !== false)
+                (isLive || item.role !== "user" || item.final !== false)
             ) {
                 msgList.push(item);
                 lastMsgId = item.id;
@@ -108,7 +108,7 @@ export function CustomerTranscriptPanel({
             }
         }
         return { messages: msgList, messageNodeMap: nodeMap, toolCallsAfterMsg: tcMap };
-    }, [logs, transitionToolNames]);
+    }, [logs, transitionToolNames, isLive]);
 
     const messageRanges = useMemo(() => {
         const firstEventTs = logs?.realtime_feedback_events?.[0]?.timestamp;
@@ -273,82 +273,82 @@ export function CustomerTranscriptPanel({
                     </div>
                 )
             ) : (
-            <div className="border-b border-border px-4 py-3 space-y-2.5 shrink-0 bg-card">
-                <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                        <h2 className="text-xs font-semibold text-foreground shrink-0">Call Transcript</h2>
-                        <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums shrink-0">
-                            {messages.length}
-                        </span>
-                        {activeNode?.name && (
-                            <span
-                                className="inline-flex items-center gap-1 rounded-full bg-orange-500/10 border border-orange-500/25 px-2 py-0.5 text-[10px] font-medium text-orange-500 truncate"
-                                title={`Current stage: ${activeNode.name}`}
-                            >
-                                <GitBranch className="h-2.5 w-2.5 shrink-0" />
-                                <span className="truncate">{activeNode.name}</span>
+                <div className="border-b border-border px-4 py-3 space-y-2.5 shrink-0 bg-card">
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                            <h2 className="text-xs font-semibold text-foreground shrink-0">Call Transcript</h2>
+                            <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums shrink-0">
+                                {messages.length}
                             </span>
-                        )}
-                        {isAudioLoading && (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-500 shrink-0">
-                                <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                                Loading audio...
-                            </span>
-                        )}
-                    </div>
-                    {messages.length > 0 && (
-                        <div className="flex items-center gap-1.5 shrink-0">
-                            {onDownloadTranscript && (
+                            {activeNode?.name && (
+                                <span
+                                    className="inline-flex items-center gap-1 rounded-full bg-orange-500/10 border border-orange-500/25 px-2 py-0.5 text-[10px] font-medium text-orange-500 truncate"
+                                    title={`Current stage: ${activeNode.name}`}
+                                >
+                                    <GitBranch className="h-2.5 w-2.5 shrink-0" />
+                                    <span className="truncate">{activeNode.name}</span>
+                                </span>
+                            )}
+                            {isAudioLoading && (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-500 shrink-0">
+                                    <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                    Loading audio...
+                                </span>
+                            )}
+                        </div>
+                        {messages.length > 0 && (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                                {onDownloadTranscript && (
+                                    <button
+                                        type="button"
+                                        onClick={onDownloadTranscript}
+                                        title="Download transcript"
+                                        aria-label="Download transcript"
+                                        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                                    >
+                                        <Download className="h-3.5 w-3.5" />
+                                    </button>
+                                )}
                                 <button
                                     type="button"
-                                    onClick={onDownloadTranscript}
-                                    title="Download transcript"
-                                    aria-label="Download transcript"
+                                    onClick={handleCopy}
+                                    title={copied ? "Copied" : "Copy transcript"}
+                                    aria-label="Copy transcript"
                                     className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
                                 >
-                                    <Download className="h-3.5 w-3.5" />
+                                    {copied ? (
+                                        <Check className="h-3.5 w-3.5 text-emerald-500" />
+                                    ) : (
+                                        <Copy className="h-3.5 w-3.5" />
+                                    )}
+                                </button>
+                            </div>
+                        )}
+                    </div>
+
+                    {messages.length > 0 && (
+                        <div className="relative">
+                            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/70" />
+                            <input
+                                type="text"
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                placeholder="Search messages..."
+                                className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                            />
+                            {searchQuery && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSearchQuery("")}
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                                    aria-label="Clear search"
+                                >
+                                    <X className="h-3.5 w-3.5" />
                                 </button>
                             )}
-                            <button
-                                type="button"
-                                onClick={handleCopy}
-                                title={copied ? "Copied" : "Copy transcript"}
-                                aria-label="Copy transcript"
-                                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-                            >
-                                {copied ? (
-                                    <Check className="h-3.5 w-3.5 text-emerald-500" />
-                                ) : (
-                                    <Copy className="h-3.5 w-3.5" />
-                                )}
-                            </button>
                         </div>
                     )}
                 </div>
-
-                {messages.length > 0 && (
-                    <div className="relative">
-                        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/70" />
-                        <input
-                            type="text"
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Search messages..."
-                            className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-                        />
-                        {searchQuery && (
-                            <button
-                                type="button"
-                                onClick={() => setSearchQuery("")}
-                                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
-                                aria-label="Clear search"
-                            >
-                                <X className="h-3.5 w-3.5" />
-                            </button>
-                        )}
-                    </div>
-                )}
-            </div>
             )}
 
             {scrolledNodeSection && (
@@ -453,8 +453,8 @@ export function CustomerTranscriptPanel({
                         const isActive = activeMessageId === msg.id;
                         const isClickable = Boolean(
                             onSeekToTime &&
-                                offsetSeconds !== null &&
-                                (minSeekableTimeSec === undefined || offsetSeconds >= minSeekableTimeSec)
+                            offsetSeconds !== null &&
+                            (minSeekableTimeSec === undefined || offsetSeconds >= minSeekableTimeSec)
                         );
                         const msgNode = messageNodeMap.get(msg.id);
                         const prevNode = idx > 0 ? messageNodeMap.get(filteredMessages[idx - 1].id) : undefined;
@@ -471,11 +471,10 @@ export function CustomerTranscriptPanel({
                                     >
                                         <div className="h-px flex-1 bg-border/60" />
                                         <span
-                                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-medium transition-colors ${
-                                                activeNode?.name && activeNode.name === msgNode.name
-                                                    ? "border-orange-500/40 bg-orange-500/10 text-orange-500"
-                                                    : "border-border/70 bg-muted/40 text-muted-foreground"
-                                            }`}
+                                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-medium transition-colors ${activeNode?.name && activeNode.name === msgNode.name
+                                                ? "border-orange-500/40 bg-orange-500/10 text-orange-500"
+                                                : "border-border/70 bg-muted/40 text-muted-foreground"
+                                                }`}
                                         >
                                             <GitBranch className="h-2.5 w-2.5" />
                                             {msgNode.name}
@@ -491,89 +490,86 @@ export function CustomerTranscriptPanel({
                                             messageRefs.current.delete(msg.id);
                                         }
                                     }}
-                                    className={`flex flex-col ${isAgent ? "items-start" : "items-end"} ${
-                                        showSpeaker && idx > 0 ? "pt-1.5" : ""
-                                    }`}
+                                    className={`flex flex-col ${isAgent ? "items-start" : "items-end"} ${showSpeaker && idx > 0 ? "pt-1.5" : ""
+                                        }`}
                                 >
-                                {showSpeaker && (
-                                    <span className="mb-1 px-1 text-[11px] font-medium text-muted-foreground">
-                                        {isAgent ? "Agent" : "Caller"}
-                                    </span>
-                                )}
-                                <div
-                                    onClick={() => {
-                                        if (isClickable && offsetSeconds !== null) {
-                                            setAutoScrollPaused(false);
-                                            if (isAudioLoading) {
-                                                setPendingSeekMessageId(msg.id);
-                                            } else {
-                                                onSeekToTime?.(offsetSeconds);
-                                            }
-                                        }
-                                    }}
-                                    title={isClickable ? "Click to play from here" : undefined}
-                                    className={`max-w-[84%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed transition-all ${
-                                        isClickable ? "cursor-pointer hover:ring-1 hover:ring-orange-500/40" : ""
-                                    } ${
-                                        isActive
-                                            ? "ring-2 ring-orange-500/80 bg-orange-500/15 text-foreground shadow-sm"
-                                            : isAgent
-                                                ? "rounded-tl-xs bg-card border border-border/80 text-foreground shadow-2xs"
-                                                : "rounded-tr-xs bg-orange-500/[0.12] border border-orange-500/30 text-foreground shadow-2xs dark:bg-orange-500/15 dark:border-orange-500/30"
-                                    }`}
-                                >
-                                    <p className="break-words">{renderHighlightedText(msg.text, isAgent)}</p>
-                                    {(timeLabel || (pendingSeekMessageId === msg.id && isAudioLoading)) && (
-                                        <div className="mt-1 flex items-center justify-end gap-2 text-[10px] tabular-nums text-muted-foreground">
-                                            {pendingSeekMessageId === msg.id && isAudioLoading && (
-                                                <span className="inline-flex items-center gap-1 text-orange-500 font-medium">
-                                                    <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                                                    Loading audio...
-                                                </span>
-                                            )}
-                                            {timeLabel && <span>{timeLabel}</span>}
-                                        </div>
+                                    {showSpeaker && (
+                                        <span className="mb-1 px-1 text-[11px] font-medium text-muted-foreground">
+                                            {isAgent ? "Agent" : "Caller"}
+                                        </span>
                                     )}
-                                </div>
-                            </div>
-                            {(toolCallsAfterMsg.get(msg.id) ?? []).map((tc) => {
-                                const tcTime = formatMessageTime(tc.timestamp);
-                                const normFn = tc.functionName.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-                                const matchedTool =
-                                    flowTools?.find((t) => {
-                                        const tNorm = (t.name ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-                                        return tNorm === normFn || t.name === tc.functionName;
-                                    }) ??
-                                    flowTools?.find((t) => {
-                                        const tNorm = (t.name ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-                                        return tNorm.length >= 3 && (normFn.includes(tNorm) || tNorm.includes(normFn));
-                                    });
-                                return (
-                                    <div key={tc.id} className="flex justify-start py-0.5 max-w-full">
-                                        <div className="inline-flex max-w-full items-center gap-2.5 rounded-xl border border-zinc-300/90 bg-card px-2.5 py-1.5 text-[11px] text-muted-foreground shadow-xs dark:border-zinc-700/80 dark:bg-zinc-900/80">
-                                            <ToolLogoBadge
-                                                name={tc.functionName}
-                                                icon={matchedTool?.icon}
-                                                iconColor={matchedTool?.icon_color}
-                                                category={matchedTool?.category}
-                                                size="sm"
-                                            />
-                                            <span className="font-medium text-foreground truncate min-w-0">
-                                                {formatToolDisplayName(tc.functionName)}
-                                            </span>
-                                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-500">
-                                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                                                {tc.status === "running" ? "Running" : "Completed"}
-                                            </span>
-                                            {tcTime && (
-                                                <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground/70">
-                                                    {tcTime}
-                                                </span>
-                                            )}
-                                        </div>
+                                    <div
+                                        onClick={() => {
+                                            if (isClickable && offsetSeconds !== null) {
+                                                setAutoScrollPaused(false);
+                                                if (isAudioLoading) {
+                                                    setPendingSeekMessageId(msg.id);
+                                                } else {
+                                                    onSeekToTime?.(offsetSeconds);
+                                                }
+                                            }
+                                        }}
+                                        title={isClickable ? "Click to play from here" : undefined}
+                                        className={`max-w-[84%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed transition-all ${isClickable ? "cursor-pointer hover:ring-1 hover:ring-orange-500/40" : ""
+                                            } ${isActive
+                                                ? "ring-2 ring-orange-500/80 bg-orange-500/15 text-foreground shadow-sm"
+                                                : isAgent
+                                                    ? "rounded-tl-xs bg-card border border-border/80 text-foreground shadow-2xs"
+                                                    : "rounded-tr-xs bg-orange-500/[0.12] border border-orange-500/30 text-foreground shadow-2xs dark:bg-orange-500/15 dark:border-orange-500/30"
+                                            }`}
+                                    >
+                                        <p className="break-words">{renderHighlightedText(msg.text, isAgent)}</p>
+                                        {(timeLabel || (pendingSeekMessageId === msg.id && isAudioLoading)) && (
+                                            <div className="mt-1 flex items-center justify-end gap-2 text-[10px] tabular-nums text-muted-foreground">
+                                                {pendingSeekMessageId === msg.id && isAudioLoading && (
+                                                    <span className="inline-flex items-center gap-1 text-orange-500 font-medium">
+                                                        <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                                        Loading audio...
+                                                    </span>
+                                                )}
+                                                {timeLabel && <span>{timeLabel}</span>}
+                                            </div>
+                                        )}
                                     </div>
-                                );
-                            })}
+                                </div>
+                                {(toolCallsAfterMsg.get(msg.id) ?? []).map((tc) => {
+                                    const tcTime = formatMessageTime(tc.timestamp);
+                                    const normFn = tc.functionName.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+                                    const matchedTool =
+                                        flowTools?.find((t) => {
+                                            const tNorm = (t.name ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+                                            return tNorm === normFn || t.name === tc.functionName;
+                                        }) ??
+                                        flowTools?.find((t) => {
+                                            const tNorm = (t.name ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+                                            return tNorm.length >= 3 && (normFn.includes(tNorm) || tNorm.includes(normFn));
+                                        });
+                                    return (
+                                        <div key={tc.id} className="flex justify-start py-0.5 max-w-full">
+                                            <div className="inline-flex max-w-full items-center gap-2.5 rounded-xl border border-zinc-300/90 bg-card px-2.5 py-1.5 text-[11px] text-muted-foreground shadow-xs dark:border-zinc-700/80 dark:bg-zinc-900/80">
+                                                <ToolLogoBadge
+                                                    name={tc.functionName}
+                                                    icon={matchedTool?.icon}
+                                                    iconColor={matchedTool?.icon_color}
+                                                    category={matchedTool?.category}
+                                                    size="sm"
+                                                />
+                                                <span className="font-medium text-foreground truncate min-w-0">
+                                                    {formatToolDisplayName(tc.functionName)}
+                                                </span>
+                                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-500">
+                                                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                                                    {tc.status === "running" ? "Running" : "Completed"}
+                                                </span>
+                                                {tcTime && (
+                                                    <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground/70">
+                                                        {tcTime}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
                             </React.Fragment>
                         );
                     })

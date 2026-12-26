@@ -36,6 +36,7 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { getActiveCallBadge, getDispositionBadge, formatContactOrigin, resolveCanonicalOutcome } from "@/lib/dispositionLabels";
+import { isPostCallAnalyzing } from "@/lib/postCallStatus";
 import { useOrganizationTimezone } from "@/hooks/useOrganizationTimezone";
 import { formatDateTime } from "@/lib/dateTime";
 import { ActiveFilter, FilterAttribute } from "@/types/filters";
@@ -310,7 +311,12 @@ export function WorkflowRunsTable({
 
     // Determine admin status
     const { orgContext } = useOrgConfig();
-    const [perRunPaise, setPerRunPaise] = useState<Record<string, number>>({});
+    const [perRunPaise, setPerRunPaise] = useState<Record<string, number>>(
+        () => getSwrCache<Record<string, number>>("runs_cost_v1") ?? {}
+    );
+    const [costReady, setCostReady] = useState<boolean>(
+        () => Object.keys(getSwrCache<Record<string, number>>("runs_cost_v1") ?? {}).length > 0
+    );
     const [costSortOrder, setCostSortOrder] = useState<'asc' | 'desc' | null>(null);
     const { isTalkarCustomer, isAdminBypass } = useTalkarCustomer();
     const isAdmin = typeof isAdminProp === 'boolean'
@@ -362,18 +368,31 @@ export function WorkflowRunsTable({
     useEffect(() => {
         const orgId = orgContext?.organization_id;
         const runIds = visibleRuns.map((r) => r.id).filter((id) => Number.isFinite(id) && id > 0);
-        if (!orgId || runIds.length === 0) return;
+        if (!orgId || runIds.length === 0) {
+            if (!loading && visibleRuns.length === 0) {
+                setCostReady(true);
+            }
+            return;
+        }
 
         let cancelled = false;
-        fetchUsageByRuns(orgId, runIds).then((res) => {
-            if (!cancelled && res?.per_run_paise) {
-                setPerRunPaise(res.per_run_paise);
-            }
-        });
+        fetchUsageByRuns(orgId, runIds)
+            .then((res) => {
+                if (!cancelled && res?.per_run_paise) {
+                    setPerRunPaise((prev) => {
+                        const merged = { ...prev, ...res.per_run_paise };
+                        setSwrCache("runs_cost_v1", merged);
+                        return merged;
+                    });
+                }
+            })
+            .finally(() => {
+                if (!cancelled) setCostReady(true);
+            });
         return () => {
             cancelled = true;
         };
-    }, [orgContext?.organization_id, visibleRuns]);
+    }, [orgContext?.organization_id, visibleRuns, loading]);
 
     const formatTimeOnly = (dateString: string) => {
         return new Date(dateString).toLocaleTimeString('en-US', {
@@ -575,11 +594,10 @@ export function WorkflowRunsTable({
                     type="button"
                     onClick={() => setOutcomeHelpOpen((prev) => !prev)}
                     aria-label="Call outcome labels guide"
-                    className={`inline-flex items-center justify-center h-7 w-7 rounded-lg border transition-colors cursor-pointer ${
-                        outcomeHelpOpen
-                            ? 'border-orange-500/50 bg-orange-500/10 text-orange-600 dark:text-orange-400'
-                            : 'border-border bg-background hover:bg-muted/60 text-muted-foreground hover:text-foreground'
-                    }`}
+                    className={`inline-flex items-center justify-center h-7 w-7 rounded-lg border transition-colors cursor-pointer ${outcomeHelpOpen
+                        ? 'border-orange-500/50 bg-orange-500/10 text-orange-600 dark:text-orange-400'
+                        : 'border-border bg-background hover:bg-muted/60 text-muted-foreground hover:text-foreground'
+                        }`}
                 >
                     <HelpCircle className="h-3.5 w-3.5" />
                 </button>
@@ -671,7 +689,7 @@ export function WorkflowRunsTable({
                         type="button"
                         onClick={() => handleTabClick(tab.id)}
                         className={`inline-flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] transition-all cursor-pointer whitespace-nowrap ${isActive
-                            ? "bg-orange-500 text-white font-semibold shadow-xs"
+                            ? "bg-orange-500 dark:bg-orange-500 text-white dark:text-white font-semibold shadow-xs"
                             : "text-muted-foreground hover:text-foreground hover:bg-background/60 font-medium"
                             }`}
                     >
@@ -692,572 +710,581 @@ export function WorkflowRunsTable({
     return (
         <div className="min-h-[calc(100vh-2.75rem)] flex flex-col justify-between gap-3">
             <div className="flex-1 min-w-0">
-            {/* Loading / Error States */}
-            {loading || isExecutingFilters ? (
-                <div className="flex items-start">
-                    <div className="flex-1 min-w-0 min-h-[calc(100vh-130px)] rounded-lg border border-border bg-card overflow-hidden">
-                        <div className="bg-muted/20 border-b border-border px-3 py-2.5 grid grid-cols-12 gap-3">
-                            <Skeleton className="h-3 col-span-3" />
-                            <Skeleton className="h-3 col-span-3" />
-                            <Skeleton className="h-3 col-span-2" />
-                            <Skeleton className="h-3 col-span-2" />
-                            <Skeleton className="h-3 col-span-2" />
-                        </div>
-                        <div className="divide-y divide-border/50">
-                            {Array.from({ length: 18 }, (_, idx) => idx + 1).map((i) => (
-                                <div key={i} className="px-3 py-2.5 flex items-center justify-between gap-3">
-                                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                        <Skeleton className="h-3.5 w-3.5 rounded-sm shrink-0" />
-                                        <Skeleton className="h-3.5 w-28" />
-                                        <Skeleton className="h-3 w-20 hidden sm:block" />
+                {/* Loading / Error States (wait for initial cost fetch before showing table so Cost never pops in late) */}
+                {loading || isExecutingFilters || (visibleRuns.length > 0 && !costReady) ? (
+                    <div className="flex items-start">
+                        <div className="flex-1 min-w-0 min-h-[calc(100vh-130px)] rounded-lg border border-border bg-card overflow-hidden">
+                            <div className="bg-muted/20 border-b border-border px-3 py-2.5 grid grid-cols-12 gap-3">
+                                <Skeleton className="h-3 col-span-3" />
+                                <Skeleton className="h-3 col-span-3" />
+                                <Skeleton className="h-3 col-span-2" />
+                                <Skeleton className="h-3 col-span-2" />
+                                <Skeleton className="h-3 col-span-2" />
+                            </div>
+                            <div className="divide-y divide-border/50">
+                                {Array.from({ length: 18 }, (_, idx) => idx + 1).map((i) => (
+                                    <div key={i} className="px-3 py-2.5 flex items-center justify-between gap-3">
+                                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                            <Skeleton className="h-3.5 w-3.5 rounded-sm shrink-0" />
+                                            <Skeleton className="h-3.5 w-28" />
+                                            <Skeleton className="h-3 w-20 hidden sm:block" />
+                                        </div>
+                                        {!workflowId && <Skeleton className="h-3.5 w-36 hidden md:block" />}
+                                        <div className="flex items-center gap-2 w-28">
+                                            <Skeleton className="h-2 w-2 rounded-full shrink-0" />
+                                            <Skeleton className="h-3.5 w-20" />
+                                        </div>
+                                        <Skeleton className="h-3.5 w-11" />
+                                        <Skeleton className="h-3.5 w-10 hidden sm:block" />
+                                        <Skeleton className="h-3 w-14" />
+                                        <Skeleton className="h-7 w-7 rounded-lg shrink-0" />
                                     </div>
-                                    {!workflowId && <Skeleton className="h-3.5 w-36 hidden md:block" />}
-                                    <div className="flex items-center gap-2 w-28">
-                                        <Skeleton className="h-2 w-2 rounded-full shrink-0" />
-                                        <Skeleton className="h-3.5 w-20" />
-                                    </div>
-                                    <Skeleton className="h-3.5 w-11" />
-                                    <Skeleton className="h-3.5 w-10 hidden sm:block" />
-                                    <Skeleton className="h-3 w-14" />
-                                    <Skeleton className="h-7 w-7 rounded-lg shrink-0" />
-                                </div>
-                            ))}
+                                ))}
+                            </div>
                         </div>
-                    </div>
 
-                    {splitMounted && (
-                        <div
-                            className={`hidden xl:block shrink-0 sticky top-4 overflow-hidden transition-[width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                                splitOpenAnim
+                        {splitMounted && (
+                            <div
+                                className={`hidden xl:block shrink-0 sticky top-4 overflow-hidden transition-[width,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${splitOpenAnim
                                     ? "xl:w-[380px] 2xl:w-[440px] ml-3 opacity-100"
                                     : "w-0 xl:w-0 2xl:w-0 ml-0 opacity-0 pointer-events-none"
-                            }`}
-                        >
-                            <aside className="flex w-full xl:w-[380px] 2xl:w-[440px] h-[calc(100vh-90px)] rounded-xl border border-border bg-card flex-col overflow-hidden shadow-xs">
-                                <div className="shrink-0 px-4 py-3 border-b border-border bg-muted/20 flex items-center justify-between gap-2">
-                                    <div className="space-y-1.5">
-                                        <div className="flex items-center gap-2">
-                                            <Skeleton className="h-4 w-28" />
-                                            <Skeleton className="h-3 w-14" />
+                                    }`}
+                            >
+                                <aside className="flex w-full xl:w-[380px] 2xl:w-[440px] h-[calc(100vh-90px)] rounded-xl border border-border bg-card flex-col overflow-hidden shadow-xs">
+                                    <div className="shrink-0 px-4 py-3 border-b border-border bg-muted/20 flex items-center justify-between gap-2">
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-center gap-2">
+                                                <Skeleton className="h-4 w-28" />
+                                                <Skeleton className="h-3 w-14" />
+                                            </div>
+                                            <Skeleton className="h-3 w-40" />
                                         </div>
-                                        <Skeleton className="h-3 w-40" />
-                                    </div>
-                                    <div className="flex items-center gap-1.5">
-                                        <Skeleton className="h-7 w-14 rounded-md" />
-                                        <Skeleton className="h-7 w-7 rounded-md" />
-                                    </div>
-                                </div>
-                                <div className="shrink-0 px-4 py-3 border-b border-border space-y-2.5">
-                                    <Skeleton className="h-14 w-full rounded-lg" />
-                                    <div className="flex items-center justify-between">
-                                        <Skeleton className="h-3 w-20" />
                                         <div className="flex items-center gap-1.5">
-                                            <Skeleton className="h-6 w-6 rounded-full" />
-                                            <Skeleton className="h-7 w-7 rounded-full" />
-                                            <Skeleton className="h-6 w-6 rounded-full" />
+                                            <Skeleton className="h-7 w-14 rounded-md" />
+                                            <Skeleton className="h-7 w-7 rounded-md" />
                                         </div>
                                     </div>
-                                </div>
-                                <div className="shrink-0 px-4 py-2.5 border-b border-border flex items-center gap-5">
-                                    <Skeleton className="h-3.5 w-16" />
-                                    <Skeleton className="h-3.5 w-16" />
-                                </div>
-                                <div className="flex-1 p-4 space-y-3 overflow-hidden">
-                                    <Skeleton className="h-12 w-3/4 rounded-xl" />
-                                    <Skeleton className="h-10 w-2/3 rounded-xl ml-auto" />
-                                    <Skeleton className="h-16 w-4/5 rounded-xl" />
-                                    <Skeleton className="h-10 w-1/2 rounded-xl ml-auto" />
-                                    <Skeleton className="h-14 w-3/4 rounded-xl" />
-                                </div>
-                            </aside>
-                        </div>
-                    )}
-                </div>
-            ) : error ? (
-                <div className="rounded-xl bg-destructive/10 border border-destructive/20 p-4 text-xs text-destructive font-medium">
-                    {error}
-                </div>
-            ) : runs.length === 0 && !hasAppliedFilters && (!activeTab || activeTab === "all") ? (
-                <div className="flex items-start gap-4">
-                    {/* Left: Call History Table Frame with Ghost Rows + Empty Overlay */}
-                    <div className="flex-1 min-w-0 relative overflow-hidden rounded-lg border border-border bg-card min-h-[calc(100vh-110px)] flex flex-col">
-                        <div
-                            aria-hidden="true"
-                            className="w-full flex-1 divide-y divide-border opacity-35 pointer-events-none select-none"
-                        >
-                            <div className="px-4 py-2.5 bg-muted/30 flex items-center justify-between text-[11px] font-medium text-muted-foreground">
-                                <span>Contact</span>
-                                <span className="hidden md:inline">Agent</span>
-                                <span>Outcome</span>
-                                <span>Duration</span>
-                                <span className="hidden sm:inline">Cost</span>
-                                <span>Time</span>
-                            </div>
-                            {[
-                                { phone: "+91 98765 43210", outcome: "Call Completed", dot: "bg-emerald-500", dur: "02:14", cost: "₹14.00", time: "01:16 PM" },
-                                { phone: "+91 98201 11223", outcome: "Appointment Booked", dot: "bg-emerald-500", dur: "01:48", cost: "₹14.00", time: "12:52 PM" },
-                                { phone: "+91 99100 44556", outcome: "Voicemail Reached", dot: "bg-amber-500", dur: "00:14", cost: "₹7.00", time: "12:27 PM" },
-                                { phone: "+91 97112 77889", outcome: "Call Completed", dot: "bg-emerald-500", dur: "03:05", cost: "₹21.00", time: "11:40 AM" },
-                                { phone: "+91 96543 22110", outcome: "No Answer", dot: "bg-amber-500", dur: "00:00", cost: "—", time: "11:05 AM" },
-                                { phone: "+91 98111 33445", outcome: "Call Completed", dot: "bg-emerald-500", dur: "01:32", cost: "₹14.00", time: "10:18 AM" },
-                                { phone: "+91 97400 88211", outcome: "Lead Qualified", dot: "bg-emerald-500", dur: "02:41", cost: "₹21.00", time: "09:54 AM" },
-                                { phone: "+91 99876 54321", outcome: "Call Completed", dot: "bg-emerald-500", dur: "01:15", cost: "₹14.00", time: "09:30 AM" },
-                                { phone: "+91 98332 10987", outcome: "Line Busy", dot: "bg-amber-500", dur: "00:00", cost: "—", time: "09:12 AM" },
-                                { phone: "+91 97654 32109", outcome: "Call Completed", dot: "bg-emerald-500", dur: "01:55", cost: "₹14.00", time: "08:45 AM" },
-                                { phone: "+91 98190 22334", outcome: "Appointment Booked", dot: "bg-emerald-500", dur: "02:08", cost: "₹14.00", time: "08:20 AM" },
-                                { phone: "+91 99204 55667", outcome: "Call Completed", dot: "bg-emerald-500", dur: "01:22", cost: "₹14.00", time: "08:05 AM" },
-                            ].map((row, idx) => (
-                                <div key={idx} className="px-4 py-3.5 flex items-center justify-between gap-4 text-xs">
-                                    <div className="min-w-0 space-y-1">
-                                        <div className="font-medium text-foreground/85 tabular-nums">{row.phone}</div>
-                                        <div className="text-[11px] text-muted-foreground">Outbound · #{18890 - idx}</div>
+                                    <div className="shrink-0 px-4 py-3 border-b border-border space-y-2.5">
+                                        <Skeleton className="h-14 w-full rounded-lg" />
+                                        <div className="flex items-center justify-between">
+                                            <Skeleton className="h-3 w-20" />
+                                            <div className="flex items-center gap-1.5">
+                                                <Skeleton className="h-6 w-6 rounded-full" />
+                                                <Skeleton className="h-7 w-7 rounded-full" />
+                                                <Skeleton className="h-6 w-6 rounded-full" />
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div className="hidden md:block h-3 w-28 rounded bg-muted" />
-                                    <div className="inline-flex items-center gap-1.5 text-foreground/80">
-                                        <span className={`h-1.5 w-1.5 rounded-full ${row.dot}`} />
-                                        <span>{row.outcome}</span>
+                                    <div className="shrink-0 px-4 py-2.5 border-b border-border flex items-center gap-5">
+                                        <Skeleton className="h-3.5 w-16" />
+                                        <Skeleton className="h-3.5 w-16" />
                                     </div>
-                                    <span className="tabular-nums text-muted-foreground">{row.dur}</span>
-                                    <span className="hidden sm:inline tabular-nums text-muted-foreground">{row.cost}</span>
-                                    <span className="tabular-nums text-muted-foreground">{row.time}</span>
-                                </div>
-                            ))}
-                        </div>
-
-                        <div className="absolute inset-0 bg-gradient-to-b from-background/55 via-background/80 to-background/95 backdrop-blur-[1px] flex items-center justify-center p-6">
-                            <div className="max-w-sm text-center space-y-3">
-                                <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-orange-500/25 bg-orange-500/10 text-orange-500 mx-auto">
-                                    <Phone className="h-4.5 w-4.5" />
-                                </div>
-                                <div className="space-y-1">
-                                    <h2 className="text-base sm:text-lg font-semibold tracking-tight text-foreground">
-                                        No call logs yet
-                                    </h2>
-                                    <p className="text-xs text-muted-foreground leading-relaxed">
-                                        Inbound and outbound calls handled by your voice agents will stream into this table in real time.
-                                    </p>
-                                </div>
+                                    <div className="flex-1 p-4 space-y-3 overflow-hidden">
+                                        <Skeleton className="h-12 w-3/4 rounded-xl" />
+                                        <Skeleton className="h-10 w-2/3 rounded-xl ml-auto" />
+                                        <Skeleton className="h-16 w-4/5 rounded-xl" />
+                                        <Skeleton className="h-10 w-1/2 rounded-xl ml-auto" />
+                                        <Skeleton className="h-14 w-3/4 rounded-xl" />
+                                    </div>
+                                </aside>
                             </div>
-                        </div>
+                        )}
                     </div>
-
-                    {/* Right: Independent Split Pane Empty Preview (only when Split is ON) */}
-                    {splitView && (
-                        <aside className="hidden lg:flex lg:w-[400px] xl:w-[440px] shrink-0 h-[calc(100vh-110px)] rounded-xl border border-border bg-card flex-col overflow-hidden relative">
+                ) : error ? (
+                    <div className="rounded-xl bg-destructive/10 border border-destructive/20 p-4 text-xs text-destructive font-medium">
+                        {error}
+                    </div>
+                ) : runs.length === 0 && !hasAppliedFilters && (!activeTab || activeTab === "all") ? (
+                    <div className="flex items-start gap-4">
+                        {/* Left: Call History Table Frame with Ghost Rows + Empty Overlay */}
+                        <div className="flex-1 min-w-0 relative overflow-hidden rounded-lg border border-border bg-card min-h-[calc(100vh-110px)] flex flex-col">
                             <div
                                 aria-hidden="true"
-                                className="p-4 space-y-4 opacity-35 pointer-events-none select-none"
+                                className="w-full flex-1 divide-y divide-border opacity-35 pointer-events-none select-none"
                             >
-                                <div className="flex items-center justify-between pb-3 border-b border-border">
-                                    <div className="space-y-1.5">
-                                        <div className="h-4 w-32 rounded bg-muted" />
-                                        <div className="h-2.5 w-44 rounded bg-muted/70" />
+                                <div className="px-4 py-2.5 bg-muted/30 flex items-center justify-between text-[11px] font-medium text-muted-foreground">
+                                    <span>Contact</span>
+                                    <span className="hidden md:inline">Agent</span>
+                                    <span>Outcome</span>
+                                    <span>Duration</span>
+                                    <span className="hidden sm:inline">Cost</span>
+                                    <span>Time</span>
+                                </div>
+                                {[
+                                    { phone: "+91 98765 43210", outcome: "Call Completed", dot: "bg-emerald-500", dur: "02:14", cost: "₹14.00", time: "01:16 PM" },
+                                    { phone: "+91 98201 11223", outcome: "Appointment Booked", dot: "bg-emerald-500", dur: "01:48", cost: "₹14.00", time: "12:52 PM" },
+                                    { phone: "+91 99100 44556", outcome: "Voicemail Reached", dot: "bg-amber-500", dur: "00:14", cost: "₹7.00", time: "12:27 PM" },
+                                    { phone: "+91 97112 77889", outcome: "Call Completed", dot: "bg-emerald-500", dur: "03:05", cost: "₹21.00", time: "11:40 AM" },
+                                    { phone: "+91 96543 22110", outcome: "No Answer", dot: "bg-amber-500", dur: "00:00", cost: "—", time: "11:05 AM" },
+                                    { phone: "+91 98111 33445", outcome: "Call Completed", dot: "bg-emerald-500", dur: "01:32", cost: "₹14.00", time: "10:18 AM" },
+                                    { phone: "+91 97400 88211", outcome: "Lead Qualified", dot: "bg-emerald-500", dur: "02:41", cost: "₹21.00", time: "09:54 AM" },
+                                    { phone: "+91 99876 54321", outcome: "Call Completed", dot: "bg-emerald-500", dur: "01:15", cost: "₹14.00", time: "09:30 AM" },
+                                    { phone: "+91 98332 10987", outcome: "Line Busy", dot: "bg-amber-500", dur: "00:00", cost: "—", time: "09:12 AM" },
+                                    { phone: "+91 97654 32109", outcome: "Call Completed", dot: "bg-emerald-500", dur: "01:55", cost: "₹14.00", time: "08:45 AM" },
+                                    { phone: "+91 98190 22334", outcome: "Appointment Booked", dot: "bg-emerald-500", dur: "02:08", cost: "₹14.00", time: "08:20 AM" },
+                                    { phone: "+91 99204 55667", outcome: "Call Completed", dot: "bg-emerald-500", dur: "01:22", cost: "₹14.00", time: "08:05 AM" },
+                                ].map((row, idx) => (
+                                    <div key={idx} className="px-4 py-3.5 flex items-center justify-between gap-4 text-xs">
+                                        <div className="min-w-0 space-y-1">
+                                            <div className="font-medium text-foreground/85 tabular-nums">{row.phone}</div>
+                                            <div className="text-[11px] text-muted-foreground">Outbound · #{18890 - idx}</div>
+                                        </div>
+                                        <div className="hidden md:block h-3 w-28 rounded bg-muted" />
+                                        <div className="inline-flex items-center gap-1.5 text-foreground/80">
+                                            <span className={`h-1.5 w-1.5 rounded-full ${row.dot}`} />
+                                            <span>{row.outcome}</span>
+                                        </div>
+                                        <span className="tabular-nums text-muted-foreground">{row.dur}</span>
+                                        <span className="hidden sm:inline tabular-nums text-muted-foreground">{row.cost}</span>
+                                        <span className="tabular-nums text-muted-foreground">{row.time}</span>
                                     </div>
-                                    <div className="h-6 w-14 rounded-md bg-muted" />
-                                </div>
-                                <div className="rounded-lg bg-muted/40 p-3 flex items-center gap-2.5">
-                                    <div className="h-7 w-7 rounded-full bg-orange-500/60 shrink-0" />
-                                    <div className="flex-1 h-6 rounded bg-muted" />
-                                    <div className="h-3 w-10 rounded bg-muted/70" />
-                                </div>
-                                <div className="space-y-2.5 pt-2">
-                                    <div className="h-10 w-4/5 rounded-xl bg-muted/70" />
-                                    <div className="h-8 w-2/3 rounded-xl bg-orange-500/20 ml-auto" />
-                                    <div className="h-12 w-5/6 rounded-xl bg-muted/70" />
-                                    <div className="h-9 w-3/5 rounded-xl bg-orange-500/20 ml-auto" />
-                                </div>
+                                ))}
                             </div>
 
-                            <div className="absolute inset-0 bg-gradient-to-b from-background/50 via-background/80 to-background/95 backdrop-blur-[1px] flex items-center justify-center p-6 text-center">
-                                <div className="max-w-xs space-y-2">
-                                    <p className="text-xs font-semibold text-foreground">
-                                        Call Inspector (Split View)
-                                    </p>
-                                    <p className="text-[11px] text-muted-foreground leading-relaxed">
-                                        Click any call on the left to play Caller &amp; Agent audio tracks, search the live transcript, and review AI-extracted outcomes here.
-                                    </p>
-                                </div>
-                            </div>
-                        </aside>
-                    )}
-                </div>
-            ) : visibleRuns.length === 0 ? (
-                <div className="flex flex-col items-center justify-center text-center py-16 px-6 max-w-sm mx-auto border border-border bg-card rounded-lg">
-                    <Phone className="h-8 w-8 text-muted-foreground/30 stroke-1 mb-2" />
-                    <p className="text-sm font-semibold text-foreground">No matching call logs</p>
-                    <p className="text-xs text-muted-foreground leading-relaxed mt-1">{emptyMessage}</p>
-                </div>
-            ) : (
-                <div className="flex items-start">
-                    <div className={`flex-1 min-w-0 space-y-4 transition-opacity duration-150 ${loading || isExecutingFilters ? "opacity-60 pointer-events-none" : ""}`}>
-
-                        {/* Framed Modern Table Container (single natural page scroll) */}
-                        <div
-                            ref={tableScrollRef}
-                            className="relative w-full rounded-lg border border-border bg-card overflow-x-clip [&_[data-slot=table-container]]:overflow-visible"
-                        >
-                            {activeDateSection && (
-                                <div className="sticky top-0 z-20 h-0 overflow-visible pointer-events-none">
-                                    <div className="bg-background/95 backdrop-blur-sm border-b border-orange-500/40 border-l-4 border-l-orange-500 px-3.5 py-2 flex items-center gap-2 text-xs shadow-2xs">
-                                        <span className="font-semibold text-orange-600 dark:text-orange-400">
-                                            {activeDateSection}
-                                        </span>
+                            <div className="absolute inset-0 bg-gradient-to-b from-background/55 via-background/80 to-background/95 backdrop-blur-[1px] flex items-center justify-center p-6">
+                                <div className="max-w-sm text-center space-y-3">
+                                    <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-orange-500/25 bg-orange-500/10 text-orange-500 mx-auto">
+                                        <Phone className="h-4.5 w-4.5" />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <h2 className="text-base sm:text-lg font-semibold tracking-tight text-foreground">
+                                            No call logs yet
+                                        </h2>
+                                        <p className="text-xs text-muted-foreground leading-relaxed">
+                                            Inbound and outbound calls handled by your voice agents will stream into this table in real time.
+                                        </p>
                                     </div>
                                 </div>
-                            )}
-                            <div>
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow className="bg-muted/20 border-b border-border hover:bg-transparent">
-                                            <TableHead className={splitView ? "w-7 py-2.5 px-1 text-center" : "w-8 py-2.5 px-2 text-center"}></TableHead>
-                                            <TableHead className={`font-medium text-xs text-muted-foreground py-2.5 whitespace-nowrap ${splitView ? "px-2" : "px-3"}`}>Contact</TableHead>
-                                            {!workflowId && (
-                                                <TableHead className={`font-medium text-xs text-muted-foreground py-2.5 ${splitView ? "px-2" : "px-3"}`}>
-                                                    Agent
-                                                </TableHead>
-                                            )}
-                                            <TableHead className={`font-medium text-xs text-muted-foreground py-2.5 whitespace-nowrap ${splitView ? "px-2" : "px-3"}`}>Outcome</TableHead>
-                                            <TableHead
-                                                className={`font-medium text-xs text-muted-foreground py-2.5 cursor-pointer hover:text-foreground select-none whitespace-nowrap ${splitView ? "px-2" : "px-3"}`}
-                                                onClick={() => onSort?.('duration')}
-                                            >
-                                                <div className="flex items-center gap-1">
-                                                    Duration
-                                                    {sortBy === 'duration' ? (
-                                                        sortOrder === 'asc' ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />
-                                                    ) : (
-                                                        <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />
-                                                    )}
-                                                </div>
-                                            </TableHead>
-                                            <TableHead
-                                                className={`font-medium text-xs text-muted-foreground py-2.5 cursor-pointer hover:text-foreground select-none whitespace-nowrap ${splitView ? "px-2" : "px-3"}`}
-                                                onClick={() => {
-                                                    if (onSort) {
-                                                        onSort('cost');
-                                                    } else {
-                                                        setCostSortOrder((prev) =>
-                                                            prev === null ? 'desc' : prev === 'desc' ? 'asc' : null
-                                                        );
-                                                    }
-                                                }}
-                                            >
-                                                <div className="flex items-center gap-1">
-                                                    Cost
-                                                    {(onSort ? sortBy === 'cost' && sortOrder === 'asc' : costSortOrder === 'asc') ? (
-                                                        <ArrowUp className="h-3.5 w-3.5" />
-                                                    ) : (onSort ? sortBy === 'cost' && sortOrder === 'desc' : costSortOrder === 'desc') ? (
-                                                        <ArrowDown className="h-3.5 w-3.5" />
-                                                    ) : (
-                                                        <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />
-                                                    )}
-                                                </div>
-                                            </TableHead>
-                                            <TableHead className={`font-medium text-xs text-muted-foreground py-2.5 whitespace-nowrap ${splitView ? "px-2" : "px-3"}`}>Time</TableHead>
+                            </div>
+                        </div>
 
-                                            {/* Usage Column: Hidden per user preference (DO NOT REMOVE) */}
-                                            <TableHead className={showUsageColumn ? "font-medium text-xs text-muted-foreground py-2.5 px-3 whitespace-nowrap" : "hidden"}>
-                                                Usage
-                                            </TableHead>
-                                            <TableHead className={splitView ? "py-2.5 px-1.5 text-right pr-2.5 w-10" : "py-2.5 px-3 text-right pr-3.5 w-14"}></TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {filteredRuns.length === 0 ? (
-                                            <TableRow>
-                                                <TableCell colSpan={40} className="py-16 text-center">
-                                                    <div className="flex flex-col items-center justify-center max-w-sm mx-auto space-y-2">
-                                                        <Phone className="h-7 w-7 text-muted-foreground/30 stroke-1" />
-                                                        <p className="text-sm font-medium text-foreground">No calls match this filter</p>
-                                                        <p className="text-xs text-muted-foreground">
-                                                            Try selecting another filter tab or clearing search criteria.
-                                                        </p>
+                        {/* Right: Independent Split Pane Empty Preview (only when Split is ON) */}
+                        {splitView && (
+                            <aside className="hidden lg:flex lg:w-[400px] xl:w-[440px] shrink-0 h-[calc(100vh-110px)] rounded-xl border border-border bg-card flex-col overflow-hidden relative">
+                                <div
+                                    aria-hidden="true"
+                                    className="p-4 space-y-4 opacity-35 pointer-events-none select-none"
+                                >
+                                    <div className="flex items-center justify-between pb-3 border-b border-border">
+                                        <div className="space-y-1.5">
+                                            <div className="h-4 w-32 rounded bg-muted" />
+                                            <div className="h-2.5 w-44 rounded bg-muted/70" />
+                                        </div>
+                                        <div className="h-6 w-14 rounded-md bg-muted" />
+                                    </div>
+                                    <div className="rounded-lg bg-muted/40 p-3 flex items-center gap-2.5">
+                                        <div className="h-7 w-7 rounded-full bg-orange-500/60 shrink-0" />
+                                        <div className="flex-1 h-6 rounded bg-muted" />
+                                        <div className="h-3 w-10 rounded bg-muted/70" />
+                                    </div>
+                                    <div className="space-y-2.5 pt-2">
+                                        <div className="h-10 w-4/5 rounded-xl bg-muted/70" />
+                                        <div className="h-8 w-2/3 rounded-xl bg-orange-500/20 ml-auto" />
+                                        <div className="h-12 w-5/6 rounded-xl bg-muted/70" />
+                                        <div className="h-9 w-3/5 rounded-xl bg-orange-500/20 ml-auto" />
+                                    </div>
+                                </div>
+
+                                <div className="absolute inset-0 bg-gradient-to-b from-background/50 via-background/80 to-background/95 backdrop-blur-[1px] flex items-center justify-center p-6 text-center">
+                                    <div className="max-w-xs space-y-2">
+                                        <p className="text-xs font-semibold text-foreground">
+                                            Call Inspector (Split View)
+                                        </p>
+                                        <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                            Click any call on the left to play Caller &amp; Agent audio tracks, search the live transcript, and review AI-extracted outcomes here.
+                                        </p>
+                                    </div>
+                                </div>
+                            </aside>
+                        )}
+                    </div>
+                ) : visibleRuns.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center text-center py-16 px-6 max-w-sm mx-auto border border-border bg-card rounded-lg">
+                        <Phone className="h-8 w-8 text-muted-foreground/30 stroke-1 mb-2" />
+                        <p className="text-sm font-semibold text-foreground">No matching call logs</p>
+                        <p className="text-xs text-muted-foreground leading-relaxed mt-1">{emptyMessage}</p>
+                    </div>
+                ) : (
+                    <div className="flex items-start">
+                        <div className={`flex-1 min-w-0 space-y-4 transition-opacity duration-150 ${loading || isExecutingFilters ? "opacity-60 pointer-events-none" : ""}`}>
+
+                            {/* Framed Modern Table Container (single natural page scroll) */}
+                            <div
+                                ref={tableScrollRef}
+                                className="relative w-full rounded-lg border border-border bg-card overflow-x-clip [&_[data-slot=table-container]]:overflow-visible"
+                            >
+                                {activeDateSection && (
+                                    <div className="sticky top-0 z-20 h-0 overflow-visible pointer-events-none">
+                                        <div className="bg-background/95 backdrop-blur-sm border-b border-orange-500/40 border-l-4 border-l-orange-500 px-3.5 py-2 flex items-center gap-2 text-xs shadow-2xs">
+                                            <span className="font-semibold text-orange-600 dark:text-orange-400">
+                                                {activeDateSection}
+                                            </span>
+                                        </div>
+                                    </div>
+                                )}
+                                <div>
+                                    <Table>
+                                        <TableHeader>
+                                            <TableRow className="bg-muted/20 border-b border-border hover:bg-transparent">
+                                                <TableHead className={splitView ? "w-7 py-2.5 px-1 text-center" : "w-8 py-2.5 px-2 text-center"}></TableHead>
+                                                <TableHead className={`font-medium text-xs text-muted-foreground py-2.5 whitespace-nowrap ${splitView ? "px-2" : "px-3"}`}>Contact</TableHead>
+                                                {!workflowId && (
+                                                    <TableHead className={`font-medium text-xs text-muted-foreground py-2.5 ${splitView ? "px-2" : "px-3"}`}>
+                                                        Agent
+                                                    </TableHead>
+                                                )}
+                                                <TableHead className={`font-medium text-xs text-muted-foreground py-2.5 whitespace-nowrap ${splitView ? "px-2" : "px-3"}`}>Outcome</TableHead>
+                                                <TableHead
+                                                    className={`font-medium text-xs text-muted-foreground py-2.5 cursor-pointer hover:text-foreground select-none whitespace-nowrap ${splitView ? "px-2" : "px-3"}`}
+                                                    onClick={() => onSort?.('duration')}
+                                                >
+                                                    <div className="flex items-center gap-1">
+                                                        Duration
+                                                        {sortBy === 'duration' ? (
+                                                            sortOrder === 'asc' ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />
+                                                        ) : (
+                                                            <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />
+                                                        )}
                                                     </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        ) : (
-                                            groupedRuns.map((group, groupIdx) => (
-                                                <React.Fragment key={`${group.dateSection || 'flat'}-${groupIdx}`}>
-                                                    {group.dateSection && (
-                                                        <TableRow data-date-section={group.dateSection} className="hover:bg-transparent border-y border-orange-500/30">
-                                                            <TableCell colSpan={40} className="bg-orange-500/10 py-2 px-3.5 border-l-4 border-l-orange-500">
-                                                                <div className="flex items-center gap-2 text-xs">
-                                                                    <span className="font-semibold text-orange-600 dark:text-orange-400">
-                                                                        {group.dateSection}
-                                                                    </span>
-                                                                    <span className="text-muted-foreground tabular-nums">
-                                                                        · {group.items.length} {group.items.length === 1 ? 'call' : 'calls'}
-                                                                    </span>
-                                                                </div>
-                                                            </TableCell>
-                                                        </TableRow>
-                                                    )}
-                                                    {group.items.map((run) => {
-                                                        const callerNumber = getCallerNumber(run);
-                                                        const calledNumber = getCalledNumber(run);
-                                                        const durationSecs = getCallDuration(run);
-                                                        const isWebMode = run.mode === 'web' || run.mode === 'webrtc' || run.mode === 'smallwebrtc';
-                                                        const isExpanded = expandedRowIds.has(run.id);
-                                                        const activeSplitRunId = splitRunId && visibleRuns.some((r) => r.id === splitRunId) ? splitRunId : (visibleRuns[0]?.id ?? null);
-                                                        const isSplitSelected = splitView && activeSplitRunId === run.id;
-                                                        const hasRunPci = run.extracted_data && Object.keys(run.extracted_data).length > 0;
+                                                </TableHead>
+                                                <TableHead
+                                                    className={`font-medium text-xs text-muted-foreground py-2.5 cursor-pointer hover:text-foreground select-none whitespace-nowrap ${splitView ? "px-2" : "px-3"}`}
+                                                    onClick={() => {
+                                                        if (onSort) {
+                                                            onSort('cost');
+                                                        } else {
+                                                            setCostSortOrder((prev) =>
+                                                                prev === null ? 'desc' : prev === 'desc' ? 'asc' : null
+                                                            );
+                                                        }
+                                                    }}
+                                                >
+                                                    <div className="flex items-center gap-1">
+                                                        Cost
+                                                        {(onSort ? sortBy === 'cost' && sortOrder === 'asc' : costSortOrder === 'asc') ? (
+                                                            <ArrowUp className="h-3.5 w-3.5" />
+                                                        ) : (onSort ? sortBy === 'cost' && sortOrder === 'desc' : costSortOrder === 'desc') ? (
+                                                            <ArrowDown className="h-3.5 w-3.5" />
+                                                        ) : (
+                                                            <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground/60" />
+                                                        )}
+                                                    </div>
+                                                </TableHead>
+                                                <TableHead className={`font-medium text-xs text-muted-foreground py-2.5 whitespace-nowrap ${splitView ? "px-2" : "px-3"}`}>Time</TableHead>
 
-                                                        return (
-                                                            <React.Fragment key={run.id}>
-                                                                <TableRow
-                                                                    className={`cursor-pointer transition-colors border-b border-border/40 last:border-none ${selectedRowId === run.id || isExpanded || isSplitSelected
+                                                {/* Usage Column: Hidden per user preference (DO NOT REMOVE) */}
+                                                <TableHead className={showUsageColumn ? "font-medium text-xs text-muted-foreground py-2.5 px-3 whitespace-nowrap" : "hidden"}>
+                                                    Usage
+                                                </TableHead>
+                                                <TableHead className={splitView ? "py-2.5 px-1.5 text-right pr-2.5 w-10" : "py-2.5 px-3 text-right pr-3.5 w-14"}></TableHead>
+                                            </TableRow>
+                                        </TableHeader>
+                                        <TableBody>
+                                            {filteredRuns.length === 0 ? (
+                                                <TableRow>
+                                                    <TableCell colSpan={40} className="py-16 text-center">
+                                                        <div className="flex flex-col items-center justify-center max-w-sm mx-auto space-y-2">
+                                                            <Phone className="h-7 w-7 text-muted-foreground/30 stroke-1" />
+                                                            <p className="text-sm font-medium text-foreground">No calls match this filter</p>
+                                                            <p className="text-xs text-muted-foreground">
+                                                                Try selecting another filter tab or clearing search criteria.
+                                                            </p>
+                                                        </div>
+                                                    </TableCell>
+                                                </TableRow>
+                                            ) : (
+                                                groupedRuns.map((group, groupIdx) => (
+                                                    <React.Fragment key={`${group.dateSection || 'flat'}-${groupIdx}`}>
+                                                        {group.dateSection && (
+                                                            <TableRow data-date-section={group.dateSection} className="hover:bg-transparent border-y border-orange-500/30">
+                                                                <TableCell colSpan={40} className="bg-orange-500/10 py-2 px-3.5 border-l-4 border-l-orange-500">
+                                                                    <div className="flex items-center gap-2 text-xs">
+                                                                        <span className="font-semibold text-orange-600 dark:text-orange-400">
+                                                                            {group.dateSection}
+                                                                        </span>
+                                                                        <span className="text-muted-foreground tabular-nums">
+                                                                            · {group.items.length} {group.items.length === 1 ? 'call' : 'calls'}
+                                                                        </span>
+                                                                    </div>
+                                                                </TableCell>
+                                                            </TableRow>
+                                                        )}
+                                                        {group.items.map((run) => {
+                                                            const callerNumber = getCallerNumber(run);
+                                                            const calledNumber = getCalledNumber(run);
+                                                            const durationSecs = getCallDuration(run);
+                                                            const isWebMode = run.mode === 'web' || run.mode === 'webrtc' || run.mode === 'smallwebrtc';
+                                                            const isExpanded = expandedRowIds.has(run.id);
+                                                            const activeSplitRunId = splitRunId && visibleRuns.some((r) => r.id === splitRunId) ? splitRunId : (visibleRuns[0]?.id ?? null);
+                                                            const isSplitSelected = splitView && activeSplitRunId === run.id;
+                                                            const hasRunPci = run.extracted_data && Object.keys(run.extracted_data).length > 0;
+
+                                                            return (
+                                                                <React.Fragment key={run.id}>
+                                                                    <TableRow
+                                                                        className={`cursor-pointer transition-colors border-b border-border/40 last:border-none ${selectedRowId === run.id || isExpanded || isSplitSelected
                                                                             ? "bg-orange-500/12 hover:bg-orange-500/18 border-l-2 border-l-orange-500"
                                                                             : "hover:bg-muted/75 dark:hover:bg-muted/60"
-                                                                        }`}
-                                                                    onMouseEnter={() => {
-                                                                        prefetchRecordingUrls(run);
-                                                                        router.prefetch(`/workflow/${run.workflow_id}/run/${run.id}`);
-                                                                    }}
-                                                                    onClick={(e) => {
-                                                                        if (splitView) {
-                                                                            setSplitRunId(run.id);
-                                                                            return;
-                                                                        }
-                                                                        toggleRowExpand(e, run.id);
-                                                                    }}
-                                                                >
-                                                                    {/* Expand Chevron Toggle */}
-                                                                    <TableCell
-                                                                        className={splitView ? "w-7 py-2 px-1 text-center" : "w-8 py-2 px-2 text-center"}
+                                                                            }`}
+                                                                        onMouseEnter={() => {
+                                                                            prefetchRecordingUrls(run);
+                                                                            router.prefetch(`/workflow/${run.workflow_id}/run/${run.id}`);
+                                                                        }}
                                                                         onClick={(e) => {
-                                                                            if (hasRunPci) {
-                                                                                toggleRowExpand(e, run.id);
+                                                                            if (splitView) {
+                                                                                setSplitRunId(run.id);
+                                                                                return;
                                                                             }
+                                                                            toggleRowExpand(e, run.id);
                                                                         }}
                                                                     >
-                                                                        {run.is_completed && hasRunPci ? (
-                                                                            <button
-                                                                                type="button"
-                                                                                className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                                                                                title={isExpanded ? "Collapse summary" : "Expand quick summary"}
-                                                                            >
-                                                                                {isExpanded ? (
-                                                                                    <ChevronDown className="h-3.5 w-3.5 text-foreground" />
-                                                                                ) : (
-                                                                                    <ChevronRight className="h-3.5 w-3.5" />
-                                                                                )}
-                                                                            </button>
-                                                                        ) : (
-                                                                            <span className="w-3.5 h-3.5 inline-block opacity-0" />
-                                                                        )}
-                                                                    </TableCell>
-
-                                                                    {/* Contact: Customer number + Direction · #ID (inline single-row) */}
-                                                                    <TableCell className={`py-2 whitespace-nowrap ${splitView ? "px-2" : "px-3"}`}>
-                                                                        <div className="flex items-baseline gap-1.5">
-                                                                            <span className="text-[12.5px] 2xl:text-[13px] font-medium text-foreground tabular-nums select-all">
-                                                                                {isWebMode ? "Web User" : (calledNumber || callerNumber || "—")}
-                                                                            </span>
-                                                                            <span className="text-[10.5px] 2xl:text-[11px] text-muted-foreground tabular-nums">
-                                                                                {isWebMode ? "Web" : run.call_type === "inbound" ? (splitView ? "In" : "Inbound") : (splitView ? "Out" : "Outbound")} · #{run.id}
-                                                                                {(() => {
-                                                                                    const initCtx = run.initial_context as Record<string, any> | undefined;
-                                                                                    const attempt = initCtx?.retry_attempt;
-                                                                                    if (initCtx?.is_retry || attempt) {
-                                                                                        return (
-                                                                                            <span className="text-amber-600 dark:text-amber-400">
-                                                                                                {" "}· Retry #{attempt || 1}
-                                                                                            </span>
-                                                                                        );
-                                                                                    }
-                                                                                    return null;
-                                                                                })()}
-                                                                            </span>
-                                                                        </div>
-                                                                    </TableCell>
-
-                                                                    {/* Agent Name */}
-                                                                    {!workflowId && (
-                                                                        <TableCell className={`py-2 ${splitView ? "px-2 max-w-[130px] 2xl:max-w-[190px]" : "px-3 max-w-[250px]"}`}>
-                                                                            <span
-                                                                                className="text-[12.5px] 2xl:text-[13px] font-medium text-foreground truncate block hover:text-primary transition-colors"
-                                                                                title={(run as any).workflow_name || `Agent #${run.workflow_id}`}
-                                                                            >
-                                                                                {(run as any).workflow_name || `Agent #${run.workflow_id}`}
-                                                                            </span>
+                                                                        {/* Expand Chevron Toggle */}
+                                                                        <TableCell
+                                                                            className={splitView ? "w-7 py-2 px-1 text-center" : "w-8 py-2 px-2 text-center"}
+                                                                            onClick={(e) => {
+                                                                                if (hasRunPci) {
+                                                                                    toggleRowExpand(e, run.id);
+                                                                                }
+                                                                            }}
+                                                                        >
+                                                                            {run.is_completed && hasRunPci ? (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                                                                                    title={isExpanded ? "Collapse summary" : "Expand quick summary"}
+                                                                                >
+                                                                                    {isExpanded ? (
+                                                                                        <ChevronDown className="h-3.5 w-3.5 text-foreground" />
+                                                                                    ) : (
+                                                                                        <ChevronRight className="h-3.5 w-3.5" />
+                                                                                    )}
+                                                                                </button>
+                                                                            ) : (
+                                                                                <span className="w-3.5 h-3.5 inline-block opacity-0" />
+                                                                            )}
                                                                         </TableCell>
-                                                                    )}
 
-                                                                    {/* Outcome (Status dot + Disposition) */}
-                                                                    <TableCell className={`py-2 whitespace-nowrap ${splitView ? "px-2" : "px-3"}`}>
-                                                                        {(() => {
-                                                                            const rawDisp = resolveCanonicalOutcome(
-                                                                                run.gathered_context,
-                                                                                (run as any).disposition as string | undefined,
-                                                                            );
-                                                                            const badge = rawDisp
-                                                                                ? getDispositionBadge(rawDisp)
-                                                                                : run.is_completed
-                                                                                    ? getDispositionBadge("completed")
-                                                                                    : getActiveCallBadge(run);
-                                                                            return (
-                                                                                <span className="inline-flex items-center gap-1.5 text-[12.5px] 2xl:text-[13px] text-foreground/90">
-                                                                                    <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${badge.dotClass}`} />
-                                                                                    {badge.label}
+                                                                        {/* Contact: Customer number + Direction · #ID (inline single-row) */}
+                                                                        <TableCell className={`py-2 whitespace-nowrap ${splitView ? "px-2" : "px-3"}`}>
+                                                                            <div className="flex items-baseline gap-1.5">
+                                                                                <span className="text-[12.5px] 2xl:text-[13px] font-medium text-foreground tabular-nums select-all">
+                                                                                    {isWebMode ? "Web User" : (calledNumber || callerNumber || "—")}
                                                                                 </span>
-                                                                            );
-                                                                        })()}
-                                                                    </TableCell>
+                                                                                <span className="text-[10.5px] 2xl:text-[11px] text-muted-foreground tabular-nums">
+                                                                                    {isWebMode ? "Web" : run.call_type === "inbound" ? (splitView ? "In" : "Inbound") : (splitView ? "Out" : "Outbound")} · #{run.id}
+                                                                                    {(() => {
+                                                                                        const initCtx = run.initial_context as Record<string, any> | undefined;
+                                                                                        const attempt = initCtx?.retry_attempt;
+                                                                                        if (initCtx?.is_retry || attempt) {
+                                                                                            return (
+                                                                                                <span className="text-amber-600 dark:text-amber-400">
+                                                                                                    {" "}· Retry #{attempt || 1}
+                                                                                                </span>
+                                                                                            );
+                                                                                        }
+                                                                                        return null;
+                                                                                    })()}
+                                                                                </span>
+                                                                            </div>
+                                                                        </TableCell>
 
-                                                                    {/* Duration */}
-                                                                    <TableCell className={`py-2 whitespace-nowrap tabular-nums text-[12.5px] 2xl:text-[13px] font-medium text-foreground ${splitView ? "px-2" : "px-3"}`}>
-                                                                        {formatCallDuration(durationSecs)}
-                                                                    </TableCell>
+                                                                        {/* Agent Name */}
+                                                                        {!workflowId && (
+                                                                            <TableCell className={`py-2 ${splitView ? "px-2 max-w-[130px] 2xl:max-w-[190px]" : "px-3 max-w-[250px]"}`}>
+                                                                                <span
+                                                                                    className="text-[12.5px] 2xl:text-[13px] font-medium text-foreground truncate block hover:text-primary transition-colors"
+                                                                                    title={(run as any).workflow_name || `Agent #${run.workflow_id}`}
+                                                                                >
+                                                                                    {(run as any).workflow_name || `Agent #${run.workflow_id}`}
+                                                                                </span>
+                                                                            </TableCell>
+                                                                        )}
 
-                                                                    {/* Cost */}
-                                                                    <TableCell className={`py-2 whitespace-nowrap tabular-nums text-[12.5px] 2xl:text-[13px] text-foreground/90 ${splitView ? "px-2" : "px-3"}`}>
-                                                                        {perRunPaise[String(run.id)]
-                                                                            ? formatInrFromPaise(perRunPaise[String(run.id)])
-                                                                            : "—"}
-                                                                    </TableCell>
+                                                                        {/* Outcome (Status dot + Disposition + Post-call analyzing pill) */}
+                                                                        <TableCell className={`py-2 whitespace-nowrap ${splitView ? "px-2" : "px-3"}`}>
+                                                                            {(() => {
+                                                                                const rawDisp = resolveCanonicalOutcome(
+                                                                                    run.gathered_context,
+                                                                                    (run as any).disposition as string | undefined,
+                                                                                );
+                                                                                const badge = rawDisp
+                                                                                    ? getDispositionBadge(rawDisp)
+                                                                                    : run.is_completed
+                                                                                        ? getDispositionBadge("completed")
+                                                                                        : getActiveCallBadge(run);
+                                                                                const gc = (run.gathered_context ?? {}) as Record<string, any>;
+                                                                                const ext = (run.extracted_data ?? {}) as Record<string, any>;
+                                                                                const rowSummary = [
+                                                                                    gc.outcome_reason,
+                                                                                    gc.call_outcome_reason,
+                                                                                    (run as any).outcome_reason,
+                                                                                    ext.outcome_reason,
+                                                                                    ext.call_outcome_reason,
+                                                                                ].find((v) => typeof v === "string" && v.trim().length > 0) as string | undefined;
+                                                                                const analyzing = isPostCallAnalyzing(run, rowSummary);
+                                                                                return (
+                                                                                    <span className="inline-flex items-center gap-1.5 text-[12.5px] 2xl:text-[13px] text-foreground/90">
+                                                                                        <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${badge.dotClass}`} />
+                                                                                        <span>{badge.label}</span>
+                                                                                        {analyzing && (
+                                                                                            <span
+                                                                                                className="inline-flex items-center gap-1 rounded-full bg-orange-500/10 border border-orange-500/25 px-1.5 py-0.5 text-[10px] font-medium text-orange-600 dark:text-orange-400"
+                                                                                                title="Analyzing call outcome & post-call extraction"
+                                                                                            >
+                                                                                                <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                                                                                Analyzing
+                                                                                            </span>
+                                                                                        )}
+                                                                                    </span>
+                                                                                );
+                                                                            })()}
+                                                                        </TableCell>
 
-                                                                    {/* Time */}
-                                                                    <TableCell
-                                                                        className={`py-2 whitespace-nowrap tabular-nums text-[11.5px] 2xl:text-xs text-muted-foreground ${splitView ? "px-2" : "px-3"}`}
-                                                                        title={formatDateTime(run.created_at, organizationTimezone)}
-                                                                    >
-                                                                        {isFlatSorted
-                                                                            ? formatDateAndTime(run.created_at)
-                                                                            : formatTimeOnly(run.created_at)}
-                                                                    </TableCell>
+                                                                        {/* Duration */}
+                                                                        <TableCell className={`py-2 whitespace-nowrap tabular-nums text-[12.5px] 2xl:text-[13px] font-medium text-foreground ${splitView ? "px-2" : "px-3"}`}>
+                                                                            {formatCallDuration(durationSecs)}
+                                                                        </TableCell>
 
-                                                                    {/* Usage Cell: Hidden per user preference (DO NOT REMOVE) */}
-                                                                    <TableCell className={showUsageColumn ? "py-2 px-3" : "hidden"}>
-                                                                        <RunUsagePills
-                                                                            usageInfo={run.usage_info}
-                                                                            costInfo={run.cost_info}
-                                                                            logs={(run as any).logs}
-                                                                            showEmpty
-                                                                        />
-                                                                    </TableCell>
+                                                                        {/* Cost */}
+                                                                        <TableCell className={`py-2 whitespace-nowrap tabular-nums text-[12.5px] 2xl:text-[13px] text-foreground/90 ${splitView ? "px-2" : "px-3"}`}>
+                                                                            {perRunPaise[String(run.id)]
+                                                                                ? formatInrFromPaise(perRunPaise[String(run.id)])
+                                                                                : "—"}
+                                                                        </TableCell>
 
-                                                                    {/* Actions */}
-                                                                    <TableCell className={`text-right py-2 whitespace-nowrap ${splitView ? "px-1.5 pr-2.5" : "px-3 pr-3.5"}`} onClick={(e) => e.stopPropagation()}>
-                                                                        <div className="inline-flex items-center justify-end">
-                                                                            <Button
-                                                                                variant="outline"
-                                                                                size="icon"
-                                                                                className="h-7 w-7 rounded-lg border-border/70 text-muted-foreground hover:text-orange-500 hover:border-orange-500/50 hover:bg-orange-500/10 transition-colors"
-                                                                                onClick={() => setInspectedRun(run)}
-                                                                                title="View Call Details"
-                                                                            >
-                                                                                <ArrowRight className="h-4 w-4" />
-                                                                            </Button>
-                                                                        </div>
-                                                                    </TableCell>
-                                                                </TableRow>
+                                                                        {/* Time */}
+                                                                        <TableCell
+                                                                            className={`py-2 whitespace-nowrap tabular-nums text-[11.5px] 2xl:text-xs text-muted-foreground ${splitView ? "px-2" : "px-3"}`}
+                                                                            title={formatDateTime(run.created_at, organizationTimezone)}
+                                                                        >
+                                                                            {isFlatSorted
+                                                                                ? formatDateAndTime(run.created_at)
+                                                                                : formatTimeOnly(run.created_at)}
+                                                                        </TableCell>
 
-                                                                {/* Expandable Quick-Look Row Drawer */}
-                                                                {isExpanded && (
+                                                                        {/* Actions */}
+                                                                        <TableCell className={`text-right py-2 whitespace-nowrap ${splitView ? "px-1.5 pr-2.5" : "px-3 pr-3.5"}`} onClick={(e) => e.stopPropagation()}>
+                                                                            <div className="inline-flex items-center justify-end">
+                                                                                <Button
+                                                                                    size="icon"
+                                                                                    className="h-7 w-7 rounded-lg bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 text-white dark:text-white hover:text-white shadow-xs transition-colors cursor-pointer"
+                                                                                    onClick={() => setInspectedRun(run)}
+                                                                                    title="View Call Details"
+                                                                                >
+                                                                                    <ArrowRight className="h-4 w-4" />
+                                                                                </Button>
+                                                                            </div>
+                                                                        </TableCell>
+                                                                    </TableRow>
+
+                                                                    {/* Expandable Quick-Look Row Drawer */ }
+                                                            {
+                                                                isExpanded && (
                                                                     <TableRow className="hover:bg-transparent bg-muted/10 border-b border-border/60">
                                                                         <TableCell colSpan={40} className="p-0">
                                                                             <PciRowDrawer run={run} schema={postCallSchema} onOpenRun={setInspectedRun} />
                                                                         </TableCell>
                                                                     </TableRow>
-                                                                )}
-                                                            </React.Fragment>
-                                                        );
-                                                    })}
-                                                </React.Fragment>
-                                            ))
-                                        )}
+                                                                )
+                                                            }
+                                                                </React.Fragment>
+                                                );
+                                                        })}
+                                        </React.Fragment>
+                                        ))
+                                            )}
                                     </TableBody>
                                 </Table>
                             </div>
                         </div>
                     </div>
 
-                    {splitMounted && (() => {
-                        const idx = visibleRuns.findIndex((r) => r.id === splitRunId);
-                        const activeIdx = idx >= 0 ? idx : 0;
-                        const activeSplitRun = visibleRuns[activeIdx] || null;
-                        if (!activeSplitRun) return null;
-                        return (
-                            <div
-                                className={`hidden xl:block shrink-0 sticky top-4 overflow-hidden transition-[width,opacity,transform,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${splitOpenAnim
-                                    ? "xl:w-[380px] 2xl:w-[440px] ml-3 opacity-100 translate-x-0"
-                                    : "w-0 ml-0 opacity-0 translate-x-6 pointer-events-none"
-                                    }`}
-                            >
-                                <RunSplitPane
-                                    run={activeSplitRun}
-                                    schema={postCallSchema}
-                                    canPrev={activeIdx > 0}
-                                    canNext={activeIdx < visibleRuns.length - 1}
-                                    onStep={(dir) => {
-                                        const next = visibleRuns[activeIdx + dir];
-                                        if (next) setSplitRunId(next.id);
-                                    }}
-                                    onOpenFull={(r) => setInspectedRun(r)}
-                                    onClose={() => setSplitView(false)}
-                                />
-                            </div>
-                        );
-                    })()}
-                </div>
-            )}
+                        {splitMounted && (() => {
+                    const idx = visibleRuns.findIndex((r) => r.id === splitRunId);
+                    const activeIdx = idx >= 0 ? idx : 0;
+                    const activeSplitRun = visibleRuns[activeIdx] || null;
+                    if (!activeSplitRun) return null;
+                    return (
+                        <div
+                            className={`hidden xl:block shrink-0 sticky top-4 overflow-hidden transition-[width,opacity,transform,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${splitOpenAnim
+                                ? "xl:w-[380px] 2xl:w-[440px] ml-3 opacity-100 translate-x-0"
+                                : "w-0 ml-0 opacity-0 translate-x-6 pointer-events-none"
+                                }`}
+                        >
+                            <RunSplitPane
+                                run={activeSplitRun}
+                                schema={postCallSchema}
+                                canPrev={activeIdx > 0}
+                                canNext={activeIdx < visibleRuns.length - 1}
+                                onStep={(dir) => {
+                                    const next = visibleRuns[activeIdx + dir];
+                                    if (next) setSplitRunId(next.id);
+                                }}
+                                onOpenFull={(r) => setInspectedRun(r)}
+                                onClose={() => setSplitView(false)}
+                            />
+                        </div>
+                    );
+                })()}
             </div>
-
-            {/* Floating Bottom Command Bar (Tabs + Filters + Pagination + Split + Refresh) */}
-            <div className="mt-auto sticky bottom-4 z-30 flex justify-center pointer-events-none pt-1">
-                {loading && visibleRuns.length === 0 ? (
-                    <div className="pointer-events-auto rounded-xl border border-border bg-card/95 ring-1 ring-black/5 shadow-[0_14px_38px_-6px_rgba(15,23,42,0.22),0_4px_12px_-2px_rgba(15,23,42,0.08)] dark:border-zinc-700/90 dark:bg-zinc-900/95 dark:ring-white/10 dark:shadow-[0_18px_50px_rgba(0,0,0,0.85)] backdrop-blur-md px-2 py-1.5 flex items-center gap-2">
-                        <div className="flex items-center gap-1 rounded-lg bg-muted/60 p-0.5 border border-border/50">
-                            <Skeleton className="h-6 w-16 rounded-md" />
-                            <Skeleton className="h-6 w-16 rounded-md" />
-                            <Skeleton className="h-6 w-16 rounded-md" />
-                            <Skeleton className="h-6 w-14 rounded-md hidden sm:block" />
-                        </div>
-                        <Skeleton className="h-7 w-16 rounded-lg" />
-                        <Skeleton className="h-7 w-16 rounded-lg" />
-                        <div className="flex items-center gap-1.5 pl-1.5 border-l border-border/80">
-                            <Skeleton className="h-7 w-16 rounded-lg hidden xl:block" />
-                            <Skeleton className="h-7 w-20 rounded-lg" />
-                            <Skeleton className="h-7 w-7 rounded-lg" />
-                        </div>
-                    </div>
-                ) : showFilters ? (
-                    <FilterBuilder
-                        variant="pill"
-                        availableAttributes={availableAttributes}
-                        activeFilters={activeFilters}
-                        onFiltersChange={onFiltersChange}
-                        onApplyFilters={onApplyFilters}
-                        onClearFilters={onClearFilters}
-                        isExecuting={isExecutingFilters}
-                        hasAppliedFilters={hasAppliedFilters}
-                        leftSlot={tabsStrip}
-                        rightSlot={rightDockControls}
-                    />
-                ) : (
-                    <div className="pointer-events-auto max-w-full rounded-xl border border-border bg-card/95 ring-1 ring-black/5 shadow-[0_14px_38px_-6px_rgba(15,23,42,0.22),0_4px_12px_-2px_rgba(15,23,42,0.08)] dark:border-zinc-700/90 dark:bg-zinc-900/95 dark:ring-white/10 dark:shadow-[0_18px_50px_rgba(0,0,0,0.85)] backdrop-blur-md px-2 py-1.5">
-                        <div className="flex flex-wrap items-center justify-center gap-1.5">
-                            {tabsStrip}
-                            {rightDockControls}
-                        </div>
-                    </div>
                 )}
-            </div>
-
-            {/* Media Preview Dialog */}
-            {mediaPreview.dialog}
-
-            {/* Full-Cover Slide-Over Call Detail Sheet (zero page unload) */}
-            <RunDetailSheet
-                open={Boolean(inspectedRun)}
-                onOpenChange={(next) => {
-                    if (!next) setInspectedRun(null);
-                }}
-                run={inspectedRun}
-                runs={visibleRuns}
-                onSelectRun={setInspectedRun}
-                schema={postCallSchema}
-            />
         </div>
+
+            {/* Floating Bottom Command Bar (Tabs + Filters + Pagination + Split + Refresh) */ }
+    <div className="mt-auto sticky bottom-4 z-30 flex justify-center pointer-events-none pt-1">
+        {loading && visibleRuns.length === 0 ? (
+            <div className="pointer-events-auto rounded-xl border border-border bg-card/95 ring-1 ring-black/5 shadow-[0_14px_38px_-6px_rgba(15,23,42,0.22),0_4px_12px_-2px_rgba(15,23,42,0.08)] dark:border-zinc-700/90 dark:bg-zinc-900/95 dark:ring-white/10 dark:shadow-[0_18px_50px_rgba(0,0,0,0.85)] backdrop-blur-md px-2 py-1.5 flex items-center gap-2">
+                <div className="flex items-center gap-1 rounded-lg bg-muted/60 p-0.5 border border-border/50">
+                    <Skeleton className="h-6 w-16 rounded-md" />
+                    <Skeleton className="h-6 w-16 rounded-md" />
+                    <Skeleton className="h-6 w-16 rounded-md" />
+                    <Skeleton className="h-6 w-14 rounded-md hidden sm:block" />
+                </div>
+                <Skeleton className="h-7 w-16 rounded-lg" />
+                <Skeleton className="h-7 w-16 rounded-lg" />
+                <div className="flex items-center gap-1.5 pl-1.5 border-l border-border/80">
+                    <Skeleton className="h-7 w-16 rounded-lg hidden xl:block" />
+                    <Skeleton className="h-7 w-20 rounded-lg" />
+                    <Skeleton className="h-7 w-7 rounded-lg" />
+                </div>
+            </div>
+        ) : showFilters ? (
+            <FilterBuilder
+                variant="pill"
+                availableAttributes={availableAttributes}
+                activeFilters={activeFilters}
+                onFiltersChange={onFiltersChange}
+                onApplyFilters={onApplyFilters}
+                onClearFilters={onClearFilters}
+                isExecuting={isExecutingFilters}
+                hasAppliedFilters={hasAppliedFilters}
+                leftSlot={tabsStrip}
+                rightSlot={rightDockControls}
+            />
+        ) : (
+            <div className="pointer-events-auto max-w-full rounded-xl border border-border bg-card/95 ring-1 ring-black/5 shadow-[0_14px_38px_-6px_rgba(15,23,42,0.22),0_4px_12px_-2px_rgba(15,23,42,0.08)] dark:border-zinc-700/90 dark:bg-zinc-900/95 dark:ring-white/10 dark:shadow-[0_18px_50px_rgba(0,0,0,0.85)] backdrop-blur-md px-2 py-1.5">
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    {tabsStrip}
+                    {rightDockControls}
+                </div>
+            </div>
+        )}
+    </div>
+
+    {/* Media Preview Dialog */ }
+    { mediaPreview.dialog }
+
+    {/* Full-Cover Slide-Over Call Detail Sheet (zero page unload) */ }
+    <RunDetailSheet
+        open={Boolean(inspectedRun)}
+        onOpenChange={(next) => {
+            if (!next) setInspectedRun(null);
+        }}
+        run={inspectedRun}
+        runs={visibleRuns}
+        onSelectRun={setInspectedRun}
+        schema={postCallSchema}
+    />
+        </div >
     );
 }

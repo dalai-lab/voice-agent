@@ -281,7 +281,7 @@ export function LiveCallStatusBanner({
                             "shrink-0 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer",
                             isAtLiveEdge
                                 ? "bg-orange-500/15 text-orange-600 dark:text-orange-400"
-                                : "bg-orange-500 text-white hover:bg-orange-600"
+                                : "bg-orange-500 dark:bg-orange-500 text-white dark:text-white hover:bg-orange-600 dark:hover:bg-orange-600"
                         )}
                         title={isAtLiveEdge ? "At live edge" : "Jump back to live edge"}
                     >

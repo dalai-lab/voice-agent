@@ -59,18 +59,17 @@ export function useLiveCallStream({
                 let buffer = "";
                 let seenSeq = 0;
 
-                const promotePendingUserToFinal = (
-                    list: RealtimeFeedbackEvent[]
-                ): RealtimeFeedbackEvent[] => {
+                const consumePromotedUser = (): (RealtimeFeedbackEvent & {
+                    __promotedFromInterim?: boolean;
+                }) | null => {
                     const pending = interimUserRef.current;
-                    if (!pending) return list;
+                    if (!pending) return null;
                     interimUserRef.current = null;
                     setInterimUserEvent(null);
-                    const promoted = {
+                    return {
                         ...pending,
                         __promotedFromInterim: true,
-                    } as RealtimeFeedbackEvent & { __promotedFromInterim?: boolean };
-                    return [...list, promoted];
+                    };
                 };
 
                 const handlePayload = (rawJson: string, eventName: string) => {
@@ -147,8 +146,9 @@ export function useLiveCallStream({
 
                     if (ev.type === "rtf-bot-text") {
                         if ((ev.payload as any)?.streaming === true) {
-                            if (interimUserRef.current) {
-                                setFinalEvents((prev) => promotePendingUserToFinal(prev));
+                            const promoted = consumePromotedUser();
+                            if (promoted) {
+                                setFinalEvents((prev) => [...prev, promoted]);
                             }
                             setInterimBotEvent((prev) => {
                                 const chunk = String((ev.payload as any)?.text || "");
@@ -165,11 +165,17 @@ export function useLiveCallStream({
                             return;
                         }
                         setInterimBotEvent(null);
-                        setFinalEvents((prev) => [...promotePendingUserToFinal(prev), ev]);
+                        const promoted = consumePromotedUser();
+                        setFinalEvents((prev) =>
+                            promoted ? [...prev, promoted, ev] : [...prev, ev]
+                        );
                         return;
                     }
 
-                    setFinalEvents((prev) => [...promotePendingUserToFinal(prev), ev]);
+                    const promoted = consumePromotedUser();
+                    setFinalEvents((prev) =>
+                        promoted ? [...prev, promoted, ev] : [...prev, ev]
+                    );
                 };
 
                 while (active) {

@@ -105,7 +105,7 @@ function RunsView() {
                     },
                 ]);
             })
-            .catch(() => {});
+            .catch(() => { });
     }, [isAuthenticated]);
 
     const getEffectiveFilters = useCallback((filters: ActiveFilter[], tab: string): ActiveFilter[] => {

@@ -217,7 +217,7 @@ export function RunSplitPane({
                 setSwrCache(`run_detail_v1:${run.id}`, d);
                 setDetailData(d);
             })
-            .catch(() => {})
+            .catch(() => { })
             .finally(() => {
                 if (!cancelled) setLoading(false);
             });
@@ -302,9 +302,9 @@ export function RunSplitPane({
                         cachedU && cachedB
                             ? [cachedU, cachedB]
                             : await Promise.all([
-                                  decodeTrackAudio(uUrl, "user"),
-                                  decodeTrackAudio(bUrl, "assistant"),
-                              ]);
+                                decodeTrackAudio(uUrl, "user"),
+                                decodeTrackAudio(bUrl, "assistant"),
+                            ]);
                     if (cancelled) return;
                     if (uData) setSwrCache(`wave_peaks_v2:${resolvedUserUrl}`, uData);
                     if (bData) setSwrCache(`wave_peaks_v2:${resolvedBotUrl}`, bData);
@@ -403,7 +403,7 @@ export function RunSplitPane({
                 if (Math.abs(a.currentTime - currentTime) > 0.15) {
                     a.currentTime = Math.min(currentTime, Number.isFinite(a.duration) ? a.duration : currentTime);
                 }
-                void a.play().catch(() => {});
+                void a.play().catch(() => { });
             });
             setIsPlaying(true);
         }
@@ -417,7 +417,7 @@ export function RunSplitPane({
         });
         setCurrentTime(clamped);
         if (autoPlay && canPlay && !isPlaying) {
-            getActiveAudios().forEach((a) => void a.play().catch(() => {}));
+            getActiveAudios().forEach((a) => void a.play().catch(() => { }));
             setIsPlaying(true);
         }
     };
@@ -481,7 +481,7 @@ export function RunSplitPane({
                         setSwrCache(`run_detail_v1:${run.id}`, d);
                     }
                 })
-                .catch(() => {});
+                .catch(() => { });
         }, 3000);
         return () => {
             cancelled = true;
@@ -625,8 +625,8 @@ export function RunSplitPane({
                         isCallEnding
                             ? "Ending"
                             : badge.label === "On Call"
-                              ? "On Call"
-                              : "Ringing"
+                                ? "On Call"
+                                : "Ringing"
                     }
                     createdAt={run.created_at}
                     variant="compact"
@@ -663,7 +663,7 @@ export function RunSplitPane({
                                 type="button"
                                 onClick={togglePlayback}
                                 disabled={!canPlay}
-                                className="h-6 w-6 shrink-0 rounded-full flex items-center justify-center bg-orange-500 hover:bg-orange-600 text-white disabled:opacity-40 transition-colors cursor-pointer"
+                                className="h-6 w-6 shrink-0 rounded-full flex items-center justify-center bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 text-white dark:text-white disabled:opacity-40 transition-colors cursor-pointer"
                                 title={isPlaying ? "Pause" : "Play"}
                             >
                                 {isPlaying ? <Pause className="w-3 h-3 fill-current" /> : <Play className="w-3 h-3 fill-current ml-0.5" />}
@@ -715,241 +715,241 @@ export function RunSplitPane({
                         </div>
                     ) : (
                         <>
-                    {/* Row 1: Play + Waveform + Timestamp */}
-                    <div className="flex items-center gap-2.5">
-                        <button
-                            type="button"
-                            onClick={togglePlayback}
-                            disabled={!canPlay}
-                            className="h-8 w-8 shrink-0 rounded-full flex items-center justify-center bg-orange-500 hover:bg-orange-600 text-white disabled:opacity-40 transition-colors cursor-pointer"
-                            title={isPlaying ? "Pause" : "Play"}
-                        >
-                            {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
-                        </button>
-
-                        <div
-                            ref={timelineRef}
-                            onClick={handleSeekTimeline}
-                            className={cn(
-                                "relative flex-1 min-w-0 overflow-hidden rounded-lg bg-muted/35 select-none transition-colors",
-                                hasSplitTracks ? "h-10" : "h-8",
-                                canPlay ? "cursor-pointer hover:bg-muted/50" : "opacity-60 cursor-not-allowed"
-                            )}
-                        >
-                            <div className="absolute left-2 right-2 top-1/2 h-px bg-border/50" />
-                            {hasSplitTracks ? (
-                                <>
-                                    <div className={cn("absolute left-2 right-2 top-1 h-3.5 flex items-end gap-[2px]", playbackMode === "bot" && "opacity-25")}>
-                                        {barsUser.map((p, i) => (
-                                            <span key={i} className={cn("flex-1 rounded-full min-h-[2px]", i / (barsUser.length - 1) <= progress && progress > 0 ? "bg-blue-500" : "bg-blue-500/30")} style={{ height: `${Math.round(p * 100)}%` }} />
-                                        ))}
-                                    </div>
-                                    <div className={cn("absolute left-2 right-2 bottom-1 h-3.5 flex items-start gap-[2px]", playbackMode === "user" && "opacity-25")}>
-                                        {barsBot.map((p, i) => (
-                                            <span key={i} className={cn("flex-1 rounded-full min-h-[2px]", i / (barsBot.length - 1) <= progress && progress > 0 ? "bg-orange-500" : "bg-orange-500/30")} style={{ height: `${Math.round(p * 100)}%` }} />
-                                        ))}
-                                    </div>
-                                </>
-                            ) : (
-                                <div className="absolute inset-x-2 inset-y-1.5 flex items-center gap-[2px]">
-                                    {singlePeaks.map((p, i) => (
-                                        <span key={i} className={cn("flex-1 rounded-full min-h-[2px]", i / (singlePeaks.length - 1) <= progress && progress > 0 ? "bg-orange-500" : "bg-orange-500/30")} style={{ height: `${Math.round(p * 100)}%` }} />
-                                    ))}
-                                </div>
-                            )}
-                            {canPlay && (
-                                <div className="pointer-events-none absolute inset-x-2 inset-y-1 z-10">
-                                    <div className="absolute top-0 bottom-0 w-0.5 bg-orange-500" style={{ left: `${progress * 100}%` }} />
-                                </div>
-                            )}
-                            {isAudioLoading && (
-                                <div className="absolute inset-0 z-20 flex items-center justify-center bg-background/75 text-[11px] text-muted-foreground gap-1.5">
-                                    <Loader2 className="w-3 h-3 animate-spin text-orange-500" />
-                                </div>
-                            )}
-                        </div>
-                    </div>
-
-                    {/* Row 2: Skip + Track Switcher + Timer */}
-                    <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                            <div className="inline-flex items-center rounded-md border border-border/60 bg-muted/25 p-0.5">
+                            {/* Row 1: Play + Waveform + Timestamp */}
+                            <div className="flex items-center gap-2.5">
                                 <button
                                     type="button"
-                                    onClick={() => handleSeek(currentTime - 10)}
+                                    onClick={togglePlayback}
                                     disabled={!canPlay}
-                                    className="h-5 w-5 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background disabled:opacity-40 cursor-pointer"
-                                    title="Rewind 10s"
+                                    className="h-8 w-8 shrink-0 rounded-full flex items-center justify-center bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 text-white dark:text-white disabled:opacity-40 transition-colors cursor-pointer"
+                                    title={isPlaying ? "Pause" : "Play"}
                                 >
-                                    <RotateCcw className="h-3 w-3" />
+                                    {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
                                 </button>
-                                <button
-                                    type="button"
-                                    onClick={() => handleSeek(currentTime + 10)}
-                                    disabled={!canPlay}
-                                    className="h-5 w-5 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background disabled:opacity-40 cursor-pointer"
-                                    title="Forward 10s"
+
+                                <div
+                                    ref={timelineRef}
+                                    onClick={handleSeekTimeline}
+                                    className={cn(
+                                        "relative flex-1 min-w-0 overflow-hidden rounded-lg bg-muted/35 select-none transition-colors",
+                                        hasSplitTracks ? "h-10" : "h-8",
+                                        canPlay ? "cursor-pointer hover:bg-muted/50" : "opacity-60 cursor-not-allowed"
+                                    )}
                                 >
-                                    <RotateCw className="h-3 w-3" />
-                                </button>
+                                    <div className="absolute left-2 right-2 top-1/2 h-px bg-border/50" />
+                                    {hasSplitTracks ? (
+                                        <>
+                                            <div className={cn("absolute left-2 right-2 top-1 h-3.5 flex items-end gap-[2px]", playbackMode === "bot" && "opacity-25")}>
+                                                {barsUser.map((p, i) => (
+                                                    <span key={i} className={cn("flex-1 rounded-full min-h-[2px]", i / (barsUser.length - 1) <= progress && progress > 0 ? "bg-blue-500" : "bg-blue-500/30")} style={{ height: `${Math.round(p * 100)}%` }} />
+                                                ))}
+                                            </div>
+                                            <div className={cn("absolute left-2 right-2 bottom-1 h-3.5 flex items-start gap-[2px]", playbackMode === "user" && "opacity-25")}>
+                                                {barsBot.map((p, i) => (
+                                                    <span key={i} className={cn("flex-1 rounded-full min-h-[2px]", i / (barsBot.length - 1) <= progress && progress > 0 ? "bg-orange-500" : "bg-orange-500/30")} style={{ height: `${Math.round(p * 100)}%` }} />
+                                                ))}
+                                            </div>
+                                        </>
+                                    ) : (
+                                        <div className="absolute inset-x-2 inset-y-1.5 flex items-center gap-[2px]">
+                                            {singlePeaks.map((p, i) => (
+                                                <span key={i} className={cn("flex-1 rounded-full min-h-[2px]", i / (singlePeaks.length - 1) <= progress && progress > 0 ? "bg-orange-500" : "bg-orange-500/30")} style={{ height: `${Math.round(p * 100)}%` }} />
+                                            ))}
+                                        </div>
+                                    )}
+                                    {canPlay && (
+                                        <div className="pointer-events-none absolute inset-x-2 inset-y-1 z-10">
+                                            <div className="absolute top-0 bottom-0 w-0.5 bg-orange-500" style={{ left: `${progress * 100}%` }} />
+                                        </div>
+                                    )}
+                                    {isAudioLoading && (
+                                        <div className="absolute inset-0 z-20 flex items-center justify-center bg-background/75 text-[11px] text-muted-foreground gap-1.5">
+                                            <Loader2 className="w-3 h-3 animate-spin text-orange-500" />
+                                        </div>
+                                    )}
+                                </div>
                             </div>
 
-                            {hasSplitTracks && (
-                                <div className="inline-flex items-center rounded-md border border-border/60 bg-muted/25 p-0.5 text-[10px]">
-                                    {(["both", "user", "bot"] as TrackMode[]).map((mode) => (
+                            {/* Row 2: Skip + Track Switcher + Timer */}
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5">
+                                    <div className="inline-flex items-center rounded-md border border-border/60 bg-muted/25 p-0.5">
                                         <button
-                                            key={mode}
                                             type="button"
-                                            onClick={() => setPlaybackMode(mode)}
+                                            onClick={() => handleSeek(currentTime - 10)}
+                                                    disabled={!canPlay}
+                                                    className="h-5 w-5 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background disabled:opacity-40 cursor-pointer"
+                                                    title="Rewind 10s"
+                                                >
+                                                    <RotateCcw className="h-3 w-3" />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleSeek(currentTime + 10)}
+                                                    disabled={!canPlay}
+                                                    className="h-5 w-5 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background disabled:opacity-40 cursor-pointer"
+                                                    title="Forward 10s"
+                                                >
+                                                    <RotateCw className="h-3 w-3" />
+                                                </button>
+                                            </div>
+
+                                            {hasSplitTracks && (
+                                                <div className="inline-flex items-center rounded-md border border-border/60 bg-muted/25 p-0.5 text-[10px]">
+                                                    {(["both", "user", "bot"] as TrackMode[]).map((mode) => (
+                                                        <button
+                                                            key={mode}
+                                                            type="button"
+                                                            onClick={() => setPlaybackMode(mode)}
+                                                            className={cn(
+                                                                "px-1.5 py-0.5 rounded font-medium cursor-pointer transition-colors",
+                                                                playbackMode === mode ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                                                            )}
+                                                        >
+                                                            {mode === "both" ? "Both" : mode === "user" ? "Caller" : "Agent"}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <span className="shrink-0 text-[11px] font-sans tabular-nums text-muted-foreground whitespace-nowrap">
+                                            <span className="text-foreground font-medium">{formatPlayerTime(currentTime)}</span>
+                                            <span className="mx-0.5 opacity-60">/</span>
+                                            {formatPlayerTime(duration)}
+                                        </span>
+                                    </div>
+                                </>
+                    )}
+                            </div>
+            )}
+
+                            {/* Compact Outcome Strip (hidden when collapsed) */}
+                            {!playerCollapsed && (
+                                outcomeSummary ? (
+                                    <div className="shrink-0 px-4 py-2 border-b border-border bg-muted/15 flex items-start justify-between gap-2">
+                                        <p className="text-xs text-foreground/90 leading-snug line-clamp-2">{outcomeSummary}</p>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                void copyTextToClipboard(outcomeSummary);
+                                                setCopiedOutcome(true);
+                                                setTimeout(() => setCopiedOutcome(false), 1600);
+                                            }}
+                                            className="shrink-0 mt-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                                            title="Copy outcome"
+                                        >
+                                            {copiedOutcome ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                                        </button>
+                                    </div>
+                                ) : analyzingOutcome ? (
+                                    <div className="shrink-0 px-4 py-2 border-b border-border bg-orange-500/[0.04] flex items-center gap-2 text-xs text-muted-foreground">
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-500 shrink-0" />
+                                        <Sparkles className="h-3 w-3 text-orange-500 shrink-0" />
+                                        <span className="truncate">Analyzing AI call outcome &amp; summary...</span>
+                                    </div>
+                                ) : null
+                            )}
+
+                            {/* Tabs: Transcript (CustomerTranscriptPanel) | Details */}
+                            <div className="shrink-0 px-4 border-b border-border flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-5">
+                                    {(
+                                        [
+                                            { id: "transcript", label: "Transcript" },
+                                            { id: "details", label: `Details (${meaningfulEntries.length})` },
+                                        ] as const
+                                    ).map((t) => (
+                                        <button
+                                            key={t.id}
+                                            type="button"
+                                            onClick={() => setTab(t.id)}
                                             className={cn(
-                                                "px-1.5 py-0.5 rounded font-medium cursor-pointer transition-colors",
-                                                playbackMode === mode ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                                                "py-2 text-xs font-medium border-b-2 -mb-px transition-colors cursor-pointer",
+                                                tab === t.id ? "border-orange-500 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
                                             )}
                                         >
-                                            {mode === "both" ? "Both" : mode === "user" ? "Caller" : "Agent"}
+                                            {t.label}
                                         </button>
                                     ))}
                                 </div>
-                            )}
-                        </div>
+                                {(hasAnyRecording || outcomeSummary || analyzingOutcome || (!liveCompleted && !isTextChatRun)) && (
+                                    <button
+                                        type="button"
+                                        onClick={togglePlayerCollapsed}
+                                        className="h-6 px-2 rounded-md flex items-center gap-1 text-[11px] font-medium bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 text-white dark:text-white shadow-xs transition-colors cursor-pointer"
+                                        title={playerCollapsed ? "Expand" : "Collapse to mini"}
+                                        aria-label={playerCollapsed ? "Expand" : "Collapse to mini"}
+                                    >
+                                        {playerCollapsed ? (
+                                            <>
+                                                <span>Expand</span>
+                                                <ChevronDown className="w-3.5 h-3.5" />
+                                            </>
+                                        ) : (
+                                            <>
+                                                <span>Mini</span>
+                                                <ChevronUp className="w-3.5 h-3.5" />
+                                            </>
+                                        )}
+                                    </button>
+                                )}
+                            </div>
 
-                        <span className="shrink-0 text-[11px] font-sans tabular-nums text-muted-foreground whitespace-nowrap">
-                            <span className="text-foreground font-medium">{formatPlayerTime(currentTime)}</span>
-                            <span className="mx-0.5 opacity-60">/</span>
-                            {formatPlayerTime(duration)}
-                        </span>
-                    </div>
-                        </>
-                    )}
-                </div>
-            )}
-
-            {/* Compact Outcome Strip (hidden when collapsed) */}
-            {!playerCollapsed && (
-                outcomeSummary ? (
-                    <div className="shrink-0 px-4 py-2 border-b border-border bg-muted/15 flex items-start justify-between gap-2">
-                        <p className="text-xs text-foreground/90 leading-snug line-clamp-2">{outcomeSummary}</p>
-                        <button
-                            type="button"
-                            onClick={() => {
-                                void copyTextToClipboard(outcomeSummary);
-                                setCopiedOutcome(true);
-                                setTimeout(() => setCopiedOutcome(false), 1600);
-                            }}
-                            className="shrink-0 mt-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
-                            title="Copy outcome"
-                        >
-                            {copiedOutcome ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
-                        </button>
-                    </div>
-                ) : analyzingOutcome ? (
-                    <div className="shrink-0 px-4 py-2 border-b border-border bg-orange-500/[0.04] flex items-center gap-2 text-xs text-muted-foreground">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-500 shrink-0" />
-                        <Sparkles className="h-3 w-3 text-orange-500 shrink-0" />
-                        <span className="truncate">Analyzing AI call outcome &amp; summary...</span>
-                    </div>
-                ) : null
-            )}
-
-            {/* Tabs: Transcript (CustomerTranscriptPanel) | Details */}
-            <div className="shrink-0 px-4 border-b border-border flex items-center justify-between gap-3">
-                <div className="flex items-center gap-5">
-                    {(
-                        [
-                            { id: "transcript", label: "Transcript" },
-                            { id: "details", label: `Details (${meaningfulEntries.length})` },
-                        ] as const
-                    ).map((t) => (
-                        <button
-                            key={t.id}
-                            type="button"
-                            onClick={() => setTab(t.id)}
-                            className={cn(
-                                "py-2 text-xs font-medium border-b-2 -mb-px transition-colors cursor-pointer",
-                                tab === t.id ? "border-orange-500 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
-                            )}
-                        >
-                            {t.label}
-                        </button>
-                    ))}
-                </div>
-                {(hasAnyRecording || outcomeSummary || analyzingOutcome || (!liveCompleted && !isTextChatRun)) && (
-                    <button
-                        type="button"
-                        onClick={togglePlayerCollapsed}
-                        className="h-6 px-2 rounded-md flex items-center gap-1 text-[11px] font-medium bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 text-white dark:text-white shadow-xs transition-colors cursor-pointer"
-                        title={playerCollapsed ? "Expand" : "Collapse to mini"}
-                        aria-label={playerCollapsed ? "Expand" : "Collapse to mini"}
-                    >
-                        {playerCollapsed ? (
-                            <>
-                                <span>Expand</span>
-                                <ChevronDown className="w-3.5 h-3.5" />
-                            </>
-                        ) : (
-                            <>
-                                <span>Mini</span>
-                                <ChevronUp className="w-3.5 h-3.5" />
-                            </>
-                        )}
-                    </button>
-                )}
-            </div>
-
-            {/* Body */}
-            {loading ? (
-                <div className="flex-1 p-4 space-y-3 overflow-hidden">
-                    <Skeleton className="h-12 w-3/4 rounded-xl" />
-                    <Skeleton className="h-10 w-2/3 rounded-xl ml-auto" />
-                    <Skeleton className="h-16 w-4/5 rounded-xl" />
-                </div>
-            ) : tab === "transcript" ? (
-                <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                    <CustomerTranscriptPanel
-                        logs={logs}
-                        agentName={agentName}
-                        currentTime={liveAudio.listening ? liveAudio.callCurrentTimeSec : currentTime}
-                        isAudioLoading={isAudioLoading}
-                        audioSegments={audioSegments}
-                        audioDuration={liveAudio.listening ? liveAudio.liveEdgeSec : duration}
-                        isLive={!liveCompleted && !isTextChatRun}
-                        livePhase={badge.label === "On Call" ? "On Call" : "Ringing"}
-                        minSeekableTimeSec={liveAudio.listening ? liveAudio.dvrStartSec : undefined}
-                        onDownloadTranscript={transcriptUrl ? () => downloadFile(transcriptUrl) : undefined}
-                        onSeekToTime={(time) => {
-                            if (liveAudio.listening) {
-                                liveAudio.seekToCallTime(time);
-                                return;
-                            }
-                            handleSeek(time, true);
-                        }}
-                        compact
-                    />
-                </div>
-            ) : (
-                <div className="flex-1 overflow-y-auto p-4">
-                    {meaningfulEntries.length === 0 ? (
-                        <p className="text-xs text-muted-foreground text-center py-8">No extracted details for this call.</p>
-                    ) : (
-                        <div className="grid grid-cols-2 gap-2">
-                            {meaningfulEntries.map(([key, val]) => {
-                                const fieldDef = schema?.find((s) => s.name === key);
-                                const isLong = typeof val === "string" && val.length > 45;
-                                return (
-                                    <div key={key} className={cn("px-2.5 py-2 rounded-lg border border-border/50 bg-muted/20 space-y-0.5", isLong && "col-span-2")}>
-                                        <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground block truncate">
-                                            {key.replace(/_/g, " ")}
-                                        </span>
-                                        <div className="text-xs leading-relaxed">
-                                            <UniversalPciCell fieldKey={key} value={val} fieldType={fieldDef?.type} />
+                            {/* Body */}
+                            {loading ? (
+                                <div className="flex-1 p-4 space-y-3 overflow-hidden">
+                                    <Skeleton className="h-12 w-3/4 rounded-xl" />
+                                    <Skeleton className="h-10 w-2/3 rounded-xl ml-auto" />
+                                    <Skeleton className="h-16 w-4/5 rounded-xl" />
+                                </div>
+                            ) : tab === "transcript" ? (
+                                <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                                    <CustomerTranscriptPanel
+                                        logs={logs}
+                                        agentName={agentName}
+                                        currentTime={liveAudio.listening ? liveAudio.callCurrentTimeSec : currentTime}
+                                        isAudioLoading={isAudioLoading}
+                                        audioSegments={audioSegments}
+                                        audioDuration={liveAudio.listening ? liveAudio.liveEdgeSec : duration}
+                                        isLive={!liveCompleted && !isTextChatRun}
+                                        livePhase={badge.label === "On Call" ? "On Call" : "Ringing"}
+                                        minSeekableTimeSec={liveAudio.listening ? liveAudio.dvrStartSec : undefined}
+                                        onDownloadTranscript={transcriptUrl ? () => downloadFile(transcriptUrl) : undefined}
+                                        onSeekToTime={(time) => {
+                                            if (liveAudio.listening) {
+                                                liveAudio.seekToCallTime(time);
+                                                return;
+                                            }
+                                            handleSeek(time, true);
+                                        }}
+                                        compact
+                                    />
+                                </div>
+                            ) : (
+                                <div className="flex-1 overflow-y-auto p-4">
+                                    {meaningfulEntries.length === 0 ? (
+                                        <p className="text-xs text-muted-foreground text-center py-8">No extracted details for this call.</p>
+                                    ) : (
+                                        <div className="grid grid-cols-2 gap-2">
+                                            {meaningfulEntries.map(([key, val]) => {
+                                                const fieldDef = schema?.find((s) => s.name === key);
+                                                const isLong = typeof val === "string" && val.length > 45;
+                                                return (
+                                                    <div key={key} className={cn("px-2.5 py-2 rounded-lg border border-border/50 bg-muted/20 space-y-0.5", isLong && "col-span-2")}>
+                                                        <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground block truncate">
+                                                            {key.replace(/_/g, " ")}
+                                                        </span>
+                                                        <div className="text-xs leading-relaxed">
+                                                            <UniversalPciCell fieldKey={key} value={val} fieldType={fieldDef?.type} />
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
                                         </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    )}
-                </div>
-            )}
-        </aside>
-    );
+                                    )}
+                                </div>
+                            )}
+                        </aside>
+                    );
 }

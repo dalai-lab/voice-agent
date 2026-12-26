@@ -3,6 +3,7 @@
 import {
     Check,
     ChevronDown,
+    ChevronLeft,
     Clock,
     Copy,
     Download,
@@ -45,6 +46,7 @@ import { useOrgConfig } from '@/context/OrgConfigContext';
 import { useOrganizationTimezone } from '@/hooks/useOrganizationTimezone';
 import { formatDispositionLabel, getDispositionBadge, resolveCanonicalOutcome } from '@/lib/dispositionLabels';
 import { isPostCallAnalyzing } from '@/lib/postCallStatus';
+import { buildRunTitle, useDocumentTitle } from '@/lib/pageTitle';
 import { useAuth } from '@/lib/auth';
 import { fetchUsageByRuns, formatInrFromPaise } from '@/lib/usageCost';
 import { copyTextToClipboard } from '@/lib/clipboard';
@@ -830,7 +832,7 @@ function SplitTracksSection({
                         className="pointer-events-none absolute inset-y-2 z-10 w-px bg-foreground/30"
                         style={{ left: `calc(12px + (100% - 24px) * ${hoverState.pct / 100})` }}
                     >
-                        <span className="absolute -top-1 -translate-x-1/2 rounded bg-popover border border-border px-1.5 py-0.5 text-[10px] font-mono tabular-nums text-foreground shadow-xs">
+                        <span className="absolute -top-1 -translate-x-1/2 rounded bg-popover border border-border px-1.5 py-0.5 text-[10px] font-sans tabular-nums text-foreground shadow-xs">
                             {formatPlayerTime(hoverState.time)}
                         </span>
                     </div>
@@ -856,7 +858,7 @@ function SplitTracksSection({
 
             {/* Bottom Transport Controls */}
             <div className="flex items-center justify-between gap-3 pt-0.5">
-                <div className="min-w-[92px] text-xs font-mono tabular-nums text-muted-foreground">
+                <div className="min-w-[92px] text-xs font-sans tabular-nums text-muted-foreground">
                     <span className="text-foreground font-medium">{formatPlayerTime(currentTimeSec)}</span>
                     <span className="mx-1 text-border">/</span>
                     <span>{formatPlayerTime(totalDurationSec)}</span>
@@ -1174,8 +1176,22 @@ export function RunDetailContent({
               `workflow_meta_v1:${workflowIdNum}`
           )
         : null;
-    const [runCostPaise, setRunCostPaise] = useState<number | null>(null);
+    const cachedCostMap = getSwrCache<Record<string, number>>('runs_cost_v1');
+    const cachedRunCost = cachedCostMap?.[String(params.runId)] ?? null;
+    const [runCostPaise, setRunCostPaise] = useState<number | null>(cachedRunCost);
+    const [costReady, setCostReady] = useState<boolean>(cachedRunCost !== null);
     const [workflowName, setWorkflowName] = useState<string | null>(cachedWorkflowMeta?.name ?? null);
+    useDocumentTitle(
+        buildRunTitle({
+            runId: params.runId,
+            workflowName,
+            phoneNumber:
+                workflowRun?.phone_number ||
+                workflowRun?.caller_number ||
+                workflowRun?.called_number,
+            isLive: workflowRun ? !workflowRun.is_completed : false,
+        })
+    );
     const [postCallSchema, setPostCallSchema] = useState<Array<{ name: string; type?: string; description?: string }> | null>(
         cachedWorkflowMeta?.post_call_schema ?? null
     );
@@ -1187,17 +1203,29 @@ export function RunDetailContent({
     useEffect(() => {
         const orgId = orgContext?.organization_id;
         const rid = Number(params.runId);
-        if (!orgId || !Number.isFinite(rid) || rid <= 0 || !workflowRun) return;
+        if (!orgId || !Number.isFinite(rid) || rid <= 0) {
+            setCostReady(true);
+            return;
+        }
         let cancelled = false;
-        fetchUsageByRuns(orgId, [rid]).then((res) => {
-            if (!cancelled && res?.per_run_paise) {
-                setRunCostPaise(res.per_run_paise[String(rid)] ?? null);
-            }
-        });
+        fetchUsageByRuns(orgId, [rid])
+            .then((res) => {
+                if (!cancelled && res?.per_run_paise) {
+                    const nextCost = res.per_run_paise[String(rid)] ?? null;
+                    setRunCostPaise(nextCost);
+                    if (nextCost !== null) {
+                        const prevMap = getSwrCache<Record<string, number>>('runs_cost_v1') ?? {};
+                        setSwrCache('runs_cost_v1', { ...prevMap, [String(rid)]: nextCost });
+                    }
+                }
+            })
+            .finally(() => {
+                if (!cancelled) setCostReady(true);
+            });
         return () => {
             cancelled = true;
         };
-    }, [orgContext?.organization_id, params.runId, workflowRun]);
+    }, [orgContext?.organization_id, params.runId]);
 
     // Redirect if not authenticated
     useEffect(() => {
@@ -1431,7 +1459,7 @@ export function RunDetailContent({
     const workflowId = String(params.workflowId);
     const runId = String(params.runId);
 
-    if (isLoading) {
+    if (isLoading || (Boolean(orgContext?.organization_id) && !costReady)) {
         const INTERNAL_CONTEXT_KEY_RE = /^(uuid|call_uuid|request_uuid|plivo|provider|runtime_configuration|trigger_mode|telephony_|agent_identifier|workflow_uuid|call_sid|stream_sid|account_sid|workflow_run_id|workflow_id|organization_id|trace_url|token|auth|api_key|caller_number|called_number|is_outbound|campaign_id)/i;
         const initialContextEntries: Array<[string, unknown]> = [];
         if (workflowRun?.initial_context && typeof workflowRun.initial_context === "object") {
@@ -1444,79 +1472,139 @@ export function RunDetailContent({
 
         returnValue = (
             <div className="flex h-full w-full min-h-0 min-w-0 overflow-hidden bg-background">
-                <div className="flex-1 min-w-0 p-6 lg:p-8 space-y-6">
-                    {/* Header & Metadata Skeleton */}
-                    <div className="flex flex-wrap items-center justify-between gap-4">
-                        <div className="space-y-2">
-                            <Skeleton className="h-6 w-56" />
-                            <div className="flex items-center gap-2">
-                                <Skeleton className="h-4 w-24 rounded-full" />
-                                <Skeleton className="h-4 w-16 rounded-full" />
-                                <Skeleton className="h-4 w-28 rounded-full" />
-                            </div>
-                        </div>
-                        <Skeleton className="h-8 w-28 rounded-lg" />
-                    </div>
-
-                    {/* Dual-Track Waveform Skeleton */}
-                    <div className="rounded-xl border border-border bg-card p-4 space-y-3">
-                        <div className="flex items-center justify-between">
-                            <Skeleton className="h-3.5 w-24" />
-                            <Skeleton className="h-6 w-32 rounded-md" />
-                        </div>
-                        <Skeleton className="h-24 w-full rounded-xl" />
-                        <div className="flex items-center justify-between">
-                            <Skeleton className="h-3.5 w-20" />
-                            <div className="flex items-center gap-2">
-                                <Skeleton className="h-7 w-7 rounded-full" />
-                                <Skeleton className="h-9 w-9 rounded-full" />
-                                <Skeleton className="h-7 w-7 rounded-full" />
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Summary & Details Skeleton */}
-                    <div className="rounded-xl border border-border bg-card p-4 space-y-2.5">
-                        <Skeleton className="h-3.5 w-28" />
-                        <Skeleton className="h-4 w-full" />
-                        <Skeleton className="h-4 w-4/5" />
-                    </div>
-
-                    <div className="rounded-xl border border-border bg-card p-4 space-y-3">
-                        <Skeleton className="h-3.5 w-36" />
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                            {[1, 2, 3, 4, 5, 6].map((i) => (
-                                <div key={i} className="p-2.5 rounded-lg border border-border/50 space-y-1.5">
-                                    <Skeleton className="h-2.5 w-16" />
-                                    <Skeleton className="h-4 w-24" />
+                {/* Left Column Skeleton (matches fixed top bar + scrollable max-w-4xl cards) */}
+                <div className="min-w-0 flex-1 flex flex-col h-full min-h-0 overflow-hidden">
+                    {/* Fixed Top Navigation & Actions Bar Skeleton */}
+                    <div className="shrink-0 border-b border-border bg-background">
+                        <div className="mx-auto w-full max-w-4xl px-6 py-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                            <div className="space-y-2 min-w-0">
+                                <div className="flex items-center gap-2">
+                                    <Skeleton className="h-7 w-24 rounded-lg" />
+                                    <Skeleton className="h-5 w-16 rounded-md" />
+                                    <Skeleton className="h-4 w-24 rounded-full" />
+                                    <Skeleton className="h-4 w-12 rounded-full" />
                                 </div>
-                            ))}
+                                <Skeleton className="h-6 w-48" />
+                            </div>
+                            <Skeleton className="h-8 w-24 rounded-lg shrink-0" />
+                        </div>
+                    </div>
+
+                    {/* Scrollable Body Skeleton */}
+                    <div className="flex-1 overflow-hidden">
+                        <div className="mx-auto w-full max-w-4xl px-6 py-6 space-y-5">
+                            {/* From / To + 5-Metric Grid Card */}
+                            <div className="rounded-xl border border-border bg-card overflow-hidden">
+                                <div className="grid grid-cols-2 divide-x divide-border border-b border-border">
+                                    <div className="p-4 space-y-2">
+                                        <Skeleton className="h-3 w-10" />
+                                        <Skeleton className="h-5 w-36" />
+                                    </div>
+                                    <div className="p-4 space-y-2">
+                                        <Skeleton className="h-3 w-8" />
+                                        <Skeleton className="h-5 w-36" />
+                                    </div>
+                                </div>
+                                <div className="grid grid-cols-2 sm:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-border">
+                                    {[1, 2, 3, 4, 5].map((i) => (
+                                        <div key={i} className="p-3.5 space-y-1.5">
+                                            <Skeleton className="h-2.5 w-16" />
+                                            <Skeleton className="h-4 w-20" />
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {/* Call Outcome | Termination 2-Column Card */}
+                            <div className="rounded-xl border border-border bg-card grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-border">
+                                <div className="p-4 space-y-2.5">
+                                    <Skeleton className="h-3 w-20" />
+                                    <div className="flex items-center gap-2">
+                                        <Skeleton className="h-6 w-28 rounded-full" />
+                                        <Skeleton className="h-6 w-24 rounded-full" />
+                                    </div>
+                                </div>
+                                <div className="p-4 space-y-2.5">
+                                    <Skeleton className="h-3 w-20" />
+                                    <Skeleton className="h-6 w-28 rounded-full" />
+                                </div>
+                            </div>
+
+                            {/* Summary Skeleton */}
+                            <div className="space-y-2 px-1">
+                                <Skeleton className="h-3 w-16" />
+                                <Skeleton className="h-3.5 w-full" />
+                                <Skeleton className="h-3.5 w-4/5" />
+                            </div>
+
+                            {/* Audio Recording Card Skeleton */}
+                            <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+                                <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-2">
+                                        <Skeleton className="h-4 w-28" />
+                                        <Skeleton className="h-5 w-20 rounded-md" />
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <Skeleton className="h-7 w-28 rounded-md" />
+                                        <Skeleton className="h-7 w-20 rounded-md" />
+                                    </div>
+                                </div>
+                                <Skeleton className="h-20 w-full rounded-xl" />
+                                <div className="flex items-center justify-between">
+                                    <Skeleton className="h-3.5 w-20" />
+                                    <div className="flex items-center gap-2">
+                                        <Skeleton className="h-7 w-7 rounded-full" />
+                                        <Skeleton className="h-9 w-9 rounded-full" />
+                                        <Skeleton className="h-7 w-7 rounded-full" />
+                                    </div>
+                                    <Skeleton className="h-7 w-10 rounded-md" />
+                                </div>
+                            </div>
+
+                            {/* Call Cost Card Skeleton */}
+                            <div className="rounded-xl border border-border bg-card p-4 space-y-2.5">
+                                <div className="flex items-center justify-between">
+                                    <Skeleton className="h-3.5 w-20" />
+                                    <Skeleton className="h-5 w-24 rounded-full" />
+                                </div>
+                                <div className="grid grid-cols-3 gap-4 pt-1">
+                                    <Skeleton className="h-8 w-full rounded-md" />
+                                    <Skeleton className="h-8 w-full rounded-md" />
+                                    <Skeleton className="h-8 w-full rounded-md" />
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                {/* Right Transcript Rail Skeleton */}
-                <div className="hidden lg:block w-[420px] shrink-0 border-l border-border p-5 space-y-4">
-                    <div className="flex items-center justify-between">
-                        <Skeleton className="h-4 w-28" />
-                        <Skeleton className="h-7 w-20 rounded-md" />
+                {/* Right Call Transcript Rail Skeleton */}
+                <div className="hidden lg:flex lg:w-[380px] xl:w-[420px] shrink-0 border-l border-border flex-col bg-background">
+                    <div className="p-4 border-b border-border space-y-3">
+                        <div className="flex items-center justify-between">
+                            <Skeleton className="h-4 w-28" />
+                            <div className="flex items-center gap-1.5">
+                                <Skeleton className="h-7 w-7 rounded-md" />
+                                <Skeleton className="h-7 w-7 rounded-md" />
+                            </div>
+                        </div>
+                        <Skeleton className="h-8 w-full rounded-lg" />
                     </div>
-                    <div className="space-y-3 pt-2">
+                    <div className="flex-1 p-4 space-y-4 overflow-hidden">
                         <div className="space-y-1.5 max-w-[85%]">
                             <Skeleton className="h-3 w-12" />
-                            <Skeleton className="h-14 w-64 rounded-xl" />
+                            <Skeleton className="h-16 w-64 rounded-xl" />
                         </div>
                         <div className="space-y-1.5 max-w-[85%] ml-auto flex flex-col items-end">
                             <Skeleton className="h-3 w-12" />
-                            <Skeleton className="h-10 w-48 rounded-xl" />
+                            <Skeleton className="h-10 w-40 rounded-xl" />
                         </div>
                         <div className="space-y-1.5 max-w-[85%]">
                             <Skeleton className="h-3 w-12" />
-                            <Skeleton className="h-16 w-72 rounded-xl" />
+                            <Skeleton className="h-14 w-60 rounded-xl" />
                         </div>
                         <div className="space-y-1.5 max-w-[85%] ml-auto flex flex-col items-end">
                             <Skeleton className="h-3 w-12" />
-                            <Skeleton className="h-12 w-56 rounded-xl" />
+                            <Skeleton className="h-12 w-48 rounded-xl" />
                         </div>
                     </div>
                 </div>
@@ -1692,37 +1780,27 @@ export function RunDetailContent({
                     <div className="shrink-0 border-b border-border bg-background">
                         <div className="mx-auto w-full max-w-4xl px-6 py-4 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between text-left">
                             <div className="space-y-1.5 min-w-0">
-                                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            if (onBack) {
-                                                onBack();
-                                            } else if (typeof window !== "undefined" && window.history.length > 1) {
-                                                router.back();
-                                            } else {
-                                                router.push("/runs");
-                                            }
-                                        }}
-                                        className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
-                                    >
-                                        ← Back
-                                    </button>
+                                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                                     {onBack ? (
                                         <button
                                             type="button"
                                             onClick={onBack}
-                                            className="hover:text-foreground transition-colors cursor-pointer"
+                                            className="group inline-flex items-center gap-1 rounded-lg border border-border/80 bg-muted/40 hover:bg-muted px-2.5 py-1 text-xs font-medium text-foreground transition-all cursor-pointer"
                                         >
+                                            <ChevronLeft className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground group-hover:-translate-x-0.5 transition-transform" />
                                             Call History
                                         </button>
                                     ) : (
-                                        <Link href="/runs" className="hover:text-foreground transition-colors">
+                                        <Link
+                                            href="/runs"
+                                            className="group inline-flex items-center gap-1 rounded-lg border border-border/80 bg-muted/40 hover:bg-muted px-2.5 py-1 text-xs font-medium text-foreground transition-all"
+                                        >
+                                            <ChevronLeft className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground group-hover:-translate-x-0.5 transition-transform" />
                                             Call History
                                         </Link>
                                     )}
-                                    <span>/</span>
-                                    <span className="tabular-nums text-foreground font-medium">#{runId}</span>
+                                    <span className="text-border">/</span>
+                                    <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-mono tabular-nums text-foreground font-medium">#{runId}</span>
                                     <span className="text-border">·</span>
                                     <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                                         <span className={`h-1.5 w-1.5 rounded-full ${isTextChatRun ? 'bg-sky-500' : getDispositionBadge(callDisp).dotClass}`} />

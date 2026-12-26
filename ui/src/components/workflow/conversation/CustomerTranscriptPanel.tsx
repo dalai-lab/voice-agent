@@ -432,7 +432,7 @@ export function CustomerTranscriptPanel({
                     if (activeMessageId) setAutoScrollPaused(true);
                 }}
                 className={cn(
-                    "relative flex-1 overflow-y-auto bg-background",
+                    "relative flex-1 overflow-y-auto bg-muted/25 dark:bg-muted/10",
                     compact ? "px-3 py-3 space-y-2" : "px-4 py-4 space-y-3"
                 )}
             >
@@ -535,8 +535,8 @@ export function CustomerTranscriptPanel({
                                         isActive
                                             ? "ring-2 ring-orange-500/80 bg-orange-500/15 text-foreground shadow-sm"
                                             : isAgent
-                                                ? "rounded-tl-xs bg-muted/70 text-foreground"
-                                                : "rounded-tr-xs bg-orange-500/10 border border-orange-500/20 text-foreground"
+                                                ? "rounded-tl-xs bg-card border border-border/80 text-foreground shadow-2xs"
+                                                : "rounded-tr-xs bg-orange-500/[0.12] border border-orange-500/30 text-foreground shadow-2xs dark:bg-orange-500/15 dark:border-orange-500/30"
                                     }`}
                                 >
                                     <p className="break-words">{renderHighlightedText(msg.text, isAgent)}</p>

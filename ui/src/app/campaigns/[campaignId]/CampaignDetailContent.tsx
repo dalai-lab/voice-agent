@@ -7,6 +7,7 @@ import {
     BarChart3,
     Bot,
     CalendarIcon,
+    ChevronLeft,
     Clock,
     Copy,
     Download,
@@ -56,12 +57,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Separator } from '@/components/ui/separator';
+import { Skeleton } from '@/components/ui/skeleton';
 import { CampaignContacts, CampaignRuns } from '@/components/workflow-runs';
 import { CampaignEditSheet } from '@/components/campaigns/CampaignEditSheet';
 import { useOrgConfig } from '@/context/OrgConfigContext';
 import { useTalkarCustomer } from '@/context/TalkarCustomerContext';
 import { useOrganizationTimezone } from '@/hooks/useOrganizationTimezone';
 import { useAuth } from '@/lib/auth';
+import { buildCampaignTitle, useDocumentTitle } from '@/lib/pageTitle';
 import { parseCsvPreview, type CsvPreviewData } from '@/lib/csvPreview';
 import { openCampaignExecutivePdfReport } from '@/lib/campaignPdfReport';
 import { formatDate, formatDateTime } from '@/lib/dateTime';
@@ -159,6 +162,14 @@ export function CampaignDetailContent({
     const [isLoadingCampaign, setIsLoadingCampaign] = useState(!initialCachedCampaign);
     const hasCachedCampaignRef = useRef(Boolean(initialCachedCampaign));
     const [mainView, setMainView] = useState<'calls' | 'contacts' | 'analytics'>('calls');
+    useDocumentTitle(
+        buildCampaignTitle({
+            campaignId: campaign?.id ?? (Number.isFinite(campaignId) ? campaignId : null),
+            name: campaign?.name,
+            state: campaign?.state,
+            tab: mainView,
+        })
+    );
     const [tableSplitOpen, setTableSplitOpen] = useState(false);
     const [infoPopoverOpen, setInfoPopoverOpen] = useState(false);
     const isSidebarAutoHidden = tableSplitOpen && mainView !== 'analytics';
@@ -572,19 +583,71 @@ export function CampaignDetailContent({
 
     if (isLoadingCampaign) {
         return (
-            <div className="w-full min-h-[calc(100vh-80px)] flex flex-col px-4 sm:px-6 lg:px-10 py-6 space-y-6">
-                <div className="h-16 rounded-lg bg-muted/60 animate-pulse" />
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 flex-1">
-                    <div className="lg:col-span-2 min-h-[420px] rounded-lg bg-muted/60 animate-pulse" />
-                    <div className="min-h-[420px] rounded-lg bg-muted/60 animate-pulse" />
+            <div className="w-full px-4 sm:px-6 lg:px-10 py-8 space-y-6 bg-background text-foreground">
+                {/* Top Bar Skeleton */}
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border pb-5">
+                    <div className="space-y-2">
+                        <Skeleton className="h-7 w-24 rounded-lg" />
+                        <div className="flex items-center gap-3">
+                            <Skeleton className="h-7 w-56" />
+                            <Skeleton className="h-5 w-20 rounded-full" />
+                        </div>
+                        <Skeleton className="h-3 w-36" />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Skeleton className="h-9 w-24 rounded-lg" />
+                        <Skeleton className="h-9 w-20 rounded-lg" />
+                        <Skeleton className="h-9 w-24 rounded-lg" />
+                        <Skeleton className="h-9 w-9 rounded-lg" />
+                    </div>
                 </div>
-                <div className="mt-auto sticky bottom-4 z-30 flex justify-center pointer-events-none pt-1">
-                    <div className="rounded-xl border border-border bg-card/95 ring-1 ring-black/5 shadow-[0_14px_38px_-6px_rgba(15,23,42,0.22),0_4px_12px_-2px_rgba(15,23,42,0.08)] dark:border-zinc-700/90 dark:bg-zinc-900/95 dark:ring-white/10 px-2.5 py-2 flex items-center gap-2">
-                        <div className="h-6 w-20 rounded-md bg-muted/70 animate-pulse" />
-                        <div className="h-6 w-20 rounded-md bg-muted/70 animate-pulse" />
-                        <div className="h-6 w-16 rounded-md bg-muted/70 animate-pulse" />
-                        <div className="h-7 w-16 rounded-lg bg-muted/70 animate-pulse" />
-                        <div className="h-7 w-20 rounded-lg bg-muted/70 animate-pulse" />
+
+                {/* Progress & 4-Stat Strip */}
+                <div className="rounded-xl border border-border bg-card p-5 space-y-4">
+                    <div className="flex items-center justify-between">
+                        <Skeleton className="h-4 w-44" />
+                        <Skeleton className="h-4 w-12" />
+                    </div>
+                    <Skeleton className="h-2 w-full rounded-full" />
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                        {[1, 2, 3, 4].map((i) => (
+                            <div key={i} className="rounded-lg border border-border/60 p-3 space-y-1.5">
+                                <Skeleton className="h-3 w-20" />
+                                <Skeleton className="h-5 w-14" />
+                            </div>
+                        ))}
+                    </div>
+                </div>
+
+                {/* Tabs Skeleton */}
+                <div className="border-b border-border flex items-center gap-6 pb-2.5">
+                    <Skeleton className="h-4 w-24" />
+                    <Skeleton className="h-4 w-20" />
+                    <Skeleton className="h-4 w-36" />
+                </div>
+
+                {/* Call History Table Skeleton */}
+                <div className="rounded-lg border border-border bg-card overflow-hidden">
+                    <div className="bg-muted/20 border-b border-border px-4 py-3 grid grid-cols-12 gap-3">
+                        <Skeleton className="h-3 col-span-3" />
+                        <Skeleton className="h-3 col-span-3" />
+                        <Skeleton className="h-3 col-span-2" />
+                        <Skeleton className="h-3 col-span-2" />
+                        <Skeleton className="h-3 col-span-2" />
+                    </div>
+                    <div className="divide-y divide-border/50">
+                        {Array.from({ length: 8 }, (_, idx) => idx + 1).map((i) => (
+                            <div key={i} className="px-4 py-3 flex items-center justify-between gap-4">
+                                <div className="space-y-1.5 flex-1 max-w-[220px]">
+                                    <Skeleton className="h-3.5 w-32" />
+                                    <Skeleton className="h-2.5 w-24" />
+                                </div>
+                                <Skeleton className="h-3.5 w-24" />
+                                <Skeleton className="h-3.5 w-12" />
+                                <Skeleton className="h-3.5 w-12 hidden sm:block" />
+                                <Skeleton className="h-3 w-16" />
+                            </div>
+                        ))}
                     </div>
                 </div>
             </div>
@@ -679,9 +742,9 @@ export function CampaignDetailContent({
                     <button
                         type="button"
                         onClick={() => (onBack ? onBack() : router.push('/campaigns'))}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                        className="group inline-flex items-center gap-1 rounded-lg border border-border/80 bg-muted/40 hover:bg-muted px-2.5 py-1 text-xs font-medium text-foreground transition-all cursor-pointer"
                     >
-                        <ArrowLeft className="h-3.5 w-3.5" />
+                        <ChevronLeft className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground group-hover:-translate-x-0.5 transition-transform" />
                         Campaigns
                     </button>
                     <div className="flex flex-wrap items-center gap-3">

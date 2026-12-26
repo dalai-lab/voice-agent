@@ -1,12 +1,14 @@
 'use client';
 
-import React, { createContext, lazy, Suspense, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 
 import SpinLoader from '@/components/SpinLoader';
 import logger from '@/lib/logger';
 import { getSwrCache, setSwrCache } from '@/lib/swrCache';
 
 import type { AuthUser } from '../types';
+import { LocalProviderWrapper } from './LocalProviderWrapper';
+import { StackProviderWrapper } from './StackProviderWrapper';
 
 // Shared context type for both Stack and Local providers
 export interface AuthContextType {
@@ -24,19 +26,6 @@ export interface AuthContextType {
 }
 
 export const AuthContext = createContext<AuthContextType | null>(null);
-
-// Lazy load provider wrappers only when needed
-const StackProviderWrapper = lazy(() =>
-  import('./StackProviderWrapper').then(module => ({
-    default: module.StackProviderWrapper
-  }))
-);
-
-const LocalProviderWrapper = lazy(() =>
-  import('./LocalProviderWrapper').then(module => ({
-    default: module.LocalProviderWrapper
-  }))
-);
 
 const LoadingFallback = (
   <SpinLoader />
@@ -97,24 +86,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return LoadingFallback;
     }
     return (
-      <Suspense fallback={LoadingFallback}>
-        <StackProviderWrapper
-          projectId={config.stack.projectId}
-          publishableClientKey={config.stack.publishableClientKey}
-        >
-          {children}
-        </StackProviderWrapper>
-      </Suspense>
+      <StackProviderWrapper
+        projectId={config.stack.projectId}
+        publishableClientKey={config.stack.publishableClientKey}
+      >
+        {children}
+      </StackProviderWrapper>
     );
   }
 
   // For local/OSS provider
   return (
-    <Suspense fallback={LoadingFallback}>
-      <LocalProviderWrapper>
-        {children}
-      </LocalProviderWrapper>
-    </Suspense>
+    <LocalProviderWrapper>
+      {children}
+    </LocalProviderWrapper>
   );
 }
 

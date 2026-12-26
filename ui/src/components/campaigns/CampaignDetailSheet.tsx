@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { CampaignDetailContent } from "@/app/campaigns/[campaignId]/CampaignDetailContent";
 import { useSidebar } from "@/components/ui/sidebar";
@@ -20,34 +21,38 @@ export function CampaignDetailSheet({
     const { state, isMobile } = useSidebar();
     const [visible, setVisible] = useState(false);
     const pushedHashRef = useRef(false);
+    const closingRef = useRef(false);
     const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const triggerFadeOutClose = useCallback(() => {
+        if (closingRef.current) return;
+        closingRef.current = true;
         setVisible(false);
         if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
         closeTimerRef.current = setTimeout(() => {
+            closingRef.current = false;
             onOpenChange(false);
         }, 150);
     }, [onOpenChange]);
 
-    // Push hash (#campaign=<id>) without changing pathname so Next.js never unmounts /campaigns
+    // Apple-style horizontal slide-in on open & push hash (#campaign=<id>) without unmounting /campaigns
     useEffect(() => {
         if (open && campaignId) {
+            closingRef.current = false;
             if (closeTimerRef.current) {
                 clearTimeout(closeTimerRef.current);
                 closeTimerRef.current = null;
             }
             if (typeof window !== "undefined") {
                 const targetHash = `#campaign=${campaignId}`;
-                const nextState = { ...(window.history.state ?? {}), talkarCampaignOverlay: true };
                 const targetUrl = `${window.location.pathname}${window.location.search}${targetHash}`;
                 if (window.location.hash === targetHash) {
                     pushedHashRef.current = true;
                 } else if (!pushedHashRef.current) {
-                    window.history.pushState(nextState, "", targetUrl);
+                    window.History.prototype.pushState.call(window.history, null, "", targetUrl);
                     pushedHashRef.current = true;
                 } else {
-                    window.history.replaceState(nextState, "", targetUrl);
+                    window.History.prototype.replaceState.call(window.history, null, "", targetUrl);
                 }
             }
             const raf = requestAnimationFrame(() => setVisible(true));
@@ -58,7 +63,7 @@ export function CampaignDetailSheet({
         }
     }, [open, campaignId]);
 
-    // Browser Back button pops #campaign=<id> -> close overlay smoothly
+    // Browser Back button pops #campaign=<id> -> fade out smoothly
     useEffect(() => {
         if (!open) return;
         const onPopState = () => {
@@ -103,27 +108,30 @@ export function CampaignDetailSheet({
         return () => window.removeEventListener("keydown", onKeyDown);
     }, [open, handleClose]);
 
-    if (!open || !campaignId) return null;
+    if (!open || !campaignId || typeof document === "undefined") return null;
 
     const leftOffset = isMobile
         ? "0px"
         : state === "collapsed"
-            ? "var(--sidebar-width-icon)"
-            : "var(--sidebar-width)";
+            ? "2.75rem"
+            : "14.25rem";
 
-    return (
+    return createPortal(
         <div
             style={{ left: leftOffset }}
             className={cn(
-                "fixed top-0 right-0 bottom-0 z-30 bg-background border-l border-border/60 overflow-y-auto transition-opacity duration-150 ease-out",
+                "fixed top-0 right-0 bottom-0 z-30 bg-background border-l border-border/70 overflow-y-auto transition-opacity duration-150 ease-out",
                 visible ? "opacity-100" : "opacity-0 pointer-events-none"
             )}
         >
-            <CampaignDetailContent
-                key={campaignId}
-                campaignIdProp={campaignId}
-                onBack={handleClose}
-            />
-        </div>
+            <Suspense fallback={<div className="p-6" />}>
+                <CampaignDetailContent
+                    key={campaignId}
+                    campaignIdProp={campaignId}
+                    onBack={handleClose}
+                />
+            </Suspense>
+        </div>,
+        document.body
     );
 }

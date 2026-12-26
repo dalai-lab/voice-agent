@@ -164,20 +164,10 @@ export function CampaignContacts({
     const outcomeHelpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [expandedRowIdx, setExpandedRowIdx] = useState<number | null>(null);
     const [inspectedRun, setInspectedRun] = useState<WorkflowRunResponseSchema | null>(null);
-    const sidebar = useOptionalSidebar();
-    const sidebarCollapsed = sidebar?.state === "collapsed";
-    const [splitView, setSplitView] = useState(() => sidebarCollapsed);
-    const [splitMounted, setSplitMounted] = useState(() => sidebarCollapsed);
-    const [splitOpenAnim, setSplitOpenAnim] = useState(() => sidebarCollapsed);
+    const [splitView, setSplitView] = useState(true);
+    const [splitMounted, setSplitMounted] = useState(true);
+    const [splitOpenAnim, setSplitOpenAnim] = useState(true);
     const [splitRunId, setSplitRunId] = useState<number | null>(null);
-    const prevSidebarCollapsedRef = React.useRef<boolean>(sidebarCollapsed);
-
-    useEffect(() => {
-        if (prevSidebarCollapsedRef.current !== sidebarCollapsed) {
-            prevSidebarCollapsedRef.current = sidebarCollapsed;
-            setSplitView(sidebarCollapsed);
-        }
-    }, [sidebarCollapsed]);
 
     useEffect(() => {
         onSplitChange?.(splitView);

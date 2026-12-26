@@ -8,6 +8,7 @@ import { client } from "@/client/client.gen";
 import { WorkflowRunResponseSchema } from "@/client/types.gen";
 import { WorkflowRunsTable } from "@/components/workflow-runs";
 import { useAuth } from "@/lib/auth";
+import { buildAgentTitle, useDocumentTitle } from "@/lib/pageTitle";
 import { PhoneCall } from "lucide-react";
 import { ToolLogoBadge } from "@/components/workflow/conversation/toolVisuals";
 import { PhoneCallDialog } from "@/app/workflow/[workflowId]/components/PhoneCallDialog";
@@ -54,6 +55,7 @@ export default function CustomerAgentDetailPage() {
     const agentId = Number(params.id);
 
     const [agent, setAgent] = useState<CustomerAgentOverview | null>(null);
+    useDocumentTitle(buildAgentTitle({ agentId, name: agent?.name }));
     const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
     const [isPhoneCallOpen, setIsPhoneCallOpen] = useState(false);
     const [overviewLoading, setOverviewLoading] = useState(true);

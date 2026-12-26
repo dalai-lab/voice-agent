@@ -439,83 +439,97 @@ export function RunSplitPane({
     const barsBot = splitPeaks.bot ?? FALLBACK_PEAKS;
 
     return (
-        <aside className="flex w-full xl:w-[450px] 2xl:w-[500px] h-[calc(100vh-90px)] rounded-xl border border-border bg-card flex-col overflow-hidden shadow-xs">
-            {/* Compact Header with Step ↑/↓ + Open Full + Close */}
-            <div className="shrink-0 px-4 py-2.5 border-b border-border flex items-center justify-between gap-2 bg-muted/20">
-                <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-foreground tabular-nums truncate">{phone}</span>
-                        {contactName && <span className="text-xs text-muted-foreground truncate">· {contactName}</span>}
-                        <span className="text-[11px] font-mono text-muted-foreground">#{run.id}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-0.5">
-                        <span className="inline-flex items-center gap-1.5 text-foreground/85 font-medium">
-                            <span className={`h-1.5 w-1.5 rounded-full ${badge.dotClass}`} />
-                            {badge.label}
+        <aside className="flex w-full h-[calc(100vh-90px)] rounded-xl border border-border bg-card flex-col overflow-hidden shadow-xs">
+            {/* Clean 2-Row Header: Title + Actions on Row 1, Single-Line Status + Timestamp on Row 2 */}
+            <div className="shrink-0 px-3.5 py-2.5 border-b border-border bg-muted/15 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex items-center gap-2">
+                        <span className="text-sm font-semibold text-foreground tabular-nums truncate">
+                            {phone}
                         </span>
-                        <span>·</span>
-                        <span className="tabular-nums">{formatDateTime(run.created_at, organizationTimezone)}</span>
+                        <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
+                            #{run.id}
+                        </span>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                        {onStep && (
+                            <div className="inline-flex items-center rounded-md border border-border/70 bg-background p-0.5">
+                                <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className="h-6 w-6 text-muted-foreground hover:text-foreground cursor-pointer"
+                                    disabled={!canPrev}
+                                    onClick={() => onStep(-1)}
+                                    title="Previous call (↑)"
+                                >
+                                    <ChevronUp className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className="h-6 w-6 text-muted-foreground hover:text-foreground cursor-pointer"
+                                    disabled={!canNext}
+                                    onClick={() => onStep(1)}
+                                    title="Next call (↓)"
+                                >
+                                    <ChevronDown className="h-3.5 w-3.5" />
+                                </Button>
+                            </div>
+                        )}
+                        <div className="inline-flex items-center rounded-md border border-border/70 bg-background p-0.5">
+                            <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-6 w-6 text-muted-foreground hover:text-foreground cursor-pointer"
+                                title="Open full call view"
+                                onClick={() => {
+                                    if (isPlaying || currentTime > 0) {
+                                        setAudioHandoff({ runId: run.id, currentTime, isPlaying, ts: Date.now() });
+                                        pauseAll();
+                                    }
+                                    onOpenFull(run);
+                                }}
+                            >
+                                <ArrowUpRight className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-6 w-6 text-muted-foreground hover:text-foreground cursor-pointer"
+                                title="Close split view"
+                                onClick={() => {
+                                    pauseAll();
+                                    onClose();
+                                }}
+                            >
+                                <X className="h-3.5 w-3.5" />
+                            </Button>
+                        </div>
                     </div>
                 </div>
 
-                <div className="flex items-center gap-0.5 shrink-0">
-                    {onStep && (
+                <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground whitespace-nowrap overflow-hidden">
+                    <span className="inline-flex items-center gap-1.5 text-foreground/90 font-medium shrink-0">
+                        <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${badge.dotClass}`} />
+                        {badge.label}
+                    </span>
+                    <span className="text-border shrink-0">·</span>
+                    <span className="tabular-nums truncate">
+                        {formatDateTime(run.created_at, organizationTimezone)}
+                    </span>
+                    {contactName && (
                         <>
-                            <Button
-                                size="icon"
-                                variant="ghost"
-                                className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
-                                disabled={!canPrev}
-                                onClick={() => onStep(-1)}
-                                title="Previous call (↑)"
-                            >
-                                <ChevronUp className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                                size="icon"
-                                variant="ghost"
-                                className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
-                                disabled={!canNext}
-                                onClick={() => onStep(1)}
-                                title="Next call (↓)"
-                            >
-                                <ChevronDown className="h-3.5 w-3.5" />
-                            </Button>
+                            <span className="text-border shrink-0">·</span>
+                            <span className="truncate text-foreground/75">{contactName}</span>
                         </>
                     )}
-                    <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
-                        title="Open full call view"
-                        onClick={() => {
-                            if (isPlaying || currentTime > 0) {
-                                setAudioHandoff({ runId: run.id, currentTime, isPlaying, ts: Date.now() });
-                                pauseAll();
-                            }
-                            onOpenFull(run);
-                        }}
-                    >
-                        <ArrowUpRight className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
-                        title="Close split view"
-                        onClick={() => {
-                            pauseAll();
-                            onClose();
-                        }}
-                    >
-                        <X className="h-3.5 w-3.5" />
-                    </Button>
                 </div>
             </div>
 
-            {/* Recording Waveform */}
+            {/* Unified Modern Audio Player */}
             {hasAnyRecording && (
-                <div className="shrink-0 px-4 py-2.5 border-b border-border space-y-2">
+                <div className="shrink-0 px-3.5 py-2.5 border-b border-border space-y-2 bg-background">
                     {hasSplitTracks ? (
                         <>
                             <audio ref={userAudioRef} src={splitSignedUrls.user || undefined} preload="metadata" onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d) && d > duration) setDuration(d); }} />
@@ -525,18 +539,100 @@ export function RunSplitPane({
                         <audio ref={singleAudioRef} src={singleSignedUrl || undefined} preload="metadata" onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d) && d > 0) setDuration(d); }} />
                     )}
 
+                    {/* Row 1: Play + Waveform + Timestamp */}
+                    <div className="flex items-center gap-2.5">
+                        <button
+                            type="button"
+                            onClick={togglePlayback}
+                            disabled={!canPlay}
+                            className="h-8 w-8 shrink-0 rounded-full flex items-center justify-center bg-orange-500 hover:bg-orange-600 text-white disabled:opacity-40 transition-colors cursor-pointer"
+                            title={isPlaying ? "Pause" : "Play"}
+                        >
+                            {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
+                        </button>
+
+                        <div
+                            ref={timelineRef}
+                            onClick={handleSeekTimeline}
+                            className={cn(
+                                "relative flex-1 min-w-0 overflow-hidden rounded-lg bg-muted/35 select-none transition-colors",
+                                hasSplitTracks ? "h-10" : "h-8",
+                                canPlay ? "cursor-pointer hover:bg-muted/50" : "opacity-60 cursor-not-allowed"
+                            )}
+                        >
+                            <div className="absolute left-2 right-2 top-1/2 h-px bg-border/50" />
+                            {hasSplitTracks ? (
+                                <>
+                                    <div className={cn("absolute left-2 right-2 top-1 h-3.5 flex items-end gap-[2px]", playbackMode === "bot" && "opacity-25")}>
+                                        {barsUser.map((p, i) => (
+                                            <span key={i} className={cn("flex-1 rounded-full min-h-[2px]", i / (barsUser.length - 1) <= progress && progress > 0 ? "bg-blue-500" : "bg-blue-500/30")} style={{ height: `${Math.round(p * 100)}%` }} />
+                                        ))}
+                                    </div>
+                                    <div className={cn("absolute left-2 right-2 bottom-1 h-3.5 flex items-start gap-[2px]", playbackMode === "user" && "opacity-25")}>
+                                        {barsBot.map((p, i) => (
+                                            <span key={i} className={cn("flex-1 rounded-full min-h-[2px]", i / (barsBot.length - 1) <= progress && progress > 0 ? "bg-orange-500" : "bg-orange-500/30")} style={{ height: `${Math.round(p * 100)}%` }} />
+                                        ))}
+                                    </div>
+                                </>
+                            ) : (
+                                <div className="absolute inset-x-2 inset-y-1.5 flex items-center gap-[2px]">
+                                    {singlePeaks.map((p, i) => (
+                                        <span key={i} className={cn("flex-1 rounded-full min-h-[2px]", i / (singlePeaks.length - 1) <= progress && progress > 0 ? "bg-orange-500" : "bg-orange-500/30")} style={{ height: `${Math.round(p * 100)}%` }} />
+                                    ))}
+                                </div>
+                            )}
+                            {canPlay && (
+                                <div className="pointer-events-none absolute inset-x-2 inset-y-1 z-10">
+                                    <div className="absolute top-0 bottom-0 w-0.5 bg-orange-500" style={{ left: `${progress * 100}%` }} />
+                                </div>
+                            )}
+                            {isAudioLoading && (
+                                <div className="absolute inset-0 z-20 flex items-center justify-center bg-background/75 text-[11px] text-muted-foreground gap-1.5">
+                                    <Loader2 className="w-3 h-3 animate-spin text-orange-500" />
+                                </div>
+                            )}
+                        </div>
+
+                        <span className="shrink-0 text-[11px] font-sans tabular-nums text-muted-foreground whitespace-nowrap">
+                            <span className="text-foreground font-medium">{formatPlayerTime(currentTime)}</span>
+                            <span className="mx-0.5 opacity-60">/</span>
+                            {formatPlayerTime(duration)}
+                        </span>
+                    </div>
+
+                    {/* Row 2: Skip + Track Switcher + Share */}
                     <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Recording</span>
                         <div className="flex items-center gap-1.5">
+                            <div className="inline-flex items-center rounded-md border border-border/60 bg-muted/25 p-0.5">
+                                <button
+                                    type="button"
+                                    onClick={() => handleSeek(currentTime - 10)}
+                                    disabled={!canPlay}
+                                    className="h-5 w-5 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background disabled:opacity-40 cursor-pointer"
+                                    title="Rewind 10s"
+                                >
+                                    <RotateCcw className="h-3 w-3" />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => handleSeek(currentTime + 10)}
+                                    disabled={!canPlay}
+                                    className="h-5 w-5 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background disabled:opacity-40 cursor-pointer"
+                                    title="Forward 10s"
+                                >
+                                    <RotateCw className="h-3 w-3" />
+                                </button>
+                            </div>
+
                             {hasSplitTracks && (
-                                <div className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 p-0.5 text-[10px]">
+                                <div className="inline-flex items-center rounded-md border border-border/60 bg-muted/25 p-0.5 text-[10px]">
                                     {(["both", "user", "bot"] as TrackMode[]).map((mode) => (
                                         <button
                                             key={mode}
                                             type="button"
                                             onClick={() => setPlaybackMode(mode)}
                                             className={cn(
-                                                "px-1.5 py-0.5 rounded font-medium cursor-pointer",
+                                                "px-1.5 py-0.5 rounded font-medium cursor-pointer transition-colors",
                                                 playbackMode === mode ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
                                             )}
                                         >
@@ -545,78 +641,18 @@ export function RunSplitPane({
                                     ))}
                                 </div>
                             )}
-
-                            <RecordingShareMenu
-                                runId={run.id}
-                                workflowId={run.workflow_id}
-                                fullAudioUrl={resolvedRecordingUrl || singleSignedUrl}
-                                userAudioUrl={splitSignedUrls.user || resolvedUserUrl}
-                                botAudioUrl={splitSignedUrls.bot || resolvedBotUrl}
-                                playbackMode={playbackMode}
-                                contactLabel={contactName ? `${contactName} (${phone})` : phone}
-                                outcomeLabel={badge.label}
-                            />
                         </div>
-                    </div>
 
-                    <div
-                        ref={timelineRef}
-                        onClick={handleSeekTimeline}
-                        className={cn(
-                            "relative w-full overflow-hidden rounded-lg border border-border/80 bg-muted/25 select-none",
-                            hasSplitTracks ? "h-14" : "h-10",
-                            canPlay ? "cursor-pointer hover:border-orange-500/40" : "opacity-60 cursor-not-allowed"
-                        )}
-                    >
-                        <div className="absolute left-2.5 right-2.5 top-1/2 h-px bg-border/60" />
-                        {hasSplitTracks ? (
-                            <>
-                                <div className={cn("absolute left-2.5 right-2.5 top-1 h-5 flex items-end gap-[2px]", playbackMode === "bot" && "opacity-25")}>
-                                    {barsUser.map((p, i) => (
-                                        <span key={i} className={cn("flex-1 rounded-full min-h-[2px]", i / (barsUser.length - 1) <= progress && progress > 0 ? "bg-blue-500" : "bg-blue-500/30")} style={{ height: `${Math.round(p * 100)}%` }} />
-                                    ))}
-                                </div>
-                                <div className={cn("absolute left-2.5 right-2.5 bottom-1 h-5 flex items-start gap-[2px]", playbackMode === "user" && "opacity-25")}>
-                                    {barsBot.map((p, i) => (
-                                        <span key={i} className={cn("flex-1 rounded-full min-h-[2px]", i / (barsBot.length - 1) <= progress && progress > 0 ? "bg-orange-500" : "bg-orange-500/30")} style={{ height: `${Math.round(p * 100)}%` }} />
-                                    ))}
-                                </div>
-                            </>
-                        ) : (
-                            <div className="absolute inset-x-2.5 inset-y-1.5 flex items-center gap-[2px]">
-                                {singlePeaks.map((p, i) => (
-                                    <span key={i} className={cn("flex-1 rounded-full min-h-[2px]", i / (singlePeaks.length - 1) <= progress && progress > 0 ? "bg-orange-500" : "bg-orange-500/30")} style={{ height: `${Math.round(p * 100)}%` }} />
-                                ))}
-                            </div>
-                        )}
-                        {canPlay && (
-                            <div className="pointer-events-none absolute inset-x-2.5 inset-y-1 z-10">
-                                <div className="absolute top-0 bottom-0 w-0.5 bg-orange-500" style={{ left: `${progress * 100}%` }} />
-                            </div>
-                        )}
-                        {isAudioLoading && (
-                            <div className="absolute inset-0 z-20 flex items-center justify-center bg-background/75 text-[11px] text-muted-foreground gap-1.5">
-                                <Loader2 className="w-3 h-3 animate-spin text-orange-500" />
-                                <span>Loading</span>
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
-                            <span className="text-foreground font-medium">{formatPlayerTime(currentTime)}</span> / {formatPlayerTime(duration)}
-                        </span>
-                        <div className="flex items-center gap-1">
-                            <button type="button" onClick={() => handleSeek(currentTime - 10)} disabled={!canPlay} className="h-6 w-6 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-40 cursor-pointer">
-                                <RotateCcw className="h-3 w-3" />
-                            </button>
-                            <button type="button" onClick={togglePlayback} disabled={!canPlay} className="h-7 w-7 rounded-full flex items-center justify-center bg-orange-500 hover:bg-orange-600 text-white disabled:opacity-40 cursor-pointer">
-                                {isPlaying ? <Pause className="w-3 h-3 fill-current" /> : <Play className="w-3 h-3 fill-current ml-0.5" />}
-                            </button>
-                            <button type="button" onClick={() => handleSeek(currentTime + 10)} disabled={!canPlay} className="h-6 w-6 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-40 cursor-pointer">
-                                <RotateCw className="h-3 w-3" />
-                            </button>
-                        </div>
+                        <RecordingShareMenu
+                            runId={run.id}
+                            workflowId={run.workflow_id}
+                            fullAudioUrl={resolvedRecordingUrl || singleSignedUrl}
+                            userAudioUrl={splitSignedUrls.user || resolvedUserUrl}
+                            botAudioUrl={splitSignedUrls.bot || resolvedBotUrl}
+                            playbackMode={playbackMode}
+                            contactLabel={contactName ? `${contactName} (${phone})` : phone}
+                            outcomeLabel={badge.label}
+                        />
                     </div>
                 </div>
             )}

@@ -498,71 +498,18 @@ export function CampaignSplitPane({
                 </div>
             </div>
 
-            {/* Progress & Contact Breakdown */}
-            <div className="shrink-0 px-4 py-2.5 border-b border-border space-y-2.5 bg-muted/5">
-                <div className="space-y-1">
-                    <div className="flex items-center justify-between text-xs tabular-nums">
-                        <span className="text-muted-foreground">
-                            Contacts Resolved:{" "}
-                            <strong className="text-foreground font-semibold">
-                                {totalContacts > 0 ? `${resolvedContacts} / ${totalContacts}` : `${effectiveCampaign.executed_count ?? 0} / ${totalDials}`}
-                            </strong>
+            {/* Compact Progress, Inline Breakdown & Actions */}
+            <div className="shrink-0 px-4 py-2.5 border-b border-border space-y-2 bg-muted/5">
+                <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-baseline gap-1.5 text-xs tabular-nums min-w-0">
+                        <span className="font-semibold text-foreground">
+                            {totalContacts > 0 ? `${resolvedContacts} / ${totalContacts}` : `${effectiveCampaign.executed_count ?? 0} / ${totalDials}`}
                         </span>
-                        <span className="font-semibold text-foreground">{contactPercent}%</span>
+                        <span className="text-muted-foreground">resolved</span>
+                        <span className="text-[11px] font-medium text-muted-foreground">({contactPercent}%)</span>
                     </div>
-                    <div className="w-full bg-muted h-1.5 rounded-full overflow-hidden">
-                        <div
-                            className={`h-full rounded-full transition-all duration-500 ${
-                                effectiveCampaign.state === "completed"
-                                    ? "bg-emerald-500"
-                                    : effectiveCampaign.state === "paused"
-                                        ? "bg-amber-500"
-                                        : "bg-orange-500"
-                            }`}
-                            style={{ width: `${contactPercent}%` }}
-                        />
-                    </div>
-                </div>
 
-                <div className="grid grid-cols-4 gap-1.5">
-                    <div className="rounded-lg border border-border/70 bg-background px-2 py-1.5">
-                        <div className="text-[10px] text-muted-foreground">Completed</div>
-                        <div className="text-xs font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
-                            {completedContacts}
-                        </div>
-                    </div>
-                    <div className="rounded-lg border border-border/70 bg-background px-2 py-1.5">
-                        <div className="text-[10px] text-muted-foreground">In Queue</div>
-                        <div className="text-xs font-semibold tabular-nums text-orange-600 dark:text-orange-400">
-                            {pendingContacts}
-                        </div>
-                    </div>
-                    <div className="rounded-lg border border-border/70 bg-background px-2 py-1.5">
-                        <div className="text-[10px] text-muted-foreground">Retries</div>
-                        <div className="text-xs font-semibold tabular-nums text-amber-600 dark:text-amber-400">
-                            {retriesCount}
-                            {scheduledRetriesCount > 0 && (
-                                <span className="ml-1 text-[10px] font-normal text-muted-foreground">
-                                    +{scheduledRetriesCount}
-                                </span>
-                            )}
-                        </div>
-                    </div>
-                    <div className="rounded-lg border border-border/70 bg-background px-2 py-1.5">
-                        <div className="text-[10px] text-muted-foreground">Failed</div>
-                        <div className="text-xs font-semibold tabular-nums text-rose-600 dark:text-rose-400">
-                            {failedContacts}
-                        </div>
-                    </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 text-[11px] text-muted-foreground tabular-nums">
-                        <span>Dials: <strong className="text-foreground font-medium">{totalDials}</strong></span>
-                        <span>Answered: <strong className="text-foreground font-medium">{effectiveCampaign.completed_calls_count ?? 0}</strong></span>
-                        <span>Unanswered: <strong className="text-foreground font-medium">{effectiveCampaign.unanswered_calls_count ?? 0}</strong></span>
-                    </div>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1 shrink-0">
                         {canTogglePause && (
                             <Button
                                 type="button"
@@ -638,6 +585,39 @@ export function CampaignSplitPane({
                             </DropdownMenuContent>
                         </DropdownMenu>
                     </div>
+                </div>
+
+                <div className="w-full bg-muted h-1.5 rounded-full overflow-hidden">
+                    <div
+                        className={`h-full rounded-full transition-all duration-500 ${
+                            effectiveCampaign.state === "completed"
+                                ? "bg-emerald-500"
+                                : effectiveCampaign.state === "paused"
+                                    ? "bg-amber-500"
+                                    : "bg-orange-500"
+                        }`}
+                        style={{ width: `${contactPercent}%` }}
+                    />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-muted-foreground">
+                    <span className="inline-flex items-center gap-1">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                        <strong className="font-semibold text-foreground">{completedContacts}</strong> Completed
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                        <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
+                        <strong className="font-semibold text-foreground">{pendingContacts}</strong> Queued
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                        <strong className="font-semibold text-foreground">{retriesCount}</strong> Retries
+                        {scheduledRetriesCount > 0 && <span className="text-[10px]">(+{scheduledRetriesCount})</span>}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                        <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                        <strong className="font-semibold text-foreground">{failedContacts}</strong> Failed
+                    </span>
                 </div>
             </div>
 
@@ -790,7 +770,7 @@ export function CampaignSplitPane({
                                             <span className={`h-1.5 w-1.5 rounded-full ${badge.dotClass}`} />
                                             {badge.label}
                                         </span>
-                                        <span className="text-xs font-mono tabular-nums text-muted-foreground shrink-0">
+                                        <span className="text-xs font-sans tabular-nums text-muted-foreground shrink-0">
                                             {formatDurationShort(dur)}
                                         </span>
                                     </button>

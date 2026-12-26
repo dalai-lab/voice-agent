@@ -6,10 +6,24 @@ import { HeroVoiceOrb } from './HeroVoiceOrb';
 
 export const HeroSection: React.FC = () => {
   return (
-    <section className="hero-bg min-h-[95vh] flex flex-col relative overflow-x-clip" id="home">
-      <div className="hero-stripe-pattern pointer-events-none z-0"></div>
-      
-      {/* Interactive Multi-Ribbon Generative Audio Canvas */}
+    <section className="bg-[#090A0F] min-h-[95vh] flex flex-col relative overflow-x-clip" id="home">
+      {/* Minimal ambient top spotlight */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0"
+        style={{
+          background:
+            "radial-gradient(ellipse 75% 48% at 50% -8%, rgba(255, 85, 0, 0.13), transparent 70%)",
+        }}
+      />
+
+      {/* Subtle masked dot grid */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-0 opacity-50 [background-image:radial-gradient(rgba(255,255,255,0.08)_1px,transparent_1px)] [background-size:28px_28px] [mask-image:radial-gradient(ellipse_75%_65%_at_50%_30%,#000_20%,transparent_100%)]"
+      />
+
+      {/* Minimal Modern Hairline Waves */}
       <VoiceWaveCanvas />
 
       {/* Navigation */}

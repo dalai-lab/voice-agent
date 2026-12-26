@@ -18,6 +18,7 @@ import { OrganizationProfileSection } from "@/components/OrganizationProfileSect
 import { ScheduledReportsSection } from "@/components/ScheduledReportsSection";
 import { TelemetrySection } from "@/components/TelemetrySection";
 import { useOrgConfig } from "@/context/OrgConfigContext";
+import { buildSettingsTitle, useDocumentTitle } from "@/lib/pageTitle";
 
 type SettingsTab = "general" | "account" | "notifications" | "reports" | "developer";
 
@@ -26,6 +27,7 @@ export default function SettingsPage() {
   const dograhOrgId = orgContext?.organization_id;
   const [isTalkarCustomer, setIsTalkarCustomer] = useState(false);
   const [activeTab, setActiveTab] = useState<SettingsTab>("general");
+  useDocumentTitle(buildSettingsTitle(activeTab));
 
   useEffect(() => {
     if (!dograhOrgId) return;

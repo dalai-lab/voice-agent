@@ -28,6 +28,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
+  getSavedSidebarManualPref,
   Sidebar,
   SidebarContent,
   SidebarFooter,
@@ -163,7 +164,7 @@ function DevBypassToggle({ isAdminBypass }: { isAdminBypass: boolean }) {
 export function AppSidebar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { state, isMobile, setOpenMobile } = useSidebar();
+  const { state, isMobile, setOpen, setOpenMobile, hoverReveal, setHoverReveal } = useSidebar();
   const { provider, logout, user } = useAuth();
   const { config } = useAppConfig();
   const { orgContext } = useOrgConfig();
@@ -173,7 +174,7 @@ export function AppSidebar() {
   } = useTelephonyConfigWarnings();
   const hasTelephonyWarning =
     telnyxMissingWebhookPublicKeyCount > 0 || vonageMissingSignatureSecretCount > 0;
-  const isCollapsed = !isMobile && state === "collapsed";
+  const isCollapsed = !isMobile && state === "collapsed" && !hoverReveal;
 
   const { isTalkarCustomer, isAdminBypass } = useTalkarCustomer();
   const dograhOrgId = orgContext?.organization_id;
@@ -328,7 +329,7 @@ export function AppSidebar() {
         className={cn(
           "rounded-lg transition-all duration-150 ease-out text-xs select-none relative active:scale-[0.99]",
           isCollapsed
-            ? "mx-auto h-8 w-8"
+            ? "mx-2 h-8 w-7 justify-center"
             : isSubItem
             ? "ml-5 mr-2 w-[calc(100%-28px)] h-7"
             : "mx-2 w-[calc(100%-16px)] h-8",
@@ -345,6 +346,16 @@ export function AppSidebar() {
             if (!item.url.startsWith("http") && item.url !== pathname) {
               setPendingUrl(item.url);
               window.dispatchEvent(new CustomEvent("talkar:nav-start", { detail: item.url }));
+              const targetIsAutoHide =
+                item.url.startsWith("/campaigns") || item.url.startsWith("/runs");
+              if (!targetIsAutoHide && getSavedSidebarManualPref() !== false) {
+                // Keep sidebar expanded seamlessly when leaving auto-hide routes (unless user manually collapsed it)
+                setOpen(true);
+              } else {
+                setHoverReveal(false);
+              }
+            } else {
+              setHoverReveal(false);
             }
             handleMobileNavClick();
           }}
@@ -474,17 +485,16 @@ export function AppSidebar() {
       className="border-r border-sidebar-border/80 bg-sidebar/95 backdrop-blur-xs transition-all duration-200 ease-out"
     >
       <SidebarHeader
-        className={cn("notranslate border-b border-sidebar-border", isCollapsed ? "p-2" : "px-4 py-3.5")}
+        className={cn(
+          "notranslate border-b border-sidebar-border flex flex-col justify-between",
+          provider === "stack" ? "h-[104px]" : "h-[56px]",
+          isCollapsed ? "px-2 py-3" : "px-4 py-3"
+        )}
         translate="no"
       >
-        <div
-          className={cn(
-            "flex items-center w-full",
-            isCollapsed ? "flex-col gap-3 justify-center" : "justify-between"
-          )}
-        >
+        <div className="flex items-center justify-between w-full h-8">
           {isCollapsed ? (
-            <Link href="/overview" className="mt-1">
+            <Link href="/overview" className="mx-auto flex items-center justify-center">
               <BrandLogo mark className="h-6 w-6 text-sidebar-foreground" />
             </Link>
           ) : (
@@ -526,53 +536,57 @@ export function AppSidebar() {
             )}
           </div>
 
-          <SidebarTrigger
-            className={cn(
-              "h-7 w-7 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors",
-              isCollapsed && "mx-auto"
-            )}
-          >
-            {isCollapsed ? (
-              <ChevronRight className="h-4 w-4" />
-            ) : (
+          {!isCollapsed && (
+            <SidebarTrigger className="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
               <ChevronLeft className="h-4 w-4" />
-            )}
-          </SidebarTrigger>
+            </SidebarTrigger>
+          )}
         </div>
 
         {provider === "stack" && (
-          <div className={cn("mt-3 notranslate", isCollapsed && "hidden")} translate="no">
-            <SidebarTeamSwitcher />
+          <div className="mt-2 notranslate h-9 flex items-center" translate="no">
+            {isCollapsed ? (
+              <div className="mx-auto flex h-7 w-7 items-center justify-center rounded-md border border-sidebar-border/80 bg-muted/40 text-[11px] font-semibold text-sidebar-foreground/80">
+                {userInitials}
+              </div>
+            ) : (
+              <div className="w-full">
+                <SidebarTeamSwitcher />
+              </div>
+            )}
           </div>
         )}
       </SidebarHeader>
 
       <SidebarContent className="notranslate py-2.5 space-y-3 no-scrollbar" translate="no">
-        {!isCollapsed && (
-          <div className="px-3">
-            <Link
-              href="/campaigns/new"
-              onClick={() => {
-                if (pathname !== "/campaigns/new") {
-                  setPendingUrl("/campaigns/new");
-                  window.dispatchEvent(new CustomEvent("talkar:nav-start", { detail: "/campaigns/new" }));
-                }
-                handleMobileNavClick();
-              }}
-              className="flex items-center justify-center gap-2 w-full h-8 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-medium shadow-xs transition-all active:scale-[0.98]"
-            >
-              <PhosphorIcons.Plus className="h-3.5 w-3.5" weight="bold" />
-              New Campaign
-            </Link>
-          </div>
-        )}
+        <div className={isCollapsed ? "px-2" : "px-3"}>
+          <Link
+            href="/campaigns/new"
+            title="New Campaign"
+            onClick={() => {
+              if (pathname !== "/campaigns/new") {
+                setPendingUrl("/campaigns/new");
+                window.dispatchEvent(new CustomEvent("talkar:nav-start", { detail: "/campaigns/new" }));
+              }
+              setHoverReveal(false);
+              handleMobileNavClick();
+            }}
+            className={cn(
+              "flex items-center justify-center gap-2 h-8 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-medium shadow-xs transition-all active:scale-[0.98]",
+              isCollapsed ? "w-7 mx-auto" : "w-full"
+            )}
+          >
+            <PhosphorIcons.Plus className="h-3.5 w-3.5 shrink-0" weight="bold" />
+            {!isCollapsed && <span>New Campaign</span>}
+          </Link>
+        </div>
         {filteredNavSections.map((section) => (
           <SidebarGroup key={section.label ?? "main"} className="p-0 space-y-1">
             {section.label && (
               <SidebarGroupLabel
                 className={cn(
-                  "notranslate text-[10px] font-semibold tracking-wider text-muted-foreground/60 px-4 h-5 uppercase",
-                  isCollapsed && "hidden"
+                  "notranslate text-[10px] font-semibold tracking-wider text-muted-foreground/60 px-4 h-5 uppercase transition-opacity duration-150",
+                  isCollapsed && "opacity-0 pointer-events-none"
                 )}
                 translate="no"
               >

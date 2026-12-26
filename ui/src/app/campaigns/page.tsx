@@ -16,6 +16,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useOptionalSidebar } from '@/components/ui/sidebar';
 import { useOrganizationTimezone } from '@/hooks/useOrganizationTimezone';
 import { useAuth } from '@/lib/auth';
+import { buildCampaignsListTitle, useDocumentTitle } from '@/lib/pageTitle';
 import { CampaignDetailSheet } from '@/components/campaigns/CampaignDetailSheet';
 import { CampaignEditSheet } from '@/components/campaigns/CampaignEditSheet';
 import { CampaignSplitPane } from '@/components/campaigns/CampaignSplitPane';
@@ -65,6 +66,7 @@ export default function CampaignsPage() {
     const [campaignsData, setCampaignsData] = useState<CampaignsResponse | null>(cachedCampaigns);
     const [isLoading, setIsLoading] = useState(!cachedCampaigns);
     const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'paused' | 'completed' | 'draft'>('all');
+    useDocumentTitle(buildCampaignsListTitle(statusFilter));
     const [searchQuery, setSearchQuery] = useState('');
     const [sortBy, setSortBy] = useState<'newest' | 'active' | 'completion' | 'name'>('newest');
     const [dateRange, setDateRange] = useState<'all' | 'today' | '7d' | '30d'>('all');
@@ -85,22 +87,12 @@ export default function CampaignsPage() {
         }
     }, []);
     const [inspectedRun, setInspectedRun] = useState<{ run: WorkflowRunResponseSchema; runs: WorkflowRunResponseSchema[] } | null>(null);
-    const sidebar = useOptionalSidebar();
-    const sidebarCollapsed = sidebar?.state === 'collapsed';
-    const [splitView, setSplitView] = useState(() => sidebarCollapsed);
-    const [splitMounted, setSplitMounted] = useState(() => sidebarCollapsed);
-    const [splitOpenAnim, setSplitOpenAnim] = useState(() => sidebarCollapsed);
+    const [splitView, setSplitView] = useState(true);
+    const [splitMounted, setSplitMounted] = useState(true);
+    const [splitOpenAnim, setSplitOpenAnim] = useState(true);
     const [splitCampaignId, setSplitCampaignId] = useState<number | null>(null);
-    const prevSidebarCollapsedRef = useRef<boolean>(sidebarCollapsed);
     const [currentPage, setCurrentPage] = useState(1);
     const PAGE_SIZE = 15;
-
-    useEffect(() => {
-        if (prevSidebarCollapsedRef.current !== sidebarCollapsed) {
-            prevSidebarCollapsedRef.current = sidebarCollapsed;
-            setSplitView(sidebarCollapsed);
-        }
-    }, [sidebarCollapsed]);
 
     useEffect(() => {
         if (splitView) {
@@ -320,16 +312,128 @@ export default function CampaignsPage() {
                                     </div>
                                 ))}
                             </div>
+                        ) : campaigns.length === 0 ? (
+                            <div className="flex items-start gap-4 p-4">
+                                {/* Left: Campaigns List Skeletal Preview + Create CTA */}
+                                <div className="flex-1 min-w-0 relative overflow-hidden rounded-lg border border-border bg-card min-h-[calc(100vh-140px)] flex flex-col">
+                                    <div
+                                        aria-hidden="true"
+                                        className="w-full flex-1 divide-y divide-border opacity-35 pointer-events-none select-none"
+                                    >
+                                        {[
+                                            { name: "Clinic Follow-up Outreach", pct: 78, status: "Running", dot: "bg-orange-500", count: "390 / 500" },
+                                            { name: "Appointment Reminders — Dec", pct: 100, status: "Completed", dot: "bg-emerald-500", count: "240 / 240" },
+                                            { name: "Reactivation Lead Blast", pct: 45, status: "Paused", dot: "bg-amber-500", count: "90 / 200" },
+                                            { name: "Inbound Missed Call Callback", pct: 62, status: "Running", dot: "bg-orange-500", count: "124 / 200" },
+                                            { name: "Feedback & NPS Survey", pct: 100, status: "Completed", dot: "bg-emerald-500", count: "150 / 150" },
+                                            { name: "Annual Checkup Reminders", pct: 34, status: "Running", dot: "bg-orange-500", count: "68 / 200" },
+                                            { name: "VIP Demo Follow-ups", pct: 100, status: "Completed", dot: "bg-emerald-500", count: "85 / 85" },
+                                            { name: "Renewal Outreach — Q4", pct: 12, status: "Paused", dot: "bg-amber-500", count: "24 / 200" },
+                                            { name: "New Patient Welcome Calls", pct: 90, status: "Running", dot: "bg-orange-500", count: "180 / 200" },
+                                            { name: "Lab Report Notifications", pct: 100, status: "Completed", dot: "bg-emerald-500", count: "310 / 310" },
+                                        ].map((row, idx) => (
+                                            <div key={idx} className="px-5 py-4 flex items-center justify-between gap-4">
+                                                <div className="min-w-0 space-y-1.5">
+                                                    <div className="flex items-center gap-2.5">
+                                                        <span className={`h-2 w-2 rounded-full ${row.dot}`} />
+                                                        <span className="text-sm font-medium text-foreground/80">{row.name}</span>
+                                                        <span className="text-[11px] rounded bg-muted px-1.5 py-0.5 text-muted-foreground">{row.status}</span>
+                                                    </div>
+                                                    <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                                                        <span>Voice Agent</span>
+                                                        <span>·</span>
+                                                        <span>Created today</span>
+                                                    </div>
+                                                </div>
+                                                <div className="w-40 shrink-0 hidden sm:block space-y-1.5">
+                                                    <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums">
+                                                        <span>{row.count}</span>
+                                                        <span>{row.pct}%</span>
+                                                    </div>
+                                                    <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                                                        <div className="h-full rounded-full bg-orange-500/70" style={{ width: `${row.pct}%` }} />
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <div className="absolute inset-0 bg-gradient-to-b from-background/55 via-background/80 to-background/95 backdrop-blur-[1px] flex items-center justify-center p-6">
+                                        <div className="max-w-sm text-center space-y-3.5">
+                                            <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-orange-500/25 bg-orange-500/10 text-orange-500 mx-auto">
+                                                <Megaphone className="h-4.5 w-4.5" />
+                                            </div>
+                                            <div className="space-y-1">
+                                                <h2 className="text-base sm:text-lg font-semibold tracking-tight text-foreground">
+                                                    No campaigns yet
+                                                </h2>
+                                                <p className="text-xs text-muted-foreground leading-relaxed">
+                                                    Upload a CSV contact list and let your AI voice agent dial, book, and retry leads automatically.
+                                                </p>
+                                            </div>
+                                            <Button
+                                                type="button"
+                                                onClick={() => router.push('/campaigns/new')}
+                                                className="h-8.5 px-4 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold cursor-pointer gap-1.5"
+                                            >
+                                                <Plus className="h-3.5 w-3.5" />
+                                                Create Campaign
+                                            </Button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Right: Independent Split Pane Empty Preview (only when Split is ON) */}
+                                {splitView && (
+                                    <aside className="hidden lg:flex lg:w-[400px] xl:w-[440px] shrink-0 h-[calc(100vh-140px)] rounded-xl border border-border bg-card flex-col overflow-hidden relative">
+                                        <div
+                                            aria-hidden="true"
+                                            className="p-4 space-y-4 opacity-35 pointer-events-none select-none"
+                                        >
+                                            <div className="flex items-center justify-between pb-3 border-b border-border">
+                                                <div className="space-y-1.5">
+                                                    <div className="h-4 w-40 rounded bg-muted" />
+                                                    <div className="h-2.5 w-28 rounded bg-muted/70" />
+                                                </div>
+                                                <div className="h-6 w-16 rounded-md bg-muted" />
+                                            </div>
+                                            <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                                                <div className="h-full w-3/4 rounded-full bg-orange-500/60" />
+                                            </div>
+                                            <div className="space-y-2.5 pt-2">
+                                                {[1, 2, 3, 4, 5].map((i) => (
+                                                    <div key={i} className="flex items-center justify-between py-2 border-b border-border/50">
+                                                        <div className="space-y-1">
+                                                            <div className="h-3 w-28 rounded bg-muted" />
+                                                            <div className="h-2.5 w-20 rounded bg-muted/60" />
+                                                        </div>
+                                                        <div className="h-3 w-16 rounded bg-muted/80" />
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+
+                                        <div className="absolute inset-0 bg-gradient-to-b from-background/50 via-background/80 to-background/95 backdrop-blur-[1px] flex items-center justify-center p-6 text-center">
+                                            <div className="max-w-xs space-y-2">
+                                                <p className="text-xs font-semibold text-foreground">
+                                                    Campaign Inspector (Split View)
+                                                </p>
+                                                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                                    Click any campaign on the left to inspect live dialing progress, call history, contact statuses, and export reports here.
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </aside>
+                                )}
+                            </div>
                         ) : filteredCampaigns.length === 0 ? (
                             <div className="py-16 px-6 text-center space-y-2">
                                 <Megaphone className="h-8 w-8 text-muted-foreground/40 mx-auto" />
                                 <p className="text-sm font-medium text-foreground">
-                                    {campaigns.length === 0 ? 'No campaigns yet' : 'No matching campaigns'}
+                                    No matching campaigns
                                 </p>
                                 <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                                    {campaigns.length === 0
-                                        ? 'Create your first outbound campaign to start reaching customers automatically.'
-                                        : 'Try clearing your search or switching status tabs.'}
+                                    Try clearing your search or switching status tabs.
                                 </p>
                             </div>
                         ) : (

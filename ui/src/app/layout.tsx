@@ -2,12 +2,10 @@ import "./globals.css";
 
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { Suspense } from "react";
 
 import AppLayout from "@/components/layout/AppLayout";
 import PostHogIdentify from "@/components/PostHogIdentify";
 import { SentryErrorBoundary } from "@/components/SentryErrorBoundary";
-import SpinLoader from "@/components/SpinLoader";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { Toaster } from "@/components/ui/sonner";
 import { AppConfigProvider } from "@/context/AppConfigContext";
@@ -184,20 +182,17 @@ export default function RootLayout({
           <SentryErrorBoundary>
             <AuthProvider>
               <AppConfigProvider>
-                <Suspense fallback={<SpinLoader />}>
-                  <OrgConfigProvider>
-                    <TelephonyConfigWarningsProvider>
-                      <OnboardingProvider>
-                        <PostHogIdentify />
-                        <AppLayout>
-                          {children}
-                        </AppLayout>
-                        <Toaster />
-
-                      </OnboardingProvider>
-                    </TelephonyConfigWarningsProvider>
-                  </OrgConfigProvider>
-                </Suspense>
+                <OrgConfigProvider>
+                  <TelephonyConfigWarningsProvider>
+                    <OnboardingProvider>
+                      <PostHogIdentify />
+                      <AppLayout>
+                        {children}
+                      </AppLayout>
+                      <Toaster />
+                    </OnboardingProvider>
+                  </TelephonyConfigWarningsProvider>
+                </OrgConfigProvider>
               </AppConfigProvider>
             </AuthProvider>
           </SentryErrorBoundary>

@@ -43,6 +43,7 @@ import {
 } from '@/components/ui/select';
 import { useOrgConfig } from '@/context/OrgConfigContext';
 import { useAuth } from '@/lib/auth';
+import { buildReportsTitle, useDocumentTitle } from '@/lib/pageTitle';
 import { fetchUsageByRuns, type UsageByRunsResult } from '@/lib/usageCost';
 import { canonicalizeDisposition, formatContactOrigin, formatDispositionLabel, getDispositionBadge, isConnectedDisposition } from '@/lib/dispositionLabels';
 import { formatDateTime } from '@/lib/dateTime';
@@ -108,6 +109,7 @@ export default function ReportsPage() {
   const [usageCost, setUsageCost] = useState<UsageByRunsResult | null>(null);
   const { orgContext } = useOrgConfig();
   const [reportTab, setReportTab] = useState<'overview' | 'campaigns'>('overview');
+  useDocumentTitle(buildReportsTitle(reportTab));
   const [campaigns, setCampaigns] = useState<CampaignResponse[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>('all');
   const [runsPage, setRunsPage] = useState(1);

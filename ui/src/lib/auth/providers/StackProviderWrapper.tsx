@@ -1,8 +1,9 @@
 'use client';
 
 import { StackClientApp, StackProvider, StackTheme } from '@stackframe/stack';
-import React, { useMemo, useRef } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
+import type { AuthUser } from '../types';
 import { AuthContext } from './AuthProvider';
 
 // Create a singleton StackClientApp instance to prevent multiple initializations
@@ -38,6 +39,22 @@ interface StackProviderWrapperProps {
   publishableClientKey: string;
 }
 
+function StackUserSync({
+  app,
+  onUser,
+}: {
+  app: StackClientApp<true, string>;
+  onUser: (user: AuthUser | null) => void;
+}) {
+  const stackUser = app.useUser({ includeRestricted: true });
+
+  useEffect(() => {
+    onUser(stackUser as AuthUser | null);
+  }, [stackUser, onUser]);
+
+  return null;
+}
+
 function StackAuthContextProvider({
   children,
   app,
@@ -45,7 +62,16 @@ function StackAuthContextProvider({
   children: React.ReactNode;
   app: StackClientApp<true, string>;
 }) {
-  const stackUser = app.useUser({ includeRestricted: true });
+  const [userState, setUserState] = useState<{ user: AuthUser | null; resolved: boolean }>({
+    user: null,
+    resolved: false,
+  });
+
+  const handleUser = React.useCallback((nextUser: AuthUser | null) => {
+    setUserState({ user: nextUser, resolved: true });
+  }, []);
+
+  const stackUser = userState.user;
 
   // Store user in ref for callbacks to access latest value without creating new callbacks
   const userRef = useRef(stackUser);
@@ -53,8 +79,8 @@ function StackAuthContextProvider({
 
   // Stable callbacks that use ref to access current user
   const getAccessToken = React.useCallback(async () => {
-    const user = userRef.current;
-    if (!user) {
+    const user = userRef.current as { getAuthJson?: () => Promise<{ accessToken?: string | null }> } | null;
+    if (!user?.getAuthJson) {
       throw new Error('User not authenticated');
     }
     const authJson = await user.getAuthJson();
@@ -80,11 +106,15 @@ function StackAuthContextProvider({
   }, []);
 
   const getSelectedTeam = React.useCallback(() => {
-    return userRef.current?.selectedTeam ?? null;
+    const user = userRef.current as { selectedTeam?: unknown } | null;
+    return user?.selectedTeam ?? null;
   }, []);
 
   const listPermissions = React.useCallback(async (team?: unknown) => {
-    const user = userRef.current;
+    const user = userRef.current as {
+      selectedTeam?: unknown;
+      listPermissions?: (team?: unknown) => Promise<Array<{ id: string }>>;
+    } | null;
     if (!user?.listPermissions) {
       return [];
     }
@@ -100,21 +130,26 @@ function StackAuthContextProvider({
     }
   }, []);
 
+  const selectedTeamId = (stackUser as { selectedTeam?: { id?: string } } | null)?.selectedTeam?.id;
+
   const contextValue = useMemo(() => ({
     user: stackUser,
     isAuthenticated: !!stackUser,
-    loading: false,
-    organizationId: stackUser?.selectedTeam?.id,
+    loading: !userState.resolved,
+    organizationId: selectedTeamId,
     getAccessToken,
     redirectToLogin,
     logout,
     provider: 'stack' as const,
     getSelectedTeam,
     listPermissions,
-  }), [stackUser, getAccessToken, redirectToLogin, logout, getSelectedTeam, listPermissions]);
+  }), [stackUser, userState.resolved, selectedTeamId, getAccessToken, redirectToLogin, logout, getSelectedTeam, listPermissions]);
 
   return (
     <AuthContext.Provider value={contextValue}>
+      <Suspense fallback={null}>
+        <StackUserSync app={app} onUser={handleUser} />
+      </Suspense>
       {children}
     </AuthContext.Provider>
   );

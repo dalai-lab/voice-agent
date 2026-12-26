@@ -13,6 +13,7 @@ import { PostHogEvent } from '@/constants/posthog-events';
 import { useOrgConfig } from '@/context/OrgConfigContext';
 import { detailFromError } from '@/lib/apiError';
 import { useAuth } from '@/lib/auth';
+import { buildWorkflowTitle, useDocumentTitle } from '@/lib/pageTitle';
 import logger from '@/lib/logger';
 import { WorkflowConfigurations } from '@/types/workflow-configurations';
 
@@ -23,6 +24,13 @@ export default function WorkflowDetailPage() {
     const searchParams = useSearchParams();
     const router = useRouter();
     const [workflow, setWorkflow] = useState<WorkflowResponse | undefined>(undefined);
+    useDocumentTitle(
+        buildWorkflowTitle({
+            workflowId: params.workflowId as string | undefined,
+            name: workflow?.name,
+            section: 'Editor',
+        })
+    );
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const { user, redirectToLogin, loading: authLoading } = useAuth();

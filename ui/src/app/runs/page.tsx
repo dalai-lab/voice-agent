@@ -1,14 +1,17 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { client } from "@/client/client.gen";
 import { WorkflowRunResponseSchema } from "@/client/types.gen";
 import { WorkflowRunsTable } from "@/components/workflow-runs";
+import { useOrgConfig } from "@/context/OrgConfigContext";
 import { useAuth } from '@/lib/auth';
 import { decodeFiltersFromURL, encodeFiltersToURL } from "@/lib/filters";
+import { buildRunsListTitle, useDocumentTitle } from "@/lib/pageTitle";
 import { getSwrCache, setSwrCache } from "@/lib/swrCache";
+import { fetchUsageByRuns } from "@/lib/usageCost";
 import { ActiveFilter, availableAttributes, FilterAttribute } from "@/types/filters";
 
 interface CachedRunsPage {
@@ -18,14 +21,15 @@ interface CachedRunsPage {
 }
 
 function RunsView() {
-    const router = useRouter();
     const searchParams = useSearchParams();
+    const { orgContext } = useOrgConfig();
 
     const [currentPage, setCurrentPage] = useState(() => {
         const pageParam = searchParams.get('page');
         return pageParam ? parseInt(pageParam, 10) : 1;
     });
     const [activeTab, setActiveTab] = useState<'all' | 'completed' | 'in_progress' | 'telephony' | 'web'>('all');
+    useDocumentTitle(buildRunsListTitle(activeTab));
     const [sortBy, setSortBy] = useState<string | null>(() => searchParams.get('sort_by') || null);
     const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>(() => searchParams.get('sort_order') === 'asc' ? 'asc' : 'desc');
     const [activeFilters, setActiveFilters] = useState<ActiveFilter[]>(() => decodeFiltersFromURL(searchParams, availableAttributes));
@@ -213,12 +217,52 @@ function RunsView() {
                 setTotalPages(nextTotalPages);
                 setTotalCount(nextTotalCount);
                 setCurrentPage(data.page || 1);
-                const cacheKey = `runs_v1:${activeTab}:${page}:${sortByParam || ''}:${sortOrderParam || 'desc'}:${JSON.stringify((filters || []).map(f => ({ id: f.attribute.id, value: f.value })))}`;
+                const cacheKey = `runs_v1:${currentTab}:${page}:${sortByParam || ''}:${sortOrderParam || 'desc'}:${JSON.stringify((filters || []).map(f => ({ id: f.attribute.id, value: f.value })))}`;
                 setSwrCache<CachedRunsPage>(cacheKey, {
                     runs: nextRuns,
                     totalPages: nextTotalPages,
                     totalCount: nextTotalCount,
                 });
+
+                // Background-prefetch adjacent pages + their costs for instant paging
+                if (!isBackground) {
+                    const orgId = orgContext?.organization_id;
+                    const prefetchPage = async (targetPage: number) => {
+                        const targetKey = `runs_v1:${currentTab}:${targetPage}:${sortByParam || ''}:${sortOrderParam || 'desc'}:${JSON.stringify((filters || []).map(f => ({ id: f.attribute.id, value: f.value })))}`;
+                        if (getSwrCache<CachedRunsPage>(targetKey)) return;
+                        try {
+                            const preRes = await client.get<{ runs: WorkflowRunResponseSchema[], total_pages: number, total_count: number, page: number }>({
+                                url: '/api/v1/workflow/runs/all',
+                                query: {
+                                    page: targetPage,
+                                    limit: 50,
+                                    ...(filterParam && { filters: filterParam }),
+                                    ...(sortByParam && { sort_by: sortByParam === 'cost' ? 'duration' : sortByParam }),
+                                    ...(sortOrderParam && { sort_order: sortOrderParam }),
+                                },
+                            });
+                            const preData = preRes.data as { runs?: WorkflowRunResponseSchema[]; total_pages?: number; total_count?: number } | undefined;
+                            if (!preData?.runs) return;
+                            setSwrCache<CachedRunsPage>(targetKey, {
+                                runs: preData.runs,
+                                totalPages: preData.total_pages || nextTotalPages,
+                                totalCount: preData.total_count || nextTotalCount,
+                            });
+                            if (orgId && preData.runs.length > 0) {
+                                const usage = await fetchUsageByRuns(orgId, preData.runs.map((r) => r.id));
+                                if (usage?.per_run_paise) {
+                                    const prevCost = getSwrCache<Record<string, number>>('runs_cost_v1') ?? {};
+                                    setSwrCache('runs_cost_v1', { ...prevCost, ...usage.per_run_paise });
+                                }
+                            }
+                        } catch {
+                            // Best-effort background prefetch
+                        }
+                    };
+
+                    if (page < nextTotalPages) void prefetchPage(page + 1);
+                    if (page > 1) void prefetchPage(page - 1);
+                }
             }
             setError(null);
         } catch (err) {
@@ -235,7 +279,7 @@ function RunsView() {
                 setIsExecutingFilters(false);
             }
         }
-    }, [isAuthenticated, activeTab, appliedFilters, getEffectiveFilters, workflowsList]);
+    }, [isAuthenticated, activeTab, appliedFilters, getEffectiveFilters, workflowsList, orgContext?.organization_id]);
 
     const updatePageInUrl = useCallback((page: number, filters?: ActiveFilter[], sortByParam?: string | null, sortOrderParam?: 'asc' | 'desc') => {
         const params = new URLSearchParams();
@@ -256,8 +300,11 @@ function RunsView() {
             params.set('sort_order', sortOrderParam || 'desc');
         }
 
-        router.push(`/runs?${params.toString()}`, { scroll: false });
-    }, [router]);
+        if (typeof window !== 'undefined') {
+            const nextUrl = `/runs?${params.toString()}${window.location.hash || ''}`;
+            window.History.prototype.replaceState.call(window.history, window.history.state, '', nextUrl);
+        }
+    }, []);
 
     useEffect(() => {
         const isBackgroundRestore = restoredSnapshotRef.current;
@@ -320,9 +367,18 @@ function RunsView() {
     }, [updatePageInUrl, sortBy, sortOrder]);
 
     const handlePageChange = useCallback((page: number) => {
+        const cacheKey = `runs_v1:${activeTab}:${page}:${sortBy || ''}:${sortOrder}:${JSON.stringify(appliedFilters.map(f => ({ id: f.attribute.id, value: f.value })))}`;
+        const cached = getSwrCache<CachedRunsPage>(cacheKey);
+        if (cached) {
+            restoredSnapshotRef.current = true;
+            setWorkflowRuns(cached.runs);
+            setTotalPages(cached.totalPages);
+            setTotalCount(cached.totalCount);
+            setLoading(false);
+        }
         setCurrentPage(page);
         updatePageInUrl(page, appliedFilters, sortBy, sortOrder);
-    }, [updatePageInUrl, appliedFilters, sortBy, sortOrder]);
+    }, [activeTab, sortBy, sortOrder, appliedFilters, updatePageInUrl]);
 
     const handleSort = useCallback((field: string) => {
         // Reset to first page when sort changes

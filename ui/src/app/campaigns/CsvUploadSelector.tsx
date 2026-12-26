@@ -93,6 +93,7 @@ export default function CsvUploadSelector({
       return;
     }
 
+    setUploading(true);
     try {
       const csvText = await file.text();
       const parsed = parseCsvPreview(csvText);
@@ -107,21 +108,64 @@ export default function CsvUploadSelector({
         initialExtra[h] = { include: true, customName: '' };
       });
 
+      const detectedPhoneHeader =
+        parsed.phoneColumnIndex !== -1 ? (parsed.headers[parsed.phoneColumnIndex] ?? '') : '';
+
+      const autoVarMappings: Record<string, string> = {};
+      const headerByNorm = new Map<string, string>();
+      parsed.headers.forEach((h) => {
+        const norm = normalizeVarName(h);
+        if (norm && !headerByNorm.has(norm)) headerByNorm.set(norm, h);
+      });
+      for (const v of cleanAgentVariables) {
+        const match = headerByNorm.get(v);
+        if (match) autoVarMappings[v] = match;
+      }
+
+      logger.info('Requesting presigned upload URL for:', file.name);
+      const { data: presignedData, error } = await getPresignedUploadUrlApiV1S3PresignedUploadUrlPost({
+        body: {
+          file_name: file.name,
+          file_size: file.size,
+          content_type: 'text/csv',
+        },
+      });
+
+      if (error || !presignedData) {
+        throw new Error('Failed to get upload URL');
+      }
+
+      const uploadResponse = await fetch(presignedData.upload_url, {
+        method: 'PUT',
+        body: file,
+        headers: {
+          'Content-Type': 'text/csv',
+        },
+      });
+
+      if (!uploadResponse.ok) {
+        throw new Error('Failed to upload file to storage');
+      }
+
+      logger.info('File uploaded successfully, file_key:', presignedData.file_key);
       setPendingFileName(file.name);
       setPendingCsvText(csvText);
       setPreview(parsed);
-      setPhoneSourceHeader('');
-      setVariableMappings({});
+      setPhoneSourceHeader(detectedPhoneHeader);
+      setVariableMappings(autoVarMappings);
       setIncludeExtraColumns(true);
       setExtraConfig(initialExtra);
       setShowExtraColumns(false);
       setShowOutputPreview(false);
       setCountryCodePrefix('');
-      setIsMappingStep(true);
+      setIsMappingStep(false);
+      onFileUploaded(presignedData.file_key, file.name);
+      toast.success(`Uploaded ${file.name}`);
     } catch (error) {
-      logger.error('Error reading CSV:', error);
-      toast.error('Failed to read CSV file');
+      logger.error('Error uploading CSV:', error);
+      toast.error(error instanceof Error ? error.message : 'Failed to upload CSV file');
     } finally {
+      setUploading(false);
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
@@ -345,74 +389,179 @@ export default function CsvUploadSelector({
         className="hidden"
       />
 
-      {/* Step 1: Dropzone (when no file selected yet) */}
-      {!selectedFileName && !isMappingStep && (
+      {/* Step 1: Dropzone (when no file selected yet or uploading a replacement) */}
+      {(!selectedFileName || uploading) && !isMappingStep && (
         <div
-          onClick={handleClick}
-          onDragOver={handleDragOver}
+          onClick={() => !uploading && handleClick()}
+          onDragOver={(e) => {
+            if (!uploading) handleDragOver(e);
+          }}
           onDragLeave={handleDragLeave}
-          onDrop={handleDrop}
-          className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center transition-colors cursor-pointer ${
-            isDragging
-              ? 'border-orange-500 bg-orange-500/5'
-              : 'border-border hover:border-orange-500/40 hover:bg-muted/30'
+          onDrop={(e) => {
+            if (!uploading) handleDrop(e);
+          }}
+          className={`flex flex-col items-center justify-center rounded-xl border-2 border-dashed p-8 text-center transition-colors ${
+            uploading
+              ? 'border-border bg-muted/20 opacity-70 cursor-not-allowed'
+              : isDragging
+                ? 'border-orange-500 bg-orange-500/5 cursor-pointer'
+                : 'border-border hover:border-orange-500/40 hover:bg-muted/30 cursor-pointer'
           }`}
         >
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-orange-500/10 text-orange-500 mb-3">
-            <UploadCloud className="h-5 w-5" />
-          </div>
-          <p className="text-sm font-medium text-foreground">
-            Drop your CSV file here, or <span className="text-orange-500">browse</span>
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">
-            Any CSV header format works — you&apos;ll pick your phone &amp; variable columns next (max 10MB)
-          </p>
+          {uploading ? (
+            <div className="flex flex-col items-center gap-2">
+              <Loader2 className="h-6 w-6 animate-spin text-orange-500" />
+              <p className="text-xs font-medium text-foreground">Uploading CSV...</p>
+            </div>
+          ) : (
+            <>
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-orange-500/10 text-orange-500 mb-3">
+                <UploadCloud className="h-5 w-5" />
+              </div>
+              <p className="text-sm font-medium text-foreground">
+                Drop your CSV file here, or <span className="text-orange-500">browse</span>
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">
+                Must include a <span className="font-mono text-foreground/80">phone_number</span> column (max 10MB) — or remap columns after upload
+              </p>
+            </>
+          )}
         </div>
       )}
 
-      {/* Step 2: Uploaded Summary Card */}
-      {selectedFileName && !isMappingStep && (
-        <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.04] p-4 space-y-2.5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-500">
-                <CheckCircle2 className="h-4.5 w-4.5" />
+      {/* Step 2: Uploaded Summary Card + Direct Preview (default, no forced mapping) */}
+      {selectedFileName && !uploading && !isMappingStep && (
+        <div className="space-y-3">
+          <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.04] p-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-500">
+                  <CheckCircle2 className="h-4.5 w-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-foreground truncate">{selectedFileName}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {preview
+                      ? `${preview.totalRows.toLocaleString()} rows ready`
+                      : 'Ready for campaign'}
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-foreground truncate">{selectedFileName}</p>
-                <p className="text-xs text-muted-foreground">
-                  {preview
-                    ? `${preview.totalRows.toLocaleString()} contacts · ${previewColumns.length} mapped columns`
-                    : 'CSV ready for campaign'}
-                </p>
-              </div>
-            </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              {preview && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                {preview && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsMappingStep(true)}
+                    className="h-8 gap-1.5 text-xs cursor-pointer"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    Map Columns
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => setIsMappingStep(true)}
-                  className="h-8 gap-1.5 text-xs"
+                  onClick={handleClick}
+                  className="h-8 gap-1.5 text-xs cursor-pointer"
                 >
-                  <SlidersHorizontal className="h-3.5 w-3.5" />
-                  Edit Mapping
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Replace
                 </Button>
-              )}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleClick}
-                className="h-8 gap-1.5 text-xs"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Change File
-              </Button>
+              </div>
             </div>
           </div>
+
+          {preview && preview.headers.length > 0 && (
+            <div className="rounded-lg border border-border bg-card overflow-hidden">
+              <div className="px-3 py-2 border-b border-border bg-muted/20 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  {preview.phoneColumnIndex === -1 ? (
+                    <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-medium">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      No <code className="font-mono">phone_number</code> column detected — click Map Columns if needed
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {preview.validCount.toLocaleString()} valid numbers
+                    </span>
+                  )}
+                  {preview.invalidRowIndices.size > 0 && (
+                    <span className="text-rose-600 dark:text-rose-400 font-medium">
+                      · {preview.invalidRowIndices.size} invalid
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  {preview.headers.slice(0, 6).map((h, idx) => (
+                    <span
+                      key={`${h}-${idx}`}
+                      className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+                    >
+                      {`{{${h}}}`}
+                    </span>
+                  ))}
+                  {preview.headers.length > 6 && (
+                    <span className="text-[10px] text-muted-foreground px-1">
+                      +{preview.headers.length - 6} more
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="max-h-52 overflow-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="sticky top-0 bg-muted/80 backdrop-blur-xs border-b border-border">
+                    <tr>
+                      <th className="py-1.5 px-3 text-[10px] font-medium text-muted-foreground w-10">#</th>
+                      {preview.headers.map((h, idx) => (
+                        <th key={`${h}-${idx}`} className="py-1.5 px-3 text-[11px] font-medium text-muted-foreground whitespace-nowrap">
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {preview.rows.slice(0, 8).map((row, rowIdx) => {
+                      const isInvalid = preview.invalidRowIndices.has(rowIdx);
+                      return (
+                        <tr
+                          key={rowIdx}
+                          className={isInvalid ? 'bg-rose-500/5' : 'hover:bg-muted/20'}
+                        >
+                          <td className="py-1.5 px-3 text-[11px] text-muted-foreground tabular-nums">
+                            {rowIdx + 1}
+                          </td>
+                          {preview.headers.map((_, colIdx) => (
+                            <td
+                              key={colIdx}
+                              className={`py-1.5 px-3 whitespace-nowrap max-w-[180px] truncate ${
+                                isInvalid && colIdx === preview.phoneColumnIndex
+                                  ? 'text-rose-600 dark:text-rose-400 font-medium'
+                                  : 'text-foreground'
+                              }`}
+                            >
+                              {row[colIdx] || <span className="text-muted-foreground/50">—</span>}
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {preview.totalRows > 8 && (
+                <div className="px-3 py-1.5 border-t border-border bg-muted/15 text-[11px] text-muted-foreground">
+                  Showing first 8 of {preview.totalRows.toLocaleString()} rows
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

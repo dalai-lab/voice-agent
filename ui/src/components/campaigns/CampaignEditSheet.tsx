@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { CampaignEditContent } from "@/app/campaigns/[campaignId]/edit/CampaignEditContent";
 import { useSidebar } from "@/components/ui/sidebar";
+import { buildCampaignEditTitle, useDocumentTitle } from "@/lib/pageTitle";
 import { cn } from "@/lib/utils";
 
 interface CampaignEditSheetProps {
@@ -20,6 +21,7 @@ export function CampaignEditSheet({
     onSaved,
 }: CampaignEditSheetProps) {
     const { state, isMobile } = useSidebar();
+    useDocumentTitle(open && campaignId ? buildCampaignEditTitle({ campaignId }) : null);
     const [visible, setVisible] = useState(false);
     const pushedHashRef = useRef(false);
     const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -44,7 +46,7 @@ export function CampaignEditSheet({
                 if (!pushedHashRef.current) {
                     window.History.prototype.pushState.call(
                         window.history,
-                        { talkarEditCampaignOverlay: true },
+                        null,
                         "",
                         `${window.location.pathname}${window.location.search}${targetHash}`
                     );
@@ -52,7 +54,7 @@ export function CampaignEditSheet({
                 } else if (window.location.hash !== targetHash) {
                     window.History.prototype.replaceState.call(
                         window.history,
-                        { talkarEditCampaignOverlay: true },
+                        null,
                         "",
                         `${window.location.pathname}${window.location.search}${targetHash}`
                     );

@@ -1,28 +1,50 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Script from "next/script";
+import { toast } from "sonner";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowLeftRight,
+  ArrowRight,
+  Bot,
+  Building2,
+  Check,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  Loader2,
+  Mail,
+  MessageSquare,
+  PhoneIncoming,
+  PhoneOutgoing,
+  ShieldAlert,
+  Sparkles,
+  UploadCloud,
+  User,
+  Wrench,
+  XCircle,
+} from "lucide-react";
+
+import { BrandLogo } from "@/components/BrandLogo";
+import { SidebarTeamSwitcher } from "@/components/layout/SidebarTeamSwitcher";
+import ThemeToggle from "@/components/ThemeSwitcher";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
-import { Badge } from "@/components/ui/badge";
-import { 
-  Check, ArrowRight, ArrowLeft, Sparkles, Building2, User, Bot, Wrench, 
-  Clock, CheckCircle2, CreditCard, UploadCloud, ChevronRight, MessageSquare,
-  XCircle, ShieldAlert, Mail
-} from "lucide-react";
-import { useAuth } from "@/lib/auth";
+import { Textarea } from "@/components/ui/textarea";
 import { useOrgConfig } from "@/context/OrgConfigContext";
-import { SidebarTeamSwitcher } from "@/components/layout/SidebarTeamSwitcher";
-import { BrandLogo } from "@/components/BrandLogo";
-import ThemeToggle from "@/components/ThemeSwitcher";
+import { useAuth } from "@/lib/auth";
+import { cn } from "@/lib/utils";
 
 const TALKAR_API = "/api/talkar";
+
+const SUGGESTED_LANGUAGES = ["English", "Hindi", "Hinglish", "Marathi", "Gujarati", "Tamil", "Telugu"];
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -35,8 +57,9 @@ export default function OnboardingPage() {
   const [status, setStatus] = useState<string>("pending_approval");
   const [customerData, setCustomerData] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [stepError, setStepError] = useState<string | null>(null);
 
-  // Form State — Preserving ALL original fields
+  // Form State — preserving all original fields
   const [formData, setFormData] = useState({
     businessName: "",
     industry: "",
@@ -68,6 +91,19 @@ export default function OnboardingPage() {
   const [clarificationText, setClarificationText] = useState("");
   const [submittingClarification, setSubmittingClarification] = useState(false);
 
+  const toggleLanguageChip = (lang: string) => {
+    const current = formData.languages
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const exists = current.some((item) => item.toLowerCase() === lang.toLowerCase());
+    const next = exists
+      ? current.filter((item) => item.toLowerCase() !== lang.toLowerCase())
+      : [...current, lang];
+    setFormData((prev) => ({ ...prev, languages: next.join(", ") }));
+    setStepError(null);
+  };
+
   const handleSwitchToIndependent = async () => {
     if (!dograhOrgId) return;
     setSwitchingBillingType(true);
@@ -87,12 +123,13 @@ export default function OnboardingPage() {
         }));
         setStatus("pending_approval");
         setActiveStep(1);
+        setStepError(null);
       } else {
         const err = await res.json().catch(() => ({}));
-        alert(err.detail || "Failed to switch to independent billing.");
+        toast.error(err.detail || "Failed to switch to independent billing.");
       }
     } catch {
-      alert("Error switching billing account type.");
+      toast.error("Error switching billing account type.");
     } finally {
       setSwitchingBillingType(false);
     }
@@ -118,12 +155,13 @@ export default function OnboardingPage() {
         }));
         setStatus("new_agent_brief");
         setBriefStep(1);
+        setStepError(null);
       } else {
         const err = await res.json().catch(() => ({}));
-        alert(err.detail || "Failed to link to shared wallet.");
+        toast.error(err.detail || "Failed to link to shared wallet.");
       }
     } catch {
-      alert("Error linking to shared billing account.");
+      toast.error("Error linking to shared billing account.");
     } finally {
       setSwitchingBillingType(false);
     }
@@ -148,7 +186,7 @@ export default function OnboardingPage() {
           const data = await res.json();
           if (cancelled) return;
           setCustomerData(data);
-          
+
           if (data.is_sub_org && data.status === "pending_approval" && !data.has_onboarding_form) {
             setStatus("new_agent_brief");
           } else {
@@ -156,7 +194,7 @@ export default function OnboardingPage() {
           }
 
           if (data.onboarding_form) {
-            setFormData(prev => ({ ...prev, ...data.onboarding_form }));
+            setFormData((prev) => ({ ...prev, ...data.onboarding_form }));
           }
 
           if (data.status === "active") {
@@ -171,11 +209,10 @@ export default function OnboardingPage() {
             }
           }
 
-          // Fetch existing master info if available to provide linking / independent context
           if (email) {
             fetch(`${TALKAR_API}/customers/existing?contact_email=${encodeURIComponent(email)}`)
-              .then(r => r.ok ? r.json() : null)
-              .then(ex => {
+              .then((r) => (r.ok ? r.json() : null))
+              .then((ex) => {
                 if (ex && !cancelled) {
                   setCustomerData((prev: any) => ({
                     ...prev,
@@ -188,12 +225,10 @@ export default function OnboardingPage() {
               .catch(() => {});
           }
         } else if (res.status === 404 && dograhOrgId && email) {
-          // New org in Dograh; check if this user already has a master account
           const existingRes = await fetch(`${TALKAR_API}/customers/existing?contact_email=${encodeURIComponent(email)}`);
           if (existingRes.ok) {
             const existingData = await existingRes.json();
             if (cancelled) return;
-            // Link to existing master account and provide quick brief by default
             setCustomerData({
               master_customer_id: existingData.customer_id,
               existing_master: existingData,
@@ -202,61 +237,62 @@ export default function OnboardingPage() {
               is_sub_org: true,
             });
             setStatus("new_agent_brief");
-          } else {
-            // Completely new user
-            if (!cancelled) setStatus("pending_approval");
+          } else if (!cancelled) {
+            setStatus("pending_approval");
           }
-        } else {
-          // Unknown error or no dograhOrgId
-          if (!cancelled) setStatus("pending_approval");
+        } else if (!cancelled) {
+          setStatus("pending_approval");
         }
       } catch (err) {
-        console.error("Failed to fetch onboarding status", err);
+        console.warn("Failed to fetch onboarding status", err);
         if (!cancelled) setStatus("pending_approval");
       } finally {
         if (!cancelled) setLoading(false);
       }
     }
     checkStatus();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [router, dograhOrgId, email]);
 
   // Step Validation Handlers
   const validateStep = (step: number) => {
     if (step === 1) {
       if (!formData.businessName.trim() || !formData.industry) {
-        alert("Please fill in all required fields in Step 1 (Company Name, Industry).");
+        setStepError("Please enter your Company Name and select an Industry.");
         return false;
       }
     } else if (step === 2) {
       if (!formData.pocName.trim() || !formData.pocPhone.trim()) {
-        alert("Please fill in all required fields in Step 2 (Full Name, Phone Number).");
+        setStepError("Please provide your Full Name and Phone Number.");
         return false;
       }
     } else if (step === 3) {
       if (!formData.useCaseDescription.trim() || !formData.callVolume || !formData.languages.trim()) {
-        alert("Please fill in all required fields in Step 3 (Describe Objective, Volume, Languages).");
+        setStepError("Please describe what the agent should do, select expected volume, and list languages.");
         return false;
       }
     }
+    setStepError(null);
     return true;
   };
 
   const handleNextStep = () => {
     if (validateStep(activeStep)) {
-      setActiveStep(prev => Math.min(4, prev + 1));
+      setActiveStep((prev) => Math.min(4, prev + 1));
     }
   };
 
   const handlePrevStep = () => {
-    setActiveStep(prev => Math.max(1, prev - 1));
+    setStepError(null);
+    setActiveStep((prev) => Math.max(1, prev - 1));
   };
 
   // Submission Handler for Main Application
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    // Prevent accidental enter-key submission on earlier steps
+
     if (activeStep < 4) {
       handleNextStep();
       return;
@@ -265,30 +301,32 @@ export default function OnboardingPage() {
     if (!validateStep(1) || !validateStep(2) || !validateStep(3)) return;
 
     if (formData.needsApiIntegration && !formData.apiIntegrationDetails.trim()) {
-      alert("Please provide details for your custom CRM/API integration in Step 4.");
+      setStepError("Please provide details for your custom CRM or API integration.");
       return;
     }
 
+    setStepError(null);
     setSubmitting(true);
     try {
-      const endpoint = customerData?.customer_id 
+      const endpoint = customerData?.customer_id
         ? `${TALKAR_API}/customers/${customerData.customer_id}/onboarding`
         : `${TALKAR_API}/customers/by-org/${dograhOrgId}/onboarding`;
-        
+
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ form: formData, documents: [] })
+        body: JSON.stringify({ form: formData, documents: [] }),
       });
       if (res.ok) {
-        setCustomerData((prev: any) => ({ ...prev, onboarding_form: formData } as any));
+        setCustomerData((prev: any) => ({ ...prev, onboarding_form: formData }));
         setStatus("under_review");
+        toast.success("Activation request submitted");
       } else {
         const err = await res.json().catch(() => ({}));
-        alert(`Failed to submit: ${err.detail || res.statusText}`);
+        toast.error(`Failed to submit: ${err.detail || res.statusText}`);
       }
-    } catch (err) {
-      alert("Failed to submit application. Please try again.");
+    } catch {
+      toast.error("Failed to submit application. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -298,21 +336,26 @@ export default function OnboardingPage() {
   const handleSubmitBrief = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    // Prevent accidental enter-key submission on step 1
     if (briefStep < 2) {
+      if (!formData.useCaseDescription.trim() || !formData.callVolume || !formData.languages.trim()) {
+        setStepError("Please complete all required agent fields before continuing.");
+        return;
+      }
+      setStepError(null);
       setBriefStep(2);
       return;
     }
 
     if (!formData.useCaseDescription.trim() || !formData.callVolume || !formData.languages.trim()) {
-      alert("Please fill in all use case fields so we can configure your agent correctly.");
+      setStepError("Please fill in all use case fields so we can configure your agent correctly.");
       return;
     }
     if (formData.needsApiIntegration && !formData.apiIntegrationDetails.trim()) {
-      alert("Please provide integration details for custom systems.");
+      setStepError("Please provide integration details for custom systems.");
       return;
     }
 
+    setStepError(null);
     setSubmitting(true);
     try {
       const endpoint = customerData?.customer_id
@@ -322,17 +365,18 @@ export default function OnboardingPage() {
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ form: formData, master_customer_id: customerData?.master_customer_id })
+        body: JSON.stringify({ form: formData, master_customer_id: customerData?.master_customer_id }),
       });
       if (res.ok) {
-        setCustomerData((prev: any) => ({ ...prev, onboarding_form: formData } as any));
+        setCustomerData((prev: any) => ({ ...prev, onboarding_form: formData }));
         setStatus("brief_submitted");
+        toast.success("Agent brief submitted");
       } else {
         const err = await res.json().catch(() => ({}));
-        alert(`Failed to submit brief: ${err.detail || res.statusText}`);
+        toast.error(`Failed to submit brief: ${err.detail || res.statusText}`);
       }
-    } catch (err) {
-      alert("Failed to submit brief. Please try again.");
+    } catch {
+      toast.error("Failed to submit brief. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -341,12 +385,12 @@ export default function OnboardingPage() {
   // Payment Handlers
   const handlePaySetupFee = async () => {
     if (!customerData?.setup_fee_order_id || !customerData?.razorpay_key_id) {
-      alert("Missing payment order details. Please contact support.");
+      toast.error("Missing payment order details. Please contact support.");
       return;
     }
 
     if (!(window as any).Razorpay) {
-      alert("Payment gateway not loaded yet. Please try again in a moment.");
+      toast.error("Payment gateway not loaded yet. Please try again in a moment.");
       return;
     }
 
@@ -371,10 +415,10 @@ export default function OnboardingPage() {
               window.location.href = "/overview";
             } else {
               const err = await res.json().catch(() => ({}));
-              alert(`Payment confirmed but setup failed: ${err.detail || "Please contact support."}`);
+              toast.error(`Payment confirmed but setup failed: ${err.detail || "Please contact support."}`);
             }
           } catch {
-            alert("Payment received but could not reach server. Please refresh the page.");
+            toast.error("Payment received but could not reach server. Please refresh the page.");
           }
         })();
       },
@@ -382,46 +426,21 @@ export default function OnboardingPage() {
         name: formData.pocName || "Talkar Customer",
         contact: formData.pocPhone || "",
       },
-      theme: { color: "#fe6905" },
+      theme: { color: "#f97316" },
     };
 
     const rzp = new (window as any).Razorpay(options);
     rzp.open();
   };
 
-  const handleMockSetupFee = async () => {
-    if (!customerData?.setup_fee_order_id) return;
-    try {
-      const res = await fetch(`${TALKAR_API}/billing/confirm-payment`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          razorpay_payment_id: "mock_payment_id",
-          razorpay_order_id: customerData.setup_fee_order_id,
-          razorpay_signature: "mock_signature",
-        }),
-      });
-      if (res.ok) {
-        window.location.href = "/";
-      } else {
-        const err = await res.json().catch(() => ({}));
-        alert(`Mock payment confirmed but setup failed: ${err.detail || "Error"}`);
-      }
-    } catch {
-      alert("Mock payment failed to reach server.");
-    }
-  };
-
   const handleFileSelect = async (type: "gst" | "reg", e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Store file reference for display
-    setUploadedFiles(prev => ({ ...prev, [type]: file }));
-    setUploadProgress(prev => ({ ...prev, [type]: 15 }));
+    setUploadedFiles((prev) => ({ ...prev, [type]: file }));
+    setUploadProgress((prev) => ({ ...prev, [type]: 15 }));
 
     try {
-      // 1. Request presigned upload URL from S3 presigned upload endpoint
       const presignedRes = await fetch("/api/upload/presigned-url", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -439,9 +458,8 @@ export default function OnboardingPage() {
       }
 
       const { uploadUrl, fileUrl } = await presignedRes.json();
-      setUploadProgress(prev => ({ ...prev, [type]: 45 }));
+      setUploadProgress((prev) => ({ ...prev, [type]: 45 }));
 
-      // 2. Direct upload to S3 / storage via HTTP PUT
       const uploadRes = await fetch(uploadUrl, {
         method: "PUT",
         headers: {
@@ -454,30 +472,31 @@ export default function OnboardingPage() {
         throw new Error(`Upload failed with status ${uploadRes.status}`);
       }
 
-      setUploadProgress(prev => ({ ...prev, [type]: 100 }));
+      setUploadProgress((prev) => ({ ...prev, [type]: 100 }));
 
-      // 3. Store clean HTTPS document URL in formData (NOT raw base64 data)
       const cleanUrl = fileUrl || uploadUrl.split("?")[0];
       if (type === "gst") {
-        setFormData(prev => ({ ...prev, gstCertificateUrl: cleanUrl }));
+        setFormData((prev) => ({ ...prev, gstCertificateUrl: cleanUrl }));
       } else {
-        setFormData(prev => ({ ...prev, businessRegistrationUrl: cleanUrl }));
+        setFormData((prev) => ({ ...prev, businessRegistrationUrl: cleanUrl }));
       }
+      toast.success(`${file.name} uploaded`);
     } catch (err: any) {
-      console.error(`Failed to upload ${type} document:`, err);
-      alert(`Document upload failed: ${err.message || "Please try again."}`);
-      setUploadProgress(prev => ({ ...prev, [type]: 0 }));
-      setUploadedFiles(prev => ({ ...prev, [type]: null }));
+      console.warn(`Failed to upload ${type} document:`, err);
+      toast.error(`Document upload failed: ${err.message || "Please try again."}`);
+      setUploadProgress((prev) => ({ ...prev, [type]: 0 }));
+      setUploadedFiles((prev) => ({ ...prev, [type]: null }));
     }
   };
- 
+
   const handleSubmitClarification = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!clarificationText.trim() && !formData.gstCertificateUrl && !formData.businessRegistrationUrl) {
-      alert("Please provide a clarification message or upload requested documents.");
+      setStepError("Please provide a clarification message or upload requested documents.");
       return;
     }
 
+    setStepError(null);
     setSubmittingClarification(true);
     try {
       const updatedForm = {
@@ -511,12 +530,13 @@ export default function OnboardingPage() {
           documents: docs,
         }));
         setStatus("under_review");
+        toast.success("Clarification submitted");
       } else {
         const err = await res.json().catch(() => ({}));
-        alert(`Failed to submit clarification: ${err.detail || res.statusText}`);
+        toast.error(`Failed to submit clarification: ${err.detail || res.statusText}`);
       }
     } catch {
-      alert("Failed to submit clarification. Please try again.");
+      toast.error("Failed to submit clarification. Please try again.");
     } finally {
       setSubmittingClarification(false);
     }
@@ -524,190 +544,353 @@ export default function OnboardingPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center space-y-6 relative overflow-hidden">
-        <div className="h-10 w-10 animate-spin rounded-full border-4 border-border border-t-orange-500" />
-        <p className="text-sm font-medium text-muted-foreground">Loading your Talkar workspace...</p>
+      <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center gap-4">
+        <Loader2 className="h-7 w-7 animate-spin text-orange-500" />
+        <p className="text-xs font-medium text-muted-foreground">Loading your Talkar workspace...</p>
       </div>
     );
   }
 
   const mainSteps = [
-    { num: 1, label: "Company Profile", icon: Building2 },
-    { num: 2, label: "Contact Details", icon: User },
-    { num: 3, label: "Agent Settings", icon: Bot },
-    { num: 4, label: "Integrations & Setup", icon: Wrench },
+    { num: 1, label: "Company Profile", desc: "Business & industry", icon: Building2 },
+    { num: 2, label: "Contact Details", desc: "Primary point of contact", icon: User },
+    { num: 3, label: "Agent Settings", desc: "Call flow & languages", icon: Bot },
+    { num: 4, label: "Integrations & Docs", desc: "APIs & optional docs", icon: Wrench },
   ];
 
+  const selectedLanguageSet = new Set(
+    formData.languages
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  const isMainWizard = status === "pending_approval" || status === "new" || status === "editing";
+
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col relative overflow-x-hidden font-sans">
+    <div className="min-h-screen bg-background text-foreground flex flex-col lg:flex-row font-sans">
       <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="lazyOnload" />
-      
-      {/* Background ambient glows */}
-      <div className="absolute top-1/4 left-1/4 w-[600px] h-[600px] bg-orange-500/5 rounded-full blur-3xl pointer-events-none -z-10" />
-      <div className="absolute bottom-1/4 right-1/4 w-[600px] h-[600px] bg-rose-500/5 rounded-full blur-3xl pointer-events-none -z-10" />
 
-      {/* Corporate Header */}
-      <header className="w-full border-b border-border bg-background/80 backdrop-blur-md sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-6 py-5 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <BrandLogo size="md" className="h-7" />
+      {/* Left Editorial Rail (Desktop) */}
+      <aside className="hidden lg:flex lg:w-[340px] xl:w-[370px] shrink-0 flex-col justify-between border-r border-border bg-muted/25 p-7">
+        <div className="space-y-8">
+          <div className="flex items-center justify-between">
+            <BrandLogo size="md" className="h-6" />
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="w-48">
-              <SidebarTeamSwitcher />
-            </div>
-            <ThemeToggle />
-            <Button 
-              variant="ghost" 
-              onClick={() => void logout()} 
-              className="text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg h-9 px-3 border border-border cursor-pointer"
-            >
-              Sign Out
-            </Button>
-            <div className="flex items-center gap-2 px-3 py-1 rounded-full border border-orange-500/20 bg-orange-500/10 text-orange-600 dark:text-orange-400 text-[10px] font-semibold uppercase tracking-wider">
-              <Sparkles className="w-3.5 h-3.5 text-orange-500" /> Account Setup
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Container - Large Wide Space Layout */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-6 py-12 lg:py-20 z-10">
-        
-        {/* ── 3. PENDING APPROVAL: Premium Split-Screen Wizard ── */}
-        {(status === "pending_approval" || status === "new" || status === "editing") && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-20 items-start">
-            
-            {/* Optional Banner to switch to Shared Wallet if returning customer has an established account */}
-            {(customerData?.has_existing_master || customerData?.existing_master) && (
-              <div className="lg:col-span-12 bg-gradient-to-r from-blue-50/90 to-indigo-50/80 border border-blue-200/90 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <Badge className="bg-blue-100 text-blue-800 border-blue-300 font-semibold text-xs">
-                      Independent Billing Account
-                    </Badge>
-                    <span className="text-xs text-blue-700 font-medium">
-                      Separate legal entity & GST invoices
-                    </span>
-                  </div>
-                  <p className="text-xs text-blue-900/80 leading-relaxed">
-                    Configuring an independent business entity with its own dedicated wallet and invoicing. Want this workspace to share your existing wallet ({customerData?.existing_company_name || "Primary Account"}) instead?
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={switchingBillingType}
-                  onClick={handleSwitchToShared}
-                  className="border-blue-300 text-blue-900 hover:bg-blue-100/90 font-medium text-xs whitespace-nowrap bg-white/90 shadow-xs"
-                >
-                  {switchingBillingType ? "Linking..." : "Switch to Shared Wallet →"}
-                </Button>
+          {isMainWizard ? (
+            <div className="space-y-6">
+              <div className="space-y-1">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                  Workspace Setup
+                </p>
+                <h2 className="text-base font-semibold tracking-tight text-foreground">
+                  Configure your voice line
+                </h2>
               </div>
-            )}
-            
-            {/* LEFT COLUMN: Progress & Navigation Timeline */}
-            <div className="lg:col-span-4 space-y-8 lg:sticky lg:top-28">
-              {/* Title removed per user request */}
 
-              {/* Vertical Custom Timeline */}
-              <div className="relative pl-6 space-y-8 before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-[2px] before:bg-border">
+              <nav className="relative space-y-1">
                 {mainSteps.map((s) => {
-                  const IconComp = s.icon;
                   const isDone = activeStep > s.num;
                   const isCurrent = activeStep === s.num;
+                  const canJump = isDone || isCurrent;
                   return (
-                    <div key={s.num} className="relative flex items-start gap-4">
-                      {/* Node circle */}
-                      <div 
-                        className={`absolute -left-[20px] w-6 h-6 rounded-full border flex items-center justify-center transition-all duration-300 ${
-                          isCurrent ? "bg-orange-500 border-orange-500 text-white shadow-lg shadow-orange-500/20 scale-110" :
-                          isDone ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400" :
-                          "bg-card border-border text-muted-foreground"
-                        }`}
-                      >
-                        {isDone ? <Check className="w-3.5 h-3.5" /> : <span className="text-[10px] font-bold">{s.num}</span>}
-                      </div>
-
-                      <div className="space-y-1 pl-4">
-                        <h4 className={`text-xs font-semibold uppercase tracking-wider transition-colors duration-300 ${
-                          isCurrent ? "text-orange-600" : isDone ? "text-emerald-600" : "text-muted-foreground"
-                        }`}>
-                          {s.label}
-                        </h4>
-                        {isCurrent && (
-                          <p className="text-[11px] text-muted-foreground max-w-xs leading-normal animate-in fade-in-50 duration-300">
-                            Provide details for this section to continue.
-                          </p>
+                    <button
+                      key={s.num}
+                      type="button"
+                      disabled={!canJump}
+                      onClick={() => {
+                        if (canJump) {
+                          setStepError(null);
+                          setActiveStep(s.num);
+                        }
+                      }}
+                      className={cn(
+                        "w-full text-left rounded-lg px-3 py-2.5 flex items-center gap-3 transition-colors",
+                        isCurrent
+                          ? "bg-background border border-border shadow-2xs"
+                          : isDone
+                            ? "hover:bg-background/60 cursor-pointer"
+                            : "opacity-50 cursor-not-allowed"
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "h-6 w-6 rounded-md text-[11px] font-semibold tabular-nums flex items-center justify-center shrink-0 transition-colors",
+                          isCurrent
+                            ? "bg-orange-500 text-white"
+                            : isDone
+                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                              : "bg-muted text-muted-foreground"
                         )}
+                      >
+                        {isDone ? <Check className="h-3.5 w-3.5" /> : `0${s.num}`}
+                      </span>
+                      <div className="min-w-0">
+                        <p className={cn("text-xs font-medium truncate", isCurrent ? "text-foreground" : "text-foreground/80")}>
+                          {s.label}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground truncate">{s.desc}</p>
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
+              </nav>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                Talkar Workspace
+              </p>
+              <h2 className="text-base font-semibold tracking-tight text-foreground">
+                {customerData?.organization?.name || formData.businessName || "Your Organization"}
+              </h2>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Dedicated AI telephony, real-time call transcripts, and CRM integration managed in one place.
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* What happens next + Support */}
+        <div className="space-y-4 pt-6">
+          {isMainWizard && (
+            <div className="rounded-xl border border-border bg-background p-4 space-y-3">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                What happens next
+              </p>
+              <div className="space-y-2.5 text-xs">
+                <div className="flex items-start gap-2.5">
+                  <span className="h-4 w-4 rounded-full bg-muted text-[10px] font-semibold tabular-nums flex items-center justify-center shrink-0 mt-0.5 text-muted-foreground">
+                    1
+                  </span>
+                  <span className="text-foreground/85 leading-snug">
+                    Team reviews your details &amp; reserves your phone number
+                  </span>
+                </div>
+                <div className="flex items-start gap-2.5">
+                  <span className="h-4 w-4 rounded-full bg-muted text-[10px] font-semibold tabular-nums flex items-center justify-center shrink-0 mt-0.5 text-muted-foreground">
+                    2
+                  </span>
+                  <span className="text-foreground/85 leading-snug">
+                    We configure your voice agent &amp; CRM integrations
+                  </span>
+                </div>
+                <div className="flex items-start gap-2.5">
+                  <span className="h-4 w-4 rounded-full bg-muted text-[10px] font-semibold tabular-nums flex items-center justify-center shrink-0 mt-0.5 text-muted-foreground">
+                    3
+                  </span>
+                  <span className="text-foreground/85 leading-snug">
+                    Test dial your agent &amp; go live (typically 2–4 hours)
+                  </span>
+                </div>
               </div>
             </div>
+          )}
 
-            {/* RIGHT COLUMN: The Form Content (Borderless, Clean) */}
-            <div className="lg:col-span-8 space-y-12">
-              <form onSubmit={handleSubmit} className="space-y-10">
+          <p className="text-[11px] text-muted-foreground">
+            Need help?{" "}
+            <a href="mailto:support@talkar.in" className="text-foreground hover:underline font-medium">
+              support@talkar.in
+            </a>
+          </p>
+        </div>
+      </aside>
+
+      {/* Right Workspace */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Minimal Top Utility Bar */}
+        <header className="w-full border-b border-border/70 bg-background/85 backdrop-blur-md sticky top-0 z-30">
+          <div className="px-4 sm:px-8 h-14 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="lg:hidden">
+                <BrandLogo size="md" className="h-5" />
+              </div>
+              {isMainWizard && (
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  Step <strong className="font-medium text-foreground">{activeStep}</strong> of {mainSteps.length}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="w-36 sm:w-44">
+                <SidebarTeamSwitcher />
+              </div>
+              <ThemeToggle />
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void logout()}
+                className="h-8 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                Sign Out
+              </Button>
+            </div>
+          </div>
+        </header>
+
+        {/* Main Content Area */}
+        <main className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-8 py-8 sm:py-12">
+          {/* ── 1. MAIN ONBOARDING WIZARD ── */}
+          {isMainWizard && (
+            <div className="space-y-6">
+              {/* Optional Banner to switch to Shared Wallet */}
+              {(customerData?.has_existing_master || customerData?.existing_master) && (
+                <div className="rounded-xl border border-blue-500/25 bg-blue-500/[0.05] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-medium text-foreground">
+                      Independent billing enabled
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Want to share your existing wallet ({customerData?.existing_company_name || "Primary Account"}) instead?
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={switchingBillingType}
+                    onClick={handleSwitchToShared}
+                    className="h-8 px-3 text-xs font-medium shrink-0 cursor-pointer"
+                  >
+                    {switchingBillingType ? "Linking..." : "Use Shared Wallet"}
+                  </Button>
+                </div>
+              )}
+
+              {/* Mobile Progress Bar */}
+              <div className="lg:hidden space-y-1.5">
+                <div className="h-1 w-full rounded-full bg-muted overflow-hidden">
+                  <div
+                    className="h-full bg-orange-500 rounded-full transition-all duration-300"
+                    style={{ width: `${(activeStep / mainSteps.length) * 100}%` }}
+                  />
+                </div>
+                <p className="text-xs font-medium text-foreground">{mainSteps[activeStep - 1]?.label}</p>
+              </div>
+
+              <form onSubmit={handleSubmit} className="space-y-7">
+                {stepError && (
+                  <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 flex items-center gap-2 text-xs text-rose-600 dark:text-rose-400">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    <span>{stepError}</span>
+                  </div>
+                )}
 
                 {/* STEP 1: COMPANY PROFILE */}
                 {activeStep === 1 && (
-                  <div className="space-y-8 animate-in fade-in-50 slide-in-from-bottom-2 duration-300">
-                    <div className="border-b border-border pb-4">
-                      <h3 className="text-xl font-bold text-foreground">Company Details</h3>
-                      <p className="text-xs text-muted-foreground mt-1">Basic information about your business.</p>
+                  <div className="space-y-6 animate-in fade-in-50 duration-200">
+                    <div>
+                      <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+                        Tell us about your company
+                      </h1>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        We use this to personalize your voice agent and workspace billing.
+                      </p>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="space-y-2">
-                        <Label htmlFor="businessName" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Company Name <span className="text-orange-500">*</span></Label>
-                        <Input id="businessName" required value={formData.businessName} onChange={e => setFormData({...formData, businessName: e.target.value})} placeholder="e.g. Acme Inc." className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="businessName" className="text-xs font-medium text-foreground">
+                          Company Name <span className="text-orange-500">*</span>
+                        </Label>
+                        <Input
+                          id="businessName"
+                          required
+                          value={formData.businessName}
+                          onChange={(e) => {
+                            setFormData({ ...formData, businessName: e.target.value });
+                            setStepError(null);
+                          }}
+                          placeholder="Acme Healthcare Pvt Ltd"
+                          className="h-10 rounded-lg bg-muted/20 focus:bg-background"
+                        />
                       </div>
 
-                      <div className="space-y-2">
-                        <Label htmlFor="industry" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Industry <span className="text-orange-500">*</span></Label>
-                        <Select required value={formData.industry} onValueChange={val => setFormData({...formData, industry: val})}>
-                          <SelectTrigger className="w-full h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all">
-                            <SelectValue placeholder="Select Industry" />
+                      <div className="space-y-1.5">
+                        <Label htmlFor="industry" className="text-xs font-medium text-foreground">
+                          Industry <span className="text-orange-500">*</span>
+                        </Label>
+                        <Select
+                          required
+                          value={formData.industry}
+                          onValueChange={(val) => {
+                            setFormData({ ...formData, industry: val });
+                            setStepError(null);
+                          }}
+                        >
+                          <SelectTrigger className="w-full h-10 rounded-lg bg-muted/20 focus:bg-background">
+                            <SelectValue placeholder="Select industry" />
                           </SelectTrigger>
-                          <SelectContent className="bg-background border-border text-foreground rounded-xl">
-                            <SelectItem value="Healthcare">Healthcare & Biotech</SelectItem>
-                            <SelectItem value="Hospitality">Hospitality & Tourism</SelectItem>
+                          <SelectContent>
+                            <SelectItem value="Healthcare">Healthcare &amp; Biotech</SelectItem>
+                            <SelectItem value="Hospitality">Hospitality &amp; Tourism</SelectItem>
                             <SelectItem value="Real Estate">Real Estate</SelectItem>
-                            <SelectItem value="Education">Education & E-learning</SelectItem>
-                            <SelectItem value="Retail">Retail & E-commerce</SelectItem>
+                            <SelectItem value="Education">Education &amp; E-learning</SelectItem>
+                            <SelectItem value="Retail">Retail &amp; E-commerce</SelectItem>
                             <SelectItem value="Finance">Finance</SelectItem>
                             <SelectItem value="Other">Other</SelectItem>
                           </SelectContent>
                         </Select>
                       </div>
 
-                      <div className="space-y-2">
-                        <Label htmlFor="gstNumber" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Tax ID / GST <span className="text-muted-foreground font-normal">(optional)</span></Label>
-                        <Input id="gstNumber" value={formData.gstNumber} onChange={e => setFormData({...formData, gstNumber: e.target.value})} placeholder="e.g., 27AAAAA0000A1Z5" className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
+                      <div className="space-y-1.5">
+                        <Label htmlFor="gstNumber" className="text-xs font-medium text-foreground">
+                          Tax ID / GST <span className="text-muted-foreground font-normal">(optional)</span>
+                        </Label>
+                        <Input
+                          id="gstNumber"
+                          value={formData.gstNumber}
+                          onChange={(e) => setFormData({ ...formData, gstNumber: e.target.value })}
+                          placeholder="27AAAAA0000A1Z5"
+                          className="h-10 rounded-lg bg-muted/20 focus:bg-background"
+                        />
                       </div>
 
-                      <div className="space-y-2">
-                        <Label htmlFor="companySize" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Team Size <span className="text-muted-foreground font-normal">(optional)</span></Label>
-                        <Select value={formData.companySize} onValueChange={val => setFormData({...formData, companySize: val})}>
-                          <SelectTrigger className="w-full h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all">
-                            <SelectValue placeholder="Select Team Size" />
-                          </SelectTrigger>
-                          <SelectContent className="bg-background border-border text-foreground rounded-xl">
-                            <SelectItem value="1-10">1–10 employees</SelectItem>
-                            <SelectItem value="11-50">11–50 employees</SelectItem>
-                            <SelectItem value="51-200">51–200 employees</SelectItem>
-                            <SelectItem value="200+">200+ employees</SelectItem>
-                          </SelectContent>
-                        </Select>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="websiteUrl" className="text-xs font-medium text-foreground">
+                          Website <span className="text-muted-foreground font-normal">(optional)</span>
+                        </Label>
+                        <Input
+                          id="websiteUrl"
+                          type="url"
+                          placeholder="https://company.com"
+                          value={formData.websiteUrl}
+                          onChange={(e) => setFormData({ ...formData, websiteUrl: e.target.value })}
+                          className="h-10 rounded-lg bg-muted/20 focus:bg-background"
+                        />
                       </div>
 
-                      <div className="space-y-2 md:col-span-2">
-                        <Label htmlFor="websiteUrl" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Website Address <span className="text-muted-foreground font-normal">(optional)</span></Label>
-                        <Input id="websiteUrl" type="url" placeholder="https://www.company.com" value={formData.websiteUrl} onChange={e => setFormData({...formData, websiteUrl: e.target.value})} className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <Label className="text-xs font-medium text-foreground">
+                          Team Size <span className="text-muted-foreground font-normal">(optional)</span>
+                        </Label>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {[
+                            { value: "1-10", label: "1–10" },
+                            { value: "11-50", label: "11–50" },
+                            { value: "51-200", label: "51–200" },
+                            { value: "200+", label: "200+" },
+                          ].map((opt) => {
+                            const selected = formData.companySize === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() => setFormData({ ...formData, companySize: selected ? "" : opt.value })}
+                                className={cn(
+                                  "h-9 rounded-lg border text-xs font-medium transition-colors cursor-pointer",
+                                  selected
+                                    ? "border-orange-500 bg-orange-500/10 text-orange-600 dark:text-orange-400"
+                                    : "border-border bg-muted/20 text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                                )}
+                              >
+                                {opt.label} people
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -715,26 +898,63 @@ export default function OnboardingPage() {
 
                 {/* STEP 2: CONTACT DETAILS */}
                 {activeStep === 2 && (
-                  <div className="space-y-8 animate-in fade-in-50 slide-in-from-bottom-2 duration-300">
-                    <div className="border-b border-border pb-4">
-                      <h3 className="text-xl font-bold text-foreground">Contact Details</h3>
-                      <p className="text-xs text-muted-foreground mt-1">Who should we contact for account updates?</p>
+                  <div className="space-y-6 animate-in fade-in-50 duration-200">
+                    <div>
+                      <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+                        Who should we coordinate with?
+                      </h1>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        We&apos;ll send your dedicated line credentials and test-call details here.
+                      </p>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                      <div className="space-y-2">
-                        <Label htmlFor="pocName" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Your Name <span className="text-orange-500">*</span></Label>
-                        <Input id="pocName" required value={formData.pocName} onChange={e => setFormData({...formData, pocName: e.target.value})} placeholder="e.g. Alex Johnson" className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="pocName" className="text-xs font-medium text-foreground">
+                          Full Name <span className="text-orange-500">*</span>
+                        </Label>
+                        <Input
+                          id="pocName"
+                          required
+                          value={formData.pocName}
+                          onChange={(e) => {
+                            setFormData({ ...formData, pocName: e.target.value });
+                            setStepError(null);
+                          }}
+                          placeholder="Alex Johnson"
+                          className="h-10 rounded-lg bg-muted/20 focus:bg-background"
+                        />
                       </div>
 
-                      <div className="space-y-2">
-                        <Label htmlFor="pocPhone" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Phone Number <span className="text-orange-500">*</span></Label>
-                        <Input id="pocPhone" type="tel" required value={formData.pocPhone} onChange={e => setFormData({...formData, pocPhone: e.target.value})} placeholder="e.g. +91 98765 43210" className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
+                      <div className="space-y-1.5">
+                        <Label htmlFor="pocPhone" className="text-xs font-medium text-foreground">
+                          Phone Number <span className="text-orange-500">*</span>
+                        </Label>
+                        <Input
+                          id="pocPhone"
+                          type="tel"
+                          required
+                          value={formData.pocPhone}
+                          onChange={(e) => {
+                            setFormData({ ...formData, pocPhone: e.target.value });
+                            setStepError(null);
+                          }}
+                          placeholder="+91 98765 43210"
+                          className="h-10 rounded-lg bg-muted/20 focus:bg-background"
+                        />
                       </div>
 
-                      <div className="space-y-2">
-                        <Label htmlFor="pocDesignation" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Role / Job Title <span className="text-muted-foreground font-normal">(optional)</span></Label>
-                        <Input id="pocDesignation" placeholder="e.g. Founder" value={formData.pocDesignation} onChange={e => setFormData({...formData, pocDesignation: e.target.value})} className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <Label htmlFor="pocDesignation" className="text-xs font-medium text-foreground">
+                          Role / Job Title <span className="text-muted-foreground font-normal">(optional)</span>
+                        </Label>
+                        <Input
+                          id="pocDesignation"
+                          placeholder="Founder, Operations Head"
+                          value={formData.pocDesignation}
+                          onChange={(e) => setFormData({ ...formData, pocDesignation: e.target.value })}
+                          className="h-10 rounded-lg bg-muted/20 focus:bg-background"
+                        />
                       </div>
                     </div>
                   </div>
@@ -742,66 +962,139 @@ export default function OnboardingPage() {
 
                 {/* STEP 3: AGENT SETTINGS */}
                 {activeStep === 3 && (
-                  <div className="space-y-8 animate-in fade-in-50 slide-in-from-bottom-2 duration-300">
-                    <div className="border-b border-border pb-4">
-                      <h3 className="text-xl font-bold text-foreground">Agent Settings</h3>
-                      <p className="text-xs text-muted-foreground mt-1">How will your AI voice agent be used?</p>
-                    </div>
-
-                    <div className="space-y-4">
-                      <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Call Type <span className="text-orange-500">*</span></Label>
-                      <RadioGroup value={formData.useCaseType} onValueChange={val => setFormData({...formData, useCaseType: val})} className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <label className={`flex items-center space-x-3 border p-4 rounded-xl cursor-pointer transition-all ${formData.useCaseType === "inbound" ? "border-orange-500 bg-orange-500/10" : "border-border bg-card hover:bg-muted/50"}`}>
-                          <RadioGroupItem value="inbound" id="inbound" className="border-border text-orange-500 focus:ring-orange-500/10" />
-                          <span className="text-xs font-medium text-foreground">Inbound (Answering Calls)</span>
-                        </label>
-                        <label className={`flex items-center space-x-3 border p-4 rounded-xl cursor-pointer transition-all ${formData.useCaseType === "outbound" ? "border-orange-500 bg-orange-500/10" : "border-border bg-card hover:bg-muted/50"}`}>
-                          <RadioGroupItem value="outbound" id="outbound" className="border-border text-orange-500 focus:ring-orange-500/10" />
-                          <span className="text-xs font-medium text-foreground">Outbound (Making Calls)</span>
-                        </label>
-                        <label className={`flex items-center space-x-3 border p-4 rounded-xl cursor-pointer transition-all ${formData.useCaseType === "both" ? "border-orange-500 bg-orange-500/10" : "border-border bg-card hover:bg-muted/50"}`}>
-                          <RadioGroupItem value="both" id="both" className="border-border text-orange-500 focus:ring-orange-500/10" />
-                          <span className="text-xs font-medium text-foreground">Both</span>
-                        </label>
-                      </RadioGroup>
+                  <div className="space-y-6 animate-in fade-in-50 duration-200">
+                    <div>
+                      <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+                        How will your voice agent operate?
+                      </h1>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Choose call direction, volume, and the languages your callers speak.
+                      </p>
                     </div>
 
                     <div className="space-y-2">
-                      <Label htmlFor="useCaseDescription" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Describe what the agent should do <span className="text-orange-500">*</span></Label>
+                      <Label className="text-xs font-medium text-foreground">
+                        Call Type <span className="text-orange-500">*</span>
+                      </Label>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {[
+                          { value: "inbound", label: "Inbound", sub: "Answer customer calls", icon: PhoneIncoming },
+                          { value: "outbound", label: "Outbound", sub: "Run outreach calls", icon: PhoneOutgoing },
+                          { value: "both", label: "Both", sub: "Inbound & outbound", icon: ArrowLeftRight },
+                        ].map((opt) => {
+                          const Icon = opt.icon;
+                          const selected = formData.useCaseType === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => setFormData({ ...formData, useCaseType: opt.value })}
+                              className={cn(
+                                "text-left rounded-xl border p-3 flex items-start gap-2.5 transition-all cursor-pointer",
+                                selected
+                                  ? "border-orange-500 bg-orange-500/10"
+                                  : "border-border bg-muted/15 hover:bg-muted/35"
+                              )}
+                            >
+                              <Icon className={cn("h-4 w-4 mt-0.5 shrink-0", selected ? "text-orange-500" : "text-muted-foreground")} />
+                              <div>
+                                <p className="text-xs font-semibold text-foreground">{opt.label}</p>
+                                <p className="text-[11px] text-muted-foreground">{opt.sub}</p>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="useCaseDescription" className="text-xs font-medium text-foreground">
+                        Agent Goal &amp; Flow <span className="text-orange-500">*</span>
+                      </Label>
                       <Textarea
                         id="useCaseDescription"
-                        placeholder="e.g. 'Answer calls, ask the customer what they need, and book an appointment for them.'"
+                        placeholder="e.g. Answer incoming patient calls, collect name & preferred slot, and book an appointment."
                         value={formData.useCaseDescription}
-                        onChange={e => setFormData({...formData, useCaseDescription: e.target.value})}
-                        rows={5}
-                        className="bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 p-4 transition-all resize-none leading-relaxed"
+                        onChange={(e) => {
+                          setFormData({ ...formData, useCaseDescription: e.target.value });
+                          setStepError(null);
+                        }}
+                        rows={4}
+                        className="rounded-lg bg-muted/20 focus:bg-background resize-none leading-relaxed"
                       />
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="space-y-2">
-                        <Label htmlFor="callVolume" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Expected Call Volume / Month <span className="text-orange-500">*</span></Label>
-                        <Select value={formData.callVolume} onValueChange={val => setFormData({...formData, callVolume: val})}>
-                          <SelectTrigger className="w-full h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all">
-                            <SelectValue placeholder="Select Volume" />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="callVolume" className="text-xs font-medium text-foreground">
+                          Expected Calls / Month <span className="text-orange-500">*</span>
+                        </Label>
+                        <Select
+                          value={formData.callVolume}
+                          onValueChange={(val) => {
+                            setFormData({ ...formData, callVolume: val });
+                            setStepError(null);
+                          }}
+                        >
+                          <SelectTrigger className="w-full h-10 rounded-lg bg-muted/20 focus:bg-background">
+                            <SelectValue placeholder="Select volume" />
                           </SelectTrigger>
-                          <SelectContent className="bg-background border-border text-foreground rounded-xl">
+                          <SelectContent>
                             <SelectItem value="<100">Less than 100</SelectItem>
-                            <SelectItem value="100-500">100 - 500</SelectItem>
-                            <SelectItem value="500-2000">500 - 2,000</SelectItem>
+                            <SelectItem value="100-500">100 – 500</SelectItem>
+                            <SelectItem value="500-2000">500 – 2,000</SelectItem>
                             <SelectItem value="2000+">2,000+</SelectItem>
                           </SelectContent>
                         </Select>
                       </div>
 
-                      <div className="space-y-2">
-                        <Label htmlFor="languages" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Languages Required <span className="text-orange-500">*</span></Label>
-                        <Input id="languages" placeholder="e.g. English, Hindi" value={formData.languages} onChange={e => setFormData({...formData, languages: e.target.value})} className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
+                      <div className="space-y-1.5">
+                        <Label htmlFor="integrations" className="text-xs font-medium text-foreground">
+                          Tools / CRM <span className="text-muted-foreground font-normal">(optional)</span>
+                        </Label>
+                        <Input
+                          id="integrations"
+                          placeholder="Zoho, HubSpot, Google Sheets"
+                          value={formData.integrations}
+                          onChange={(e) => setFormData({ ...formData, integrations: e.target.value })}
+                          className="h-10 rounded-lg bg-muted/20 focus:bg-background"
+                        />
                       </div>
 
-                      <div className="space-y-2 md:col-span-2">
-                        <Label htmlFor="integrations" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Tools you use (e.g. Salesforce, Slack) <span className="text-muted-foreground font-normal">(optional)</span></Label>
-                        <Input id="integrations" placeholder="e.g. Salesforce, Google Sheets" value={formData.integrations} onChange={e => setFormData({...formData, integrations: e.target.value})} className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 px-4 transition-all" />
+                      <div className="space-y-2 sm:col-span-2">
+                        <Label htmlFor="languages" className="text-xs font-medium text-foreground">
+                          Languages Required <span className="text-orange-500">*</span>
+                        </Label>
+                        <Input
+                          id="languages"
+                          placeholder="English, Hindi"
+                          value={formData.languages}
+                          onChange={(e) => {
+                            setFormData({ ...formData, languages: e.target.value });
+                            setStepError(null);
+                          }}
+                          className="h-10 rounded-lg bg-muted/20 focus:bg-background"
+                        />
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {SUGGESTED_LANGUAGES.map((lang) => {
+                            const active = selectedLanguageSet.has(lang.toLowerCase());
+                            return (
+                              <button
+                                key={lang}
+                                type="button"
+                                onClick={() => toggleLanguageChip(lang)}
+                                className={cn(
+                                  "rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer",
+                                  active
+                                    ? "border-orange-500/40 bg-orange-500/15 text-orange-600 dark:text-orange-400"
+                                    : "border-border bg-muted/20 text-muted-foreground hover:text-foreground"
+                                )}
+                              >
+                                {active ? `✓ ${lang}` : `+ ${lang}`}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -809,178 +1102,187 @@ export default function OnboardingPage() {
 
                 {/* STEP 4: INTEGRATIONS & SETUP */}
                 {activeStep === 4 && (
-                  <div className="space-y-8 animate-in fade-in-50 slide-in-from-bottom-2 duration-300">
-                    <div className="border-b border-border pb-4">
-                      <h3 className="text-xl font-bold text-foreground">Integrations</h3>
-                      <p className="text-xs text-muted-foreground mt-1">Connect your existing tools to your voice agent.</p>
+                  <div className="space-y-6 animate-in fade-in-50 duration-200">
+                    <div>
+                      <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+                        Integrations &amp; verification
+                      </h1>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Connect custom APIs if needed and optionally attach business docs.
+                      </p>
                     </div>
 
-                    <div className="p-6 border border-border bg-card rounded-2xl space-y-4">
-                      <div className="flex items-center justify-between gap-6">
+                    <div className="rounded-xl border border-border bg-muted/15 p-4 space-y-4">
+                      <div className="flex items-center justify-between gap-4">
                         <div>
-                          <Label htmlFor="needsApiIntegration" className="font-bold text-sm text-foreground cursor-pointer">Need Custom API Integration?</Label>
-                          <p className="text-xs text-muted-foreground mt-1">Check this if you need Talkar to connect to your custom software or webhooks.</p>
+                          <Label htmlFor="needsApiIntegration" className="text-sm font-medium text-foreground cursor-pointer">
+                            Custom API / Webhook Integration
+                          </Label>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            Enable if Talkar should push or fetch live data from your CRM or software.
+                          </p>
                         </div>
-                        <Switch 
-                          id="needsApiIntegration" 
-                          checked={formData.needsApiIntegration} 
-                          onCheckedChange={val => setFormData({...formData, needsApiIntegration: val})}
+                        <Switch
+                          id="needsApiIntegration"
+                          checked={formData.needsApiIntegration}
+                          onCheckedChange={(val) => {
+                            setFormData({ ...formData, needsApiIntegration: val });
+                            setStepError(null);
+                          }}
                           className="data-[state=checked]:bg-orange-500"
                         />
                       </div>
 
                       {formData.needsApiIntegration && (
-                        <div className="space-y-2 pt-4 border-t border-border animate-in slide-in-from-top-2 duration-200">
-                          <Label htmlFor="apiIntegrationDetails" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Provide API/Webhook Details <span className="text-orange-500">*</span></Label>
+                        <div className="space-y-1.5 pt-3 border-t border-border">
+                          <Label htmlFor="apiIntegrationDetails" className="text-xs font-medium text-foreground">
+                            API / Webhook Details <span className="text-orange-500">*</span>
+                          </Label>
                           <Textarea
                             id="apiIntegrationDetails"
-                            placeholder="Briefly describe what systems you want to connect..."
+                            placeholder="Briefly describe the endpoints, CRM, or workflows to connect..."
                             value={formData.apiIntegrationDetails}
-                            onChange={e => setFormData({...formData, apiIntegrationDetails: e.target.value})}
+                            onChange={(e) => {
+                              setFormData({ ...formData, apiIntegrationDetails: e.target.value });
+                              setStepError(null);
+                            }}
                             rows={3}
-                            className="bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 focus:ring-orange-500/10 p-4 transition-all resize-none leading-relaxed"
+                            className="rounded-lg bg-background resize-none"
                           />
                         </div>
                       )}
                     </div>
 
-                    <div className="space-y-4">
-                      <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Company Documents <span className="text-muted-foreground font-normal">(Optional)</span></Label>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <label
-                          htmlFor="gst-upload"
-                          className={`border border-dashed rounded-2xl p-8 flex flex-col items-center justify-center text-center transition-all cursor-pointer ${
-                            uploadedFiles.gst
-                              ? "border-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/15"
-                              : "border-border hover:border-muted-foreground/50 bg-card hover:bg-muted/50"
-                          }`}
-                        >
-                          <input
-                            type="file"
-                            id="gst-upload"
-                            className="hidden"
-                            accept=".pdf,.jpg,.jpeg,.png"
-                            onChange={(e) => handleFileSelect("gst", e)}
-                          />
-                          {uploadedFiles.gst ? (
-                            <>
-                              <div className="w-12 h-12 rounded-full bg-emerald-500/15 flex items-center justify-center mb-3">
-                                <Check className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
-                              </div>
-                              <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 max-w-full truncate px-2">{uploadedFiles.gst.name}</p>
-                              <p className="text-[10px] text-muted-foreground mt-1">{(uploadedFiles.gst.size / 1024).toFixed(1)} KB · Click to replace</p>
-                            </>
-                          ) : (
-                            <>
-                              <UploadCloud className="w-8 h-8 text-orange-500 mb-2" />
-                              <p className="text-xs font-bold text-foreground">Tax Registration Doc</p>
-                              <p className="text-[10px] text-muted-foreground mt-1">PDF, JPG or PNG · Click to select</p>
-                            </>
-                          )}
-                          {uploadProgress.gst > 0 && uploadProgress.gst < 100 && (
-                            <div className="w-full mt-4 bg-zinc-200 rounded-full h-1 overflow-hidden">
-                              <div className="bg-gradient-to-r from-orange-500 to-rose-500 h-full transition-all duration-150" style={{ width: `${uploadProgress.gst}%` }} />
-                            </div>
-                          )}
-                        </label>
-
-                        <label
-                          htmlFor="reg-upload"
-                          className={`border border-dashed rounded-2xl p-8 flex flex-col items-center justify-center text-center transition-all cursor-pointer ${
-                            uploadedFiles.reg
-                              ? "border-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/15"
-                              : "border-border hover:border-muted-foreground/50 bg-card hover:bg-muted/50"
-                          }`}
-                        >
-                          <input
-                            type="file"
-                            id="reg-upload"
-                            className="hidden"
-                            accept=".pdf,.jpg,.jpeg,.png"
-                            onChange={(e) => handleFileSelect("reg", e)}
-                          />
-                          {uploadedFiles.reg ? (
-                            <>
-                              <div className="w-12 h-12 rounded-full bg-emerald-500/15 flex items-center justify-center mb-3">
-                                <Check className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
-                              </div>
-                              <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 max-w-full truncate px-2">{uploadedFiles.reg.name}</p>
-                              <p className="text-[10px] text-muted-foreground mt-1">{(uploadedFiles.reg.size / 1024).toFixed(1)} KB · Click to replace</p>
-                            </>
-                          ) : (
-                            <>
-                              <UploadCloud className="w-8 h-8 text-orange-500 mb-2" />
-                              <p className="text-xs font-bold text-foreground">Company Incorporation Doc</p>
-                              <p className="text-[10px] text-muted-foreground mt-1">PDF, JPG or PNG · Click to select</p>
-                            </>
-                          )}
-                          {uploadProgress.reg > 0 && uploadProgress.reg < 100 && (
-                            <div className="w-full mt-4 bg-zinc-200 rounded-full h-1 overflow-hidden">
-                              <div className="bg-gradient-to-r from-orange-500 to-rose-500 h-full transition-all duration-150" style={{ width: `${uploadProgress.reg}%` }} />
-                            </div>
-                          )}
-                        </label>
+                    <div className="space-y-2">
+                      <Label className="text-xs font-medium text-foreground">
+                        Company Documents <span className="text-muted-foreground font-normal">(optional)</span>
+                      </Label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        {[
+                          { id: "gst-upload", type: "gst" as const, title: "Tax / GST Certificate" },
+                          { id: "reg-upload", type: "reg" as const, title: "Company Incorporation Doc" },
+                        ].map((doc) => {
+                          const file = uploadedFiles[doc.type];
+                          const prog = uploadProgress[doc.type];
+                          return (
+                            <label
+                              key={doc.id}
+                              htmlFor={doc.id}
+                              className={cn(
+                                "border border-dashed rounded-xl p-5 flex flex-col items-center justify-center text-center transition-colors cursor-pointer",
+                                file
+                                  ? "border-emerald-500/50 bg-emerald-500/[0.06]"
+                                  : "border-border hover:border-foreground/30 bg-muted/10 hover:bg-muted/25"
+                              )}
+                            >
+                              <input
+                                type="file"
+                                id={doc.id}
+                                className="hidden"
+                                accept=".pdf,.jpg,.jpeg,.png"
+                                onChange={(e) => handleFileSelect(doc.type, e)}
+                              />
+                              {file ? (
+                                <>
+                                  <div className="w-8 h-8 rounded-full bg-emerald-500/15 flex items-center justify-center mb-2">
+                                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                                  </div>
+                                  <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 max-w-full truncate px-2">
+                                    {file.name}
+                                  </p>
+                                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                                    {(file.size / 1024).toFixed(1)} KB · Click to replace
+                                  </p>
+                                </>
+                              ) : (
+                                <>
+                                  <UploadCloud className="w-5 h-5 text-muted-foreground mb-2" />
+                                  <p className="text-xs font-medium text-foreground">{doc.title}</p>
+                                  <p className="text-[11px] text-muted-foreground mt-0.5">PDF, JPG or PNG</p>
+                                </>
+                              )}
+                              {prog > 0 && prog < 100 && (
+                                <div className="w-full mt-3 bg-muted rounded-full h-1 overflow-hidden">
+                                  <div className="bg-orange-500 h-full transition-all duration-150" style={{ width: `${prog}%` }} />
+                                </div>
+                              )}
+                            </label>
+                          );
+                        })}
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* Wizard Action Footer - Spacious & Clean */}
-                <div className="flex items-center justify-between pt-8 border-t border-border">
+                {/* Footer Actions */}
+                <div className="flex items-center justify-between pt-5 border-t border-border">
                   {activeStep > 1 ? (
-                    <Button type="button" variant="outline" onClick={handlePrevStep} className="border-border bg-background text-foreground hover:bg-muted rounded-xl h-12 px-6">
-                      <ArrowLeft className="w-4 h-4 mr-2" /> Previous
-                    </Button>
-                  ) : <div />}
-
-                  {activeStep < 4 ? (
-                    // key="next" forces React to unmount this button when we switch to Submit,
-                    // preventing the click event from bleeding into the new DOM node.
-                    <Button key="next-step-btn" type="button" onClick={handleNextStep} className="bg-gradient-to-r from-orange-500 to-rose-500 text-white hover:opacity-90 rounded-xl h-12 px-8 font-semibold shadow-lg shadow-orange-500/10">
-                      Next Step <ArrowRight className="w-4 h-4 ml-2" />
+                    <Button type="button" variant="ghost" onClick={handlePrevStep} className="h-9 px-3 rounded-lg text-xs cursor-pointer">
+                      <ArrowLeft className="w-3.5 h-3.5 mr-1.5" /> Back
                     </Button>
                   ) : (
-                    // type="button" + explicit onClick so the form's onSubmit can never fire
-                    // accidentally from a click event that leaked from the previous render.
-                    <Button key="submit-btn" type="button" disabled={submitting} onClick={handleSubmit as any} className="bg-gradient-to-r from-orange-500 to-rose-500 hover:opacity-90 text-white h-12 px-8 rounded-xl font-bold shadow-lg shadow-orange-500/25 min-w-[180px]">
-                      {submitting ? "Submitting Application..." : "Submit Activation Request"}
+                    <div />
+                  )}
+
+                  {activeStep < 4 ? (
+                    <Button
+                      key="next-step-btn"
+                      type="button"
+                      onClick={handleNextStep}
+                      className="bg-foreground text-background hover:bg-foreground/90 h-9 px-5 rounded-lg text-xs font-medium cursor-pointer"
+                    >
+                      Continue <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                    </Button>
+                  ) : (
+                    <Button
+                      key="submit-btn"
+                      type="button"
+                      disabled={submitting}
+                      onClick={handleSubmit as any}
+                      className="bg-orange-500 hover:bg-orange-600 text-white h-9 px-5 rounded-lg text-xs font-semibold cursor-pointer"
+                    >
+                      {submitting ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                          Submitting...
+                        </>
+                      ) : (
+                        "Submit Activation Request"
+                      )}
                     </Button>
                   )}
                 </div>
               </form>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* ── 1. NEW AGENT BRIEF (Sub-org or Returning Customer) ── */}
+        {/* ── 2. NEW AGENT BRIEF (Sub-org or Returning Customer) ── */}
         {(status === "new_agent_brief" || (status === "agent_building" && customerData?.is_sub_org && !customerData?.has_onboarding_form)) && (
-          <div className="max-w-4xl mx-auto space-y-12">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-border pb-6 gap-4">
+          <div className="max-w-2xl mx-auto space-y-6">
+            <div className="flex items-center justify-between gap-4">
               <div>
-                <h2 className="text-2xl font-bold text-foreground flex items-center gap-2">
-                  <Bot className="w-6 h-6 text-orange-500" />
-                  Voice Agent Objectives
-                </h2>
-                <p className="text-sm text-muted-foreground mt-1">Tell us about this voice agent.</p>
+                <h1 className="text-xl font-semibold text-foreground flex items-center gap-2">
+                  <Bot className="w-5 h-5 text-orange-500" />
+                  Configure New Voice Agent
+                </h1>
+                <p className="text-xs text-muted-foreground mt-0.5">Tell us what this workspace agent should handle.</p>
               </div>
-              <Badge variant="outline" className="border-orange-200 bg-orange-50 text-orange-600 font-mono text-[10px] px-3 py-1 rounded-full">
+              <Badge variant="outline" className="border-orange-500/30 bg-orange-500/10 text-orange-600 dark:text-orange-400 text-[11px] px-2.5 py-0.5 rounded-full">
                 Step {briefStep} of 2
               </Badge>
             </div>
 
-            {/* Shared vs Independent Billing Selector Banner */}
-            <div className="bg-gradient-to-r from-amber-50/90 to-orange-50/80 border border-amber-200/90 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+            {/* Shared Wallet Banner */}
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <Badge className="bg-amber-100 text-amber-800 border-amber-300 font-semibold text-xs">
+                  <Badge variant="outline" className="border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[11px] font-semibold">
                     Shared Wallet
                   </Badge>
-                  <span className="text-xs text-amber-700 font-medium">
-                    Linked to primary company billing
-                  </span>
+                  <span className="text-xs text-muted-foreground">Linked to primary company billing</span>
                 </div>
-                <p className="text-xs text-amber-900/80 leading-relaxed max-w-xl">
-                  This workspace draws call credits from your master organization wallet. Need separate GST invoicing, a dedicated credit card, or an isolated budget for this business entity?
+                <p className="text-xs text-foreground/85 leading-relaxed">
+                  Credits draw from your master organization wallet. Need separate GST invoicing or a dedicated budget?
                 </p>
               </div>
               <Button
@@ -989,37 +1291,54 @@ export default function OnboardingPage() {
                 size="sm"
                 disabled={switchingBillingType}
                 onClick={handleSwitchToIndependent}
-                className="border-amber-300 text-amber-900 hover:bg-amber-100/90 font-medium text-xs whitespace-nowrap bg-white/90 shadow-xs"
+                className="h-8 px-3 text-xs font-medium shrink-0 cursor-pointer"
               >
                 {switchingBillingType ? "Updating..." : "Set Up Independent Billing →"}
               </Button>
             </div>
 
-            <form onSubmit={handleSubmitBrief} className="space-y-10">
+            <form onSubmit={handleSubmitBrief} className="rounded-2xl border border-border bg-card p-5 sm:p-7 shadow-xs space-y-6">
+              {stepError && (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 flex items-center gap-2 text-xs text-rose-600 dark:text-rose-400">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{stepError}</span>
+                </div>
+              )}
+
               {briefStep === 1 ? (
-                <div className="space-y-6 animate-in fade-in-50 slide-in-from-bottom-2 duration-300">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <div className="space-y-2">
-                      <Label htmlFor="useCaseType" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Call Type <span className="text-orange-500">*</span></Label>
-                      <Select value={formData.useCaseType} onValueChange={val => setFormData({...formData, useCaseType: val})}>
-                        <SelectTrigger className="w-full h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 px-4">
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="briefCallType" className="text-xs font-medium text-foreground">
+                        Call Type <span className="text-orange-500">*</span>
+                      </Label>
+                      <Select value={formData.useCaseType} onValueChange={(val) => setFormData({ ...formData, useCaseType: val })}>
+                        <SelectTrigger className="w-full h-10 rounded-lg">
                           <SelectValue />
                         </SelectTrigger>
-                        <SelectContent className="bg-background border-border text-foreground rounded-xl">
+                        <SelectContent>
                           <SelectItem value="inbound">Incoming Calls Only</SelectItem>
                           <SelectItem value="outbound">Outgoing Calls Only</SelectItem>
-                          <SelectItem value="both">Both (Incoming & Outgoing)</SelectItem>
+                          <SelectItem value="both">Both (Incoming &amp; Outgoing)</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>
 
-                    <div className="space-y-2">
-                      <Label htmlFor="callVolume" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Expected Call Minutes <span className="text-orange-500">*</span></Label>
-                      <Select value={formData.callVolume} onValueChange={val => setFormData({...formData, callVolume: val})}>
-                        <SelectTrigger className="w-full h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 px-4">
-                          <SelectValue placeholder="Select Volume" />
+                    <div className="space-y-1.5">
+                      <Label htmlFor="briefCallVolume" className="text-xs font-medium text-foreground">
+                        Expected Call Minutes <span className="text-orange-500">*</span>
+                      </Label>
+                      <Select
+                        value={formData.callVolume}
+                        onValueChange={(val) => {
+                          setFormData({ ...formData, callVolume: val });
+                          setStepError(null);
+                        }}
+                      >
+                        <SelectTrigger className="w-full h-10 rounded-lg">
+                          <SelectValue placeholder="Select volume" />
                         </SelectTrigger>
-                        <SelectContent className="bg-background border-border text-foreground rounded-xl">
+                        <SelectContent>
                           <SelectItem value="<1000">Less than 1,000 minutes</SelectItem>
                           <SelectItem value="1000-5000">1,000 – 5,000 minutes</SelectItem>
                           <SelectItem value="5000-10000">5,000 – 10,000 minutes</SelectItem>
@@ -1030,74 +1349,142 @@ export default function OnboardingPage() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label htmlFor="languages" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Agent Languages <span className="text-orange-500">*</span></Label>
-                    <Input id="languages" className="h-12 bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 px-4" placeholder="e.g. English, Hindi" value={formData.languages} onChange={e => setFormData({...formData, languages: e.target.value})} />
+                    <Label htmlFor="briefLanguages" className="text-xs font-medium text-foreground">
+                      Agent Languages <span className="text-orange-500">*</span>
+                    </Label>
+                    <Input
+                      id="briefLanguages"
+                      className="h-10 rounded-lg"
+                      placeholder="e.g. English, Hindi"
+                      value={formData.languages}
+                      onChange={(e) => {
+                        setFormData({ ...formData, languages: e.target.value });
+                        setStepError(null);
+                      }}
+                    />
+                    <div className="flex flex-wrap gap-1.5">
+                      {SUGGESTED_LANGUAGES.map((lang) => {
+                        const active = selectedLanguageSet.has(lang.toLowerCase());
+                        return (
+                          <button
+                            key={lang}
+                            type="button"
+                            onClick={() => toggleLanguageChip(lang)}
+                            className={cn(
+                              "rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer",
+                              active
+                                ? "border-orange-500/40 bg-orange-500/15 text-orange-600 dark:text-orange-400"
+                                : "border-border bg-muted/30 text-muted-foreground hover:text-foreground"
+                            )}
+                          >
+                            {active ? `✓ ${lang}` : `+ ${lang}`}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
-                  <div className="space-y-2">
-                    <Label htmlFor="useCaseDescription" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">What should this agent do? <span className="text-orange-500">*</span></Label>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="briefDesc" className="text-xs font-medium text-foreground">
+                      What should this agent do? <span className="text-orange-500">*</span>
+                    </Label>
                     <Textarea
-                      id="useCaseDescription"
-                      placeholder="e.g. 'Answer room booking questions, capture customer name, check availability, book slot.'"
+                      id="briefDesc"
+                      placeholder="e.g. Answer booking questions, capture customer name, check availability, book slot."
                       value={formData.useCaseDescription}
-                      onChange={e => setFormData({...formData, useCaseDescription: e.target.value})}
-                      rows={5}
-                      className="bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 p-4 transition-all resize-none leading-relaxed"
+                      onChange={(e) => {
+                        setFormData({ ...formData, useCaseDescription: e.target.value });
+                        setStepError(null);
+                      }}
+                      rows={4}
+                      className="rounded-lg resize-none leading-relaxed"
                     />
                   </div>
                 </div>
               ) : (
-                <div className="space-y-6 animate-in fade-in-50 slide-in-from-bottom-2 duration-300">
-                  <div className="p-6 border border-border bg-card rounded-2xl space-y-4">
-                    <div className="flex items-center justify-between gap-6">
-                      <div>
-                        <Label htmlFor="needsApiIntegration" className="font-bold text-sm text-foreground cursor-pointer">CRM / Database Connection Needed?</Label>
-                        <p className="text-xs text-muted-foreground mt-1">Check if the agent needs to read or write live details to your CRM or custom API.</p>
-                      </div>
-                      <Switch
-                        id="needsApiIntegration"
-                        checked={formData.needsApiIntegration}
-                        onCheckedChange={(checked) => setFormData({...formData, needsApiIntegration: checked})}
-                        className="data-[state=checked]:bg-orange-500"
+                <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <Label htmlFor="briefApiToggle" className="text-sm font-medium text-foreground cursor-pointer">
+                        CRM / Database Connection Needed?
+                      </Label>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Enable if the agent needs to read or write live details to your CRM or custom API.
+                      </p>
+                    </div>
+                    <Switch
+                      id="briefApiToggle"
+                      checked={formData.needsApiIntegration}
+                      onCheckedChange={(checked) => {
+                        setFormData({ ...formData, needsApiIntegration: checked });
+                        setStepError(null);
+                      }}
+                      className="data-[state=checked]:bg-orange-500"
+                    />
+                  </div>
+
+                  {formData.needsApiIntegration && (
+                    <div className="space-y-1.5 pt-3 border-t border-border">
+                      <Label htmlFor="briefApiDetails" className="text-xs font-medium text-foreground">
+                        API / Webhook Details <span className="text-orange-500">*</span>
+                      </Label>
+                      <Textarea
+                        id="briefApiDetails"
+                        placeholder="Provide details about endpoints, tools, or webhooks you need to connect..."
+                        value={formData.apiIntegrationDetails}
+                        onChange={(e) => {
+                          setFormData({ ...formData, apiIntegrationDetails: e.target.value });
+                          setStepError(null);
+                        }}
+                        rows={4}
+                        className="rounded-lg resize-none"
                       />
                     </div>
-
-                    {formData.needsApiIntegration && (
-                      <div className="space-y-2 pt-4 border-t border-border animate-in slide-in-from-top-2 duration-200">
-                        <Label htmlFor="apiIntegrationDetails" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">API/Webhook Details <span className="text-orange-500">*</span></Label>
-                        <Textarea
-                          id="apiIntegrationDetails"
-                          placeholder="Provide details about endpoints, tools, or webhooks you need to connect..."
-                          value={formData.apiIntegrationDetails}
-                          onChange={e => setFormData({...formData, apiIntegrationDetails: e.target.value})}
-                          rows={5}
-                          className="bg-background border-border hover:border-border/80 text-foreground rounded-xl focus:border-orange-500 p-4 leading-relaxed"
-                        />
-                      </div>
-                    )}
-                  </div>
+                  )}
                 </div>
               )}
 
-              <div className="flex items-center justify-between pt-8 border-t border-border">
+              <div className="flex items-center justify-between pt-4 border-t border-border">
                 {briefStep > 1 ? (
-                  <Button type="button" variant="outline" onClick={() => setBriefStep(1)} className="border-border bg-background text-foreground hover:bg-muted rounded-xl h-12 px-6">
-                    <ArrowLeft className="w-4 h-4 mr-2" /> Back
-                  </Button>
-                ) : <div />}
-
-                {briefStep < 2 ? (
-                  <Button key="next-brief-btn" type="button" onClick={() => {
-                    if (!formData.useCaseDescription.trim() || !formData.callVolume || !formData.languages.trim()) {
-                      alert("Please complete all required fields on Step 1.");
-                      return;
-                    }
-                    setBriefStep(2);
-                  }} className="bg-gradient-to-r from-orange-500 to-rose-500 text-white hover:opacity-90 rounded-xl h-12 px-8 font-semibold shadow-lg shadow-orange-500/10">
-                    Continue to Integrations <ArrowRight className="w-4 h-4 ml-2" />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setStepError(null);
+                      setBriefStep(1);
+                    }}
+                    className="h-10 px-4 rounded-lg text-xs cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5 mr-1.5" /> Back
                   </Button>
                 ) : (
-                  <Button key="submit-brief-btn" type="button" disabled={submitting} onClick={handleSubmitBrief as any} className="bg-gradient-to-r from-orange-500 to-rose-500 text-white hover:opacity-90 rounded-xl h-12 px-8 font-bold min-w-[160px] shadow-lg shadow-orange-500/25">
+                  <div />
+                )}
+
+                {briefStep < 2 ? (
+                  <Button
+                    key="next-brief-btn"
+                    type="button"
+                    onClick={() => {
+                      if (!formData.useCaseDescription.trim() || !formData.callVolume || !formData.languages.trim()) {
+                        setStepError("Please complete all required fields on Step 1.");
+                        return;
+                      }
+                      setStepError(null);
+                      setBriefStep(2);
+                    }}
+                    className="bg-orange-500 hover:bg-orange-600 text-white h-10 px-6 rounded-lg text-xs font-semibold cursor-pointer"
+                  >
+                    Continue <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                  </Button>
+                ) : (
+                  <Button
+                    key="submit-brief-btn"
+                    type="button"
+                    disabled={submitting}
+                    onClick={handleSubmitBrief as any}
+                    className="bg-orange-500 hover:bg-orange-600 text-white h-10 px-6 rounded-lg text-xs font-semibold cursor-pointer"
+                  >
                     {submitting ? "Submitting..." : "Submit Agent Details"}
                   </Button>
                 )}
@@ -1106,566 +1493,421 @@ export default function OnboardingPage() {
           </div>
         )}
 
-        {/* ── 2. BRIEF SUBMITTED CONFIRMATION ── */}
+        {/* ── 3. BRIEF SUBMITTED CONFIRMATION ── */}
         {status === "brief_submitted" && (
-          <div className="max-w-xl mx-auto text-center space-y-6 py-12">
-            <div className="w-16 h-16 rounded-full bg-emerald-50 text-emerald-500 flex items-center justify-center mx-auto border border-emerald-100">
-              <CheckCircle2 className="w-8 h-8" />
+          <div className="max-w-lg mx-auto rounded-2xl border border-border bg-card p-8 text-center space-y-5 shadow-xs">
+            <div className="w-12 h-12 rounded-full bg-emerald-500/15 text-emerald-500 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-6 h-6" />
             </div>
-            <div className="space-y-2">
-              <h2 className="text-2xl font-bold text-foreground">Information Saved</h2>
-              <p className="text-muted-foreground text-sm leading-relaxed">
-                Your voice agent details have been updated. Our team is setting up your workspace now.
+            <div className="space-y-1.5">
+              <h2 className="text-xl font-semibold text-foreground">Information Saved</h2>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Your voice agent details have been saved. Our team is configuring your workspace now.
               </p>
             </div>
-            <div className="pt-4">
-              <Button onClick={() => router.push("/overview")} className="bg-card hover:bg-muted text-foreground border border-border rounded-xl h-12 px-8">
-                Return to Dashboard
-              </Button>
-            </div>
+            <Button onClick={() => router.push("/overview")} className="bg-orange-500 hover:bg-orange-600 text-white rounded-lg h-10 px-6 text-xs font-semibold cursor-pointer">
+              Return to Dashboard
+            </Button>
           </div>
         )}
 
-        {/* ── INFO REQUESTED SCREEN ── */}
+        {/* ── 4. INFO REQUESTED SCREEN ── */}
         {status === "info_requested" && (
-          <div className="max-w-xl mx-auto py-10 px-4 space-y-8">
-            {/* Minimal Status Header */}
-            <div className="text-center space-y-3">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs font-medium">
+          <div className="max-w-xl mx-auto space-y-6">
+            <div className="text-center space-y-2.5">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-600 dark:text-amber-400 text-xs font-medium">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                 Quick clarification needed
               </div>
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground dark:text-zinc-100">
-                Action Required: Additional Information
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                Additional Information Requested
               </h1>
-              <p className="text-sm text-muted-foreground dark:text-muted-foreground max-w-md mx-auto leading-relaxed">
-                Our onboarding team reviewed your setup request and has a question before we can activate your line.
+              <p className="text-xs text-muted-foreground max-w-md mx-auto leading-relaxed">
+                Our onboarding team reviewed your setup request and needs a quick detail before activating your line.
               </p>
             </div>
 
-            {/* Note Card with Admin Message */}
-            <div className="bg-white dark:bg-zinc-900 border border-border dark:border-zinc-800 rounded-2xl p-6 shadow-xs space-y-5">
-              <div className="flex items-start gap-3.5">
-                <div className="w-9 h-9 rounded-xl bg-orange-50 dark:bg-orange-950/40 border border-orange-200 dark:border-orange-800 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
+            <div className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-lg bg-orange-500/10 border border-orange-500/20 text-orange-500 flex items-center justify-center shrink-0">
                   <MessageSquare className="w-4 h-4" />
                 </div>
                 <div className="space-y-1.5 w-full">
-                  <p className="text-sm font-semibold text-foreground dark:text-zinc-100">
-                    Message from Onboarding Team
-                  </p>
-                  <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-800/40">
-                    <p className="text-xs text-amber-950 dark:text-amber-200 leading-relaxed whitespace-pre-line font-medium">
-                      {customerData?.info_requested_message || "We reviewed your onboarding application and need a brief clarification regarding your call flow or business verification before we can activate your account."}
+                  <p className="text-xs font-semibold text-foreground">Message from Onboarding Team</p>
+                  <div className="p-3 rounded-xl bg-amber-500/[0.08] border border-amber-500/20">
+                    <p className="text-xs text-foreground/90 leading-relaxed whitespace-pre-line">
+                      {customerData?.info_requested_message ||
+                        "We reviewed your onboarding application and need a brief clarification regarding your call flow or business verification."}
                     </p>
                   </div>
                 </div>
               </div>
-
-              <div className="border-t border-zinc-100 dark:border-zinc-800 pt-4 space-y-2.5 text-xs">
-                <div className="flex items-center justify-between text-zinc-600 dark:text-muted-foreground">
-                  <span className="text-muted-foreground dark:text-muted-foreground">Contact person</span>
-                  <span className="font-medium text-zinc-800 dark:text-zinc-200">{formData.pocName || "Account Owner"}</span>
-                </div>
-                <div className="flex items-center justify-between text-zinc-600 dark:text-muted-foreground">
-                  <span className="text-muted-foreground dark:text-muted-foreground">Official support channel</span>
-                  <a href="mailto:support@talkar.in?subject=Application%20Clarification%20Inquiry" className="font-medium text-orange-600 dark:text-orange-400 hover:underline">
-                    support@talkar.in
-                  </a>
-                </div>
-              </div>
             </div>
 
-            {/* Clarification & Document Re-Upload Form */}
-            <form onSubmit={handleSubmitClarification} className="bg-white dark:bg-zinc-900 border border-border dark:border-zinc-800 rounded-2xl p-6 shadow-xs space-y-5">
-              <div className="space-y-2">
-                <Label htmlFor="clarification-response" className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+            <form onSubmit={handleSubmitClarification} className="rounded-2xl border border-border bg-card p-5 shadow-xs space-y-4">
+              {stepError && (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 flex items-center gap-2 text-xs text-rose-600 dark:text-rose-400">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>{stepError}</span>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <Label htmlFor="clarification-response" className="text-xs font-medium text-foreground">
                   Your Clarification / Response <span className="text-orange-500">*</span>
                 </Label>
                 <Textarea
                   id="clarification-response"
                   rows={4}
                   value={clarificationText}
-                  onChange={(e) => setClarificationText(e.target.value)}
-                  placeholder="Provide answers to the team's questions, describe any updates to your call flow, or share additional business details..."
-                  className="bg-white dark:bg-zinc-950 border-border dark:border-zinc-800 rounded-xl text-xs focus:ring-orange-500"
+                  onChange={(e) => {
+                    setClarificationText(e.target.value);
+                    setStepError(null);
+                  }}
+                  placeholder="Provide answers to the team's questions or share additional business details..."
+                  className="rounded-lg text-xs resize-none"
                 />
               </div>
 
-              {/* Document Re-upload Components */}
-              <div className="space-y-2.5 pt-1">
-                <Label className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
-                  Re-upload Verification Documents (Optional)
+              <div className="space-y-2">
+                <Label className="text-xs font-medium text-foreground">
+                  Re-upload Verification Documents <span className="text-muted-foreground font-normal">(optional)</span>
                 </Label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <label
-                    htmlFor="clarification-gst-upload"
-                    className={`border border-dashed rounded-xl p-4 flex flex-col items-center justify-center text-center transition-all cursor-pointer ${
-                      uploadedFiles.gst
-                        ? "border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/20"
-                        : "border-zinc-300 dark:border-zinc-700 hover:border-zinc-400 bg-card dark:bg-zinc-800/40"
-                    }`}
-                  >
-                    <input
-                      type="file"
-                      id="clarification-gst-upload"
-                      className="hidden"
-                      accept=".pdf,.jpg,.jpeg,.png"
-                      onChange={(e) => handleFileSelect("gst", e)}
-                    />
-                    {uploadedFiles.gst ? (
-                      <>
-                        <Check className="w-5 h-5 text-emerald-600 mb-1" />
-                        <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300 truncate max-w-[180px]">{uploadedFiles.gst.name}</p>
-                        <p className="text-[10px] text-muted-foreground">Click to replace</p>
-                      </>
-                    ) : (
-                      <>
-                        <UploadCloud className="w-5 h-5 text-orange-500 mb-1" />
-                        <p className="text-xs font-medium text-zinc-800 dark:text-zinc-200">GST / Tax Document</p>
-                        <p className="text-[10px] text-muted-foreground">PDF, JPG, PNG</p>
-                      </>
-                    )}
-                    {uploadProgress.gst > 0 && uploadProgress.gst < 100 && (
-                      <div className="w-full mt-2 bg-zinc-200 rounded-full h-1 overflow-hidden">
-                        <div className="bg-gradient-to-r from-orange-500 to-rose-500 h-full transition-all" style={{ width: `${uploadProgress.gst}%` }} />
-                      </div>
-                    )}
-                  </label>
-
-                  <label
-                    htmlFor="clarification-reg-upload"
-                    className={`border border-dashed rounded-xl p-4 flex flex-col items-center justify-center text-center transition-all cursor-pointer ${
-                      uploadedFiles.reg
-                        ? "border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/20"
-                        : "border-zinc-300 dark:border-zinc-700 hover:border-zinc-400 bg-card dark:bg-zinc-800/40"
-                    }`}
-                  >
-                    <input
-                      type="file"
-                      id="clarification-reg-upload"
-                      className="hidden"
-                      accept=".pdf,.jpg,.jpeg,.png"
-                      onChange={(e) => handleFileSelect("reg", e)}
-                    />
-                    {uploadedFiles.reg ? (
-                      <>
-                        <Check className="w-5 h-5 text-emerald-600 mb-1" />
-                        <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300 truncate max-w-[180px]">{uploadedFiles.reg.name}</p>
-                        <p className="text-[10px] text-muted-foreground">Click to replace</p>
-                      </>
-                    ) : (
-                      <>
-                        <UploadCloud className="w-5 h-5 text-orange-500 mb-1" />
-                        <p className="text-xs font-medium text-zinc-800 dark:text-zinc-200">Business Registration</p>
-                        <p className="text-[10px] text-muted-foreground">PDF, JPG, PNG</p>
-                      </>
-                    )}
-                    {uploadProgress.reg > 0 && uploadProgress.reg < 100 && (
-                      <div className="w-full mt-2 bg-zinc-200 rounded-full h-1 overflow-hidden">
-                        <div className="bg-gradient-to-r from-orange-500 to-rose-500 h-full transition-all" style={{ width: `${uploadProgress.reg}%` }} />
-                      </div>
-                    )}
-                  </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {[
+                    { id: "clarification-gst-upload", type: "gst" as const, title: "GST / Tax Document" },
+                    { id: "clarification-reg-upload", type: "reg" as const, title: "Business Registration" },
+                  ].map((doc) => {
+                    const file = uploadedFiles[doc.type];
+                    return (
+                      <label
+                        key={doc.id}
+                        htmlFor={doc.id}
+                        className={cn(
+                          "border border-dashed rounded-xl p-4 flex flex-col items-center justify-center text-center transition-colors cursor-pointer",
+                          file ? "border-emerald-500/50 bg-emerald-500/[0.06]" : "border-border hover:border-foreground/30 bg-background"
+                        )}
+                      >
+                        <input
+                          type="file"
+                          id={doc.id}
+                          className="hidden"
+                          accept=".pdf,.jpg,.jpeg,.png"
+                          onChange={(e) => handleFileSelect(doc.type, e)}
+                        />
+                        {file ? (
+                          <>
+                            <Check className="w-4 h-4 text-emerald-500 mb-1" />
+                            <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400 truncate max-w-[180px]">{file.name}</p>
+                            <p className="text-[11px] text-muted-foreground">Click to replace</p>
+                          </>
+                        ) : (
+                          <>
+                            <UploadCloud className="w-5 h-5 text-orange-500 mb-1" />
+                            <p className="text-xs font-medium text-foreground">{doc.title}</p>
+                            <p className="text-[11px] text-muted-foreground">PDF, JPG, PNG</p>
+                          </>
+                        )}
+                      </label>
+                    );
+                  })}
                 </div>
               </div>
 
-              <div className="pt-2">
-                <Button
-                  type="submit"
-                  disabled={submittingClarification}
-                  className="w-full h-11 bg-gradient-to-r from-orange-500 to-rose-500 hover:opacity-95 text-white font-semibold rounded-xl text-xs transition-opacity shadow-xs cursor-pointer flex items-center justify-center gap-2"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  {submittingClarification ? "Submitting Clarification..." : "Submit Clarification & Update Application"}
-                </Button>
-              </div>
-            </form>
-
-            {/* Official Support & Sign Out */}
-            <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
-              <a
-                href="mailto:support@talkar.in?subject=Application%20Clarification%20Support"
-                className="inline-flex items-center justify-center gap-2 h-11 px-6 bg-primary hover:bg-primary/90 text-primary-foreground font-medium rounded-xl text-xs transition-colors shadow-xs"
-              >
-                <Mail className="w-4 h-4 text-orange-400 dark:text-orange-500" />
-                Email Support (support@talkar.in)
-              </a>
               <Button
-                variant="outline"
-                className="h-11 px-6 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 rounded-xl text-xs"
-                onClick={() => void logout()}
+                type="submit"
+                disabled={submittingClarification}
+                className="w-full h-10 bg-orange-500 hover:bg-orange-600 text-white font-semibold rounded-lg text-xs cursor-pointer"
               >
-                Sign Out
+                {submittingClarification ? "Submitting..." : "Submit Clarification & Update Application"}
               </Button>
-            </div>
+            </form>
           </div>
         )}
 
-        {/* ── 4. UNDER REVIEW SCREEN ── */}
+        {/* ── 5. UNDER REVIEW SCREEN ── */}
         {status === "under_review" && (
-          <div className="max-w-xl mx-auto py-10 px-4 space-y-8">
-            {/* Minimal Status Header */}
-            <div className="text-center space-y-3">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs font-medium">
+          <div className="max-w-xl mx-auto space-y-6">
+            <div className="text-center space-y-2.5">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-600 dark:text-amber-400 text-xs font-medium">
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
                 Application in review
               </div>
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground dark:text-zinc-100">
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
                 We&apos;re setting up your phone line
               </h1>
-              <p className="text-sm text-muted-foreground dark:text-muted-foreground max-w-md mx-auto leading-relaxed">
-                Our team is checking your details and preparing your voice agent. We usually finish within 2 to 4 hours.
+              <p className="text-xs text-muted-foreground max-w-md mx-auto leading-relaxed">
+                Our team is checking your details and preparing your voice agent. Usually completed within 2 to 4 hours.
               </p>
             </div>
 
-            {/* Simple Step Timeline — Plain English, Zero Jargon */}
-            <div className="bg-white dark:bg-zinc-900 border border-border dark:border-zinc-800 rounded-2xl p-6 shadow-xs">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground dark:text-muted-foreground mb-5">
+            <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-5">
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 What happens next
               </h3>
-              <div className="space-y-6">
-                {/* Step 1: Received */}
-                <div className="flex items-start gap-3.5">
-                  <div className="w-7 h-7 rounded-full bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 mt-0.5">
-                    <Check className="w-4 h-4" />
+              <div className="space-y-5">
+                <div className="flex items-start gap-3">
+                  <div className="w-7 h-7 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 mt-0.5">
+                    <Check className="w-3.5 h-3.5" />
                   </div>
-                  <div className="space-y-0.5">
-                    <p className="text-sm font-medium text-foreground dark:text-zinc-100">
-                      Details received
-                    </p>
-                    <p className="text-xs text-muted-foreground dark:text-muted-foreground">
-                      Your business profile and call requirements are saved.
-                    </p>
+                  <div>
+                    <p className="text-xs font-semibold text-foreground">Details received</p>
+                    <p className="text-xs text-muted-foreground">Your business profile and call requirements are saved.</p>
                   </div>
                 </div>
 
-                {/* Step 2: Setting up */}
-                <div className="flex items-start gap-3.5">
-                  <div className="w-7 h-7 rounded-full bg-orange-50 dark:bg-orange-950/40 border border-orange-300 dark:border-orange-800 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0 mt-0.5">
-                    <span className="w-2 h-2 rounded-full bg-orange-500" />
+                <div className="flex items-start gap-3">
+                  <div className="w-7 h-7 rounded-full bg-orange-500/15 text-orange-500 flex items-center justify-center shrink-0 mt-0.5">
+                    <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
                   </div>
-                  <div className="space-y-0.5">
+                  <div>
                     <div className="flex items-center gap-2">
-                      <p className="text-sm font-medium text-foreground dark:text-zinc-100">
-                        Phone line & agent setup
-                      </p>
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-950/60 text-orange-700 dark:text-orange-400">
+                      <p className="text-xs font-semibold text-foreground">Phone line &amp; agent setup</p>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-600 dark:text-orange-400">
                         In progress
                       </span>
                     </div>
-                    <p className="text-xs text-muted-foreground dark:text-muted-foreground">
-                      We assign your phone number and configure the agent greeting.
-                    </p>
+                    <p className="text-xs text-muted-foreground">We assign your phone number and configure the agent greeting.</p>
                   </div>
                 </div>
 
-                {/* Step 3: Ready */}
-                <div className="flex items-start gap-3.5 opacity-60">
-                  <div className="w-7 h-7 rounded-full bg-zinc-100 dark:bg-zinc-800 border border-border dark:border-zinc-700 text-muted-foreground flex items-center justify-center shrink-0 mt-0.5">
-                    <span className="text-xs font-semibold">3</span>
+                <div className="flex items-start gap-3 opacity-60">
+                  <div className="w-7 h-7 rounded-full bg-muted text-muted-foreground flex items-center justify-center shrink-0 mt-0.5 text-xs font-semibold">
+                    3
                   </div>
-                  <div className="space-y-0.5">
-                    <p className="text-sm font-medium text-foreground dark:text-zinc-100">
-                      Test call & launch
-                    </p>
-                    <p className="text-xs text-muted-foreground dark:text-muted-foreground">
-                      You&apos;ll get an email to test dial your agent and start taking calls.
-                    </p>
+                  <div>
+                    <p className="text-xs font-semibold text-foreground">Test call &amp; launch</p>
+                    <p className="text-xs text-muted-foreground">You&apos;ll receive an email to test dial your agent and go live.</p>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Submission Summary Card */}
-            <div className="bg-card dark:bg-zinc-900/50 border border-border dark:border-zinc-800 rounded-xl p-4 text-xs space-y-2.5">
-              <div className="flex items-center justify-between text-muted-foreground dark:text-muted-foreground border-b border-border dark:border-zinc-800 pb-2">
-                <span className="font-medium text-zinc-700 dark:text-zinc-300">Submitted details</span>
-                <span>Active Submission</span>
+            <div className="rounded-xl border border-border bg-card p-4 text-xs grid grid-cols-2 gap-3">
+              <div>
+                <span className="text-muted-foreground">Business:</span>{" "}
+                <span className="font-medium text-foreground">
+                  {customerData?.organization?.name || formData.businessName || "Your Organization"}
+                </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-zinc-600 dark:text-muted-foreground">
-                <div>
-                  <span className="text-muted-foreground dark:text-muted-foreground">Business:</span>{" "}
-                  <span className="font-medium text-zinc-800 dark:text-zinc-200">
-                    {customerData?.organization?.name || formData.businessName || "Your Organization"}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground dark:text-muted-foreground">Calls:</span>{" "}
-                  <span className="font-medium text-zinc-800 dark:text-zinc-200 capitalize">
-                    {formData.useCaseType === "both" ? "Inbound & Outbound" : formData.useCaseType}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground dark:text-muted-foreground">Languages:</span>{" "}
-                  <span className="font-medium text-zinc-800 dark:text-zinc-200">{formData.languages || "English, Hindi"}</span>
-                </div>
-                <div>
-                  <span className="text-muted-foreground dark:text-muted-foreground">Volume:</span>{" "}
-                  <span className="font-medium text-zinc-800 dark:text-zinc-200">{formData.callVolume || "1,000 - 5,000"} calls/mo</span>
-                </div>
+              <div>
+                <span className="text-muted-foreground">Calls:</span>{" "}
+                <span className="font-medium text-foreground capitalize">
+                  {formData.useCaseType === "both" ? "Inbound & Outbound" : formData.useCaseType}
+                </span>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Languages:</span>{" "}
+                <span className="font-medium text-foreground">{formData.languages || "English, Hindi"}</span>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Volume:</span>{" "}
+                <span className="font-medium text-foreground">{formData.callVolume || "1,000 – 5,000"} / mo</span>
               </div>
             </div>
 
-            {/* Direct human help */}
-            <div className="text-center pt-1">
-              <p className="text-xs text-muted-foreground dark:text-muted-foreground">
-                Need to change anything? Email us at{" "}
-                <a href="mailto:support@talkar.in" className="text-orange-600 dark:text-orange-400 hover:underline font-medium">
-                  support@talkar.in
-                </a>
-              </p>
-            </div>
+            <p className="text-center text-xs text-muted-foreground">
+              Need to update anything?{" "}
+              <a href="mailto:support@talkar.in" className="text-orange-500 hover:underline font-medium">
+                support@talkar.in
+              </a>
+            </p>
           </div>
         )}
 
-        {/* ── 5. APPROVED SCREEN: Setup Fee Activation ── */}
+        {/* ── 6. APPROVED SCREEN: Setup Fee Activation ── */}
         {status === "approved" && (
-          <div className="max-w-xl mx-auto py-10 px-4 space-y-8">
-            {/* Minimal Status Header */}
-            <div className="text-center space-y-3">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs font-medium">
+          <div className="max-w-xl mx-auto space-y-6">
+            <div className="text-center space-y-2.5">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 text-xs font-medium">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                 Application approved
               </div>
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground dark:text-zinc-100">
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
                 Activate your voice agent
               </h1>
-              <p className="text-sm text-muted-foreground dark:text-muted-foreground max-w-md mx-auto leading-relaxed">
-                Your workspace is pre-configured. Complete the one-time line setup fee to receive your active phone number and dial in.
+              <p className="text-xs text-muted-foreground max-w-md mx-auto leading-relaxed">
+                Complete the one-time setup fee to receive your active phone number and go live.
               </p>
             </div>
 
-            {/* Minimal Invoice Card */}
-            <div className="bg-white dark:bg-zinc-900 border border-border dark:border-zinc-800 rounded-2xl p-6 shadow-xs space-y-6">
-              <div className="flex items-start justify-between gap-4 pb-5 border-b border-zinc-100 dark:border-zinc-800">
+            <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-5">
+              <div className="flex items-start justify-between gap-4 pb-4 border-b border-border">
                 <div className="space-y-1">
-                  <h3 className="text-base font-semibold text-foreground dark:text-zinc-100">
-                    Dedicated Phone Line & Workspace
-                  </h3>
-                  <p className="text-xs text-muted-foreground dark:text-muted-foreground">
-                    {customerData?.onboarding_form?.integration_description || "Includes virtual number allocation, prompt calibration, and testing."}
+                  <h3 className="text-sm font-semibold text-foreground">Dedicated Phone Line &amp; Workspace</h3>
+                  <p className="text-xs text-muted-foreground">
+                    {customerData?.onboarding_form?.integration_description ||
+                      "Includes virtual number allocation, prompt calibration, and testing."}
                   </p>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-2xl font-bold text-foreground dark:text-zinc-100">
-                    {customerData?.onboarding_form?.integration_fee_paise 
+                  <div className="text-xl font-bold tabular-nums text-foreground">
+                    {customerData?.onboarding_form?.integration_fee_paise
                       ? `₹${(customerData.onboarding_form.integration_fee_paise / 100).toLocaleString()}`
                       : "₹15,000"}
                   </div>
-                  <span className="text-[11px] text-muted-foreground font-mono">one-time</span>
+                  <span className="text-[11px] text-muted-foreground">one-time</span>
                 </div>
               </div>
 
-              {/* What is covered list */}
-              <div className="space-y-3 text-xs">
-                <div className="flex items-center gap-2.5 text-zinc-700 dark:text-zinc-300">
-                  <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <span>Dedicated business phone number (Inbound & Outbound)</span>
-                </div>
-                <div className="flex items-center gap-2.5 text-zinc-700 dark:text-zinc-300">
-                  <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <span>Custom greeting and conversation flow</span>
-                </div>
-                <div className="flex items-center gap-2.5 text-zinc-700 dark:text-zinc-300">
-                  <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <span>Live test dialing with our onboarding engineer</span>
-                </div>
-                <div className="flex items-center gap-2.5 text-zinc-700 dark:text-zinc-300">
-                  <Check className="w-4 h-4 text-emerald-500 shrink-0" />
-                  <span>Direct WhatsApp & phone support channel</span>
-                </div>
+              <div className="space-y-2.5 text-xs text-foreground/90">
+                {[
+                  "Dedicated business phone number (Inbound & Outbound)",
+                  "Custom greeting and conversation flow",
+                  "Live test dialing with our onboarding engineer",
+                  "Direct WhatsApp & phone support channel",
+                ].map((item) => (
+                  <div key={item} className="flex items-center gap-2.5">
+                    <Check className="w-4 h-4 text-emerald-500 shrink-0" />
+                    <span>{item}</span>
+                  </div>
+                ))}
               </div>
-            </div>
 
-            {/* Actions */}
-            <div className="space-y-3 pt-2 text-center">
-              <Button 
-                size="lg" 
-                className="w-full sm:w-auto bg-orange-500 hover:bg-orange-600 text-white font-medium h-11 px-8 rounded-xl text-xs cursor-pointer shadow-xs" 
+              <Button
+                className="w-full bg-orange-500 hover:bg-orange-600 text-white font-semibold h-10 rounded-lg text-xs cursor-pointer"
                 onClick={handlePaySetupFee}
               >
-                <CreditCard className="w-4 h-4 mr-2" /> Pay Setup Fee & Activate
+                <CreditCard className="w-4 h-4 mr-2" /> Pay Setup Fee &amp; Activate
               </Button>
-              <p className="text-[11px] text-muted-foreground dark:text-muted-foreground">
+              <p className="text-center text-[11px] text-muted-foreground">
                 Secure checkout via Razorpay · Instant activation upon completion
               </p>
             </div>
           </div>
         )}
 
-        {/* ── 6. REJECTED SCREEN ── */}
+        {/* ── 7. REJECTED SCREEN ── */}
         {status === "rejected" && (() => {
-          const remainingDays = typeof customerData?.remaining_days === "number"
-            ? customerData.remaining_days
-            : (typeof customerData?.reapply_countdown_days === "number"
-              ? customerData.reapply_countdown_days
-              : (customerData?.reapply_countdown === "0d 0h" ? 0 : 30));
+          const remainingDays =
+            typeof customerData?.remaining_days === "number"
+              ? customerData.remaining_days
+              : typeof customerData?.reapply_countdown_days === "number"
+                ? customerData.reapply_countdown_days
+                : customerData?.reapply_countdown === "0d 0h"
+                  ? 0
+                  : 30;
           const isEligible = remainingDays <= 0;
 
           return (
-            <div className="max-w-xl mx-auto py-10 px-4 space-y-8">
-              {/* Minimal Status Header */}
-              <div className="text-center space-y-3">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-400 text-xs font-medium">
+            <div className="max-w-xl mx-auto space-y-6">
+              <div className="text-center space-y-2.5">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-medium">
                   <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
                   Application not approved
                 </div>
-                <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground dark:text-zinc-100">
-                  Application Status Update
-                </h1>
-                <p className="text-sm text-muted-foreground dark:text-muted-foreground max-w-md mx-auto leading-relaxed">
-                  We are unable to approve your voice agent onboarding application at this time based on our verification criteria.
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground">Application Status Update</h1>
+                <p className="text-xs text-muted-foreground max-w-md mx-auto leading-relaxed">
+                  We are unable to approve your voice agent onboarding application at this time.
                 </p>
               </div>
 
-              {/* Rejection Details Card */}
-              <div className="bg-white dark:bg-zinc-900 border border-border dark:border-zinc-800 rounded-2xl p-6 shadow-xs space-y-5">
-                <div className="flex items-start gap-3.5">
-                  <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
-                    <XCircle className="w-5 h-5" />
+              <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-500 flex items-center justify-center shrink-0">
+                    <XCircle className="w-4 h-4" />
                   </div>
                   <div className="space-y-1">
-                    <p className="text-sm font-semibold text-foreground dark:text-zinc-100">
-                      Reason for Rejection
-                    </p>
-                    <p className="text-xs text-zinc-600 dark:text-muted-foreground leading-relaxed">
-                      {customerData?.rejection_reason || "Verification details did not satisfy our telecom compliance and verification policies."}
+                    <p className="text-xs font-semibold text-foreground">Reason</p>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      {customerData?.rejection_reason ||
+                        "Verification details did not satisfy our telecom compliance and verification policies."}
                     </p>
                   </div>
                 </div>
 
-                <div className="border-t border-zinc-100 dark:border-zinc-800 pt-4 space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between text-zinc-600 dark:text-muted-foreground">
-                    <span className="text-muted-foreground dark:text-muted-foreground">Reapplication Eligible In</span>
-                    <span className={`font-semibold flex items-center gap-1.5 ${isEligible ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
+                <div className="border-t border-border pt-3 space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Reapplication Eligible</span>
+                    <span className={cn("font-semibold flex items-center gap-1.5", isEligible ? "text-emerald-500" : "text-rose-500")}>
                       <Clock className="w-3.5 h-3.5" />
-                      {isEligible ? "Eligible now" : (customerData?.reapply_countdown || "30d 0h")}
+                      {isEligible ? "Eligible now" : customerData?.reapply_countdown || "30d 0h"}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-zinc-600 dark:text-muted-foreground">
-                    <span className="text-muted-foreground dark:text-muted-foreground">Registered Business</span>
-                    <span className="font-medium text-zinc-800 dark:text-zinc-200">
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">Registered Business</span>
+                    <span className="font-medium text-foreground">
                       {customerData?.company_name || formData.businessName || "Your Organization"}
                     </span>
                   </div>
                 </div>
-
-                {isEligible && (
-                  <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800">
-                    <Button
-                      className="w-full h-11 bg-gradient-to-r from-orange-500 to-rose-500 hover:opacity-95 text-white font-semibold rounded-xl text-xs transition-opacity shadow-xs cursor-pointer flex items-center justify-center gap-2"
-                      onClick={() => {
-                        setActiveStep(1);
-                        setStatus("editing");
-                      }}
-                    >
-                      <Sparkles className="w-4 h-4" />
-                      Re-Apply Now
-                    </Button>
-                  </div>
-                )}
               </div>
 
-              {/* Actions */}
-              <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
                 {isEligible && (
                   <Button
-                    className="inline-flex items-center justify-center gap-2 h-11 px-6 bg-gradient-to-r from-orange-500 to-rose-500 hover:opacity-95 text-white font-medium rounded-xl text-xs transition-opacity shadow-xs cursor-pointer"
+                    className="h-10 px-5 bg-orange-500 hover:bg-orange-600 text-white font-semibold rounded-lg text-xs cursor-pointer"
                     onClick={() => {
                       setActiveStep(1);
                       setStatus("editing");
                     }}
                   >
-                    <Sparkles className="w-4 h-4" />
-                    Re-Apply Now
+                    <Sparkles className="w-3.5 h-3.5 mr-1.5" /> Re-Apply Now
                   </Button>
                 )}
                 <a
                   href="mailto:support@talkar.in?subject=Application%20Rejection%20Inquiry"
-                  className="inline-flex items-center justify-center gap-2 h-11 px-6 bg-primary hover:bg-primary/90 text-primary-foreground font-medium rounded-xl text-xs transition-colors shadow-xs"
+                  className="inline-flex items-center justify-center gap-2 h-10 px-5 border border-border bg-card hover:bg-muted text-foreground font-medium rounded-lg text-xs transition-colors"
                 >
-                  <Mail className="w-4 h-4 text-orange-400 dark:text-orange-500" />
-                  Contact Support Team
+                  <Mail className="w-3.5 h-3.5 text-orange-500" />
+                  Contact Support
                 </a>
-                <Button
-                  variant="outline"
-                  className="h-11 px-6 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 rounded-xl text-xs"
-                  onClick={() => void logout()}
-                >
-                  Sign Out
-                </Button>
               </div>
             </div>
           );
         })()}
 
-        {/* ── 7. CHURNED SCREEN ── */}
+        {/* ── 8. CHURNED SCREEN ── */}
         {status === "churned" && (
-          <div className="max-w-xl mx-auto py-10 px-4 space-y-8">
-            {/* Minimal Status Header */}
-            <div className="text-center space-y-3">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-muted/50 border border-zinc-500/20 text-zinc-700 dark:text-muted-foreground text-xs font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-card0" />
+          <div className="max-w-xl mx-auto space-y-6">
+            <div className="text-center space-y-2.5">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-muted border border-border text-muted-foreground text-xs font-medium">
                 Account Closed
               </div>
-              <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-foreground dark:text-zinc-100">
-                Workspace Decommissioned
-              </h1>
-              <p className="text-sm text-muted-foreground dark:text-muted-foreground max-w-md mx-auto leading-relaxed">
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">Workspace Decommissioned</h1>
+              <p className="text-xs text-muted-foreground max-w-md mx-auto leading-relaxed">
                 This account was permanently closed following prolonged suspension exceeding 45 days.
               </p>
             </div>
 
-            {/* Churned Details Card */}
-            <div className="bg-white dark:bg-zinc-900 border border-border dark:border-zinc-800 rounded-2xl p-6 shadow-xs space-y-5">
-              <div className="flex items-start gap-3.5">
-                <div className="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-border dark:border-zinc-700 text-zinc-600 dark:text-muted-foreground flex items-center justify-center shrink-0">
-                  <ShieldAlert className="w-5 h-5 text-muted-foreground" />
+            <div className="rounded-2xl border border-border bg-card p-6 shadow-xs space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-lg bg-muted border border-border text-muted-foreground flex items-center justify-center shrink-0">
+                  <ShieldAlert className="w-4 h-4" />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-semibold text-foreground dark:text-zinc-100">
-                    Resource Release &amp; Closure Notice
-                  </p>
-                  <p className="text-xs text-zinc-600 dark:text-muted-foreground leading-relaxed">
-                    All reserved telephony lines (DIDs), speech models, and agent configurations associated with this organization have been released back to the telecom pool.
+                  <p className="text-xs font-semibold text-foreground">Resource Release Notice</p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    All reserved telephony lines, speech models, and agent configurations associated with this organization have been released.
                   </p>
                 </div>
               </div>
 
-              <div className="border-t border-zinc-100 dark:border-zinc-800 pt-4 space-y-2.5 text-xs">
-                <div className="flex items-center justify-between text-zinc-600 dark:text-muted-foreground">
-                  <span className="text-muted-foreground dark:text-muted-foreground">Account ID</span>
-                  <span className="font-mono text-zinc-700 dark:text-zinc-300">
-                    {customerData?.id || dograhOrgId || "—"}
-                  </span>
+              <div className="border-t border-border pt-3 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Account ID</span>
+                  <span className="font-mono text-foreground">{customerData?.id || dograhOrgId || "—"}</span>
                 </div>
-                <div className="flex items-center justify-between text-zinc-600 dark:text-muted-foreground">
-                  <span className="text-muted-foreground dark:text-muted-foreground">Status</span>
-                  <span className="font-medium text-rose-600 dark:text-rose-400">Churned (Permanent)</span>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Status</span>
+                  <span className="font-medium text-rose-500">Churned (Permanent)</span>
                 </div>
               </div>
             </div>
 
-            {/* Actions */}
-            <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
+            <div className="flex justify-center">
               <a
                 href="mailto:support@talkar.in?subject=Reopen%20Churned%20Account%20Inquiry"
-                className="inline-flex items-center justify-center gap-2 h-11 px-6 bg-primary hover:bg-primary/90 text-primary-foreground font-medium rounded-xl text-xs transition-colors shadow-xs"
+                className="inline-flex items-center justify-center gap-2 h-10 px-5 border border-border bg-card hover:bg-muted text-foreground font-medium rounded-lg text-xs transition-colors"
               >
-                <Mail className="w-4 h-4 text-orange-400 dark:text-orange-500" />
+                <Mail className="w-3.5 h-3.5 text-orange-500" />
                 Contact Talkar Support
               </a>
-              <Button
-                variant="outline"
-                className="h-11 px-6 border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 rounded-xl text-xs"
-                onClick={() => void logout()}
-              >
-                Sign Out
-              </Button>
             </div>
           </div>
         )}
-      </main>
+        </main>
+      </div>
     </div>
   );
 }

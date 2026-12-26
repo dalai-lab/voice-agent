@@ -43,6 +43,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { TOOL_DOCUMENTATION_URLS } from "@/constants/documentation";
 import { useOrgConfig } from "@/context/OrgConfigContext";
 import { detailFromError } from "@/lib/apiError";
+import { buildToolTitle, useDocumentTitle } from "@/lib/pageTitle";
 import { useAuth } from "@/lib/auth";
 import { createUuid } from "@/lib/uuid";
 
@@ -103,6 +104,7 @@ export default function ToolDetailPage() {
 
     // Common form state
     const [name, setName] = useState("");
+    useDocumentTitle(buildToolTitle({ name: name || tool?.name, toolUuid }));
     const [description, setDescription] = useState("");
 
     // Shared form state

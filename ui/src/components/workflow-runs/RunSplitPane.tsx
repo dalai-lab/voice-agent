@@ -393,6 +393,40 @@ export function RunSplitPane({
         ? Boolean(splitSignedUrls.user && splitSignedUrls.bot) && !isAudioLoading
         : Boolean(singleSignedUrl) && !isAudioLoading;
 
+    const handleTrackModeChange = (nextMode: TrackMode) => {
+        setPlaybackMode(nextMode);
+        if (!hasSplitTracks) return;
+        const syncTime = currentTime;
+        const userEl = userAudioRef.current;
+        const botEl = botAudioRef.current;
+        if (userEl) {
+            if (nextMode === "bot") {
+                userEl.pause();
+            } else {
+                if (Math.abs(userEl.currentTime - syncTime) > 0.15) {
+                    userEl.currentTime = Math.min(
+                        syncTime,
+                        Number.isFinite(userEl.duration) ? userEl.duration : syncTime
+                    );
+                }
+                if (isPlaying && userEl.paused) void userEl.play().catch(() => {});
+            }
+        }
+        if (botEl) {
+            if (nextMode === "user") {
+                botEl.pause();
+            } else {
+                if (Math.abs(botEl.currentTime - syncTime) > 0.15) {
+                    botEl.currentTime = Math.min(
+                        syncTime,
+                        Number.isFinite(botEl.duration) ? botEl.duration : syncTime
+                    );
+                }
+                if (isPlaying && botEl.paused) void botEl.play().catch(() => {});
+            }
+        }
+    };
+
     const togglePlayback = () => {
         if (!canPlay) return;
         const active = getActiveAudios();
@@ -624,7 +658,7 @@ export function RunSplitPane({
                     phaseLabel={
                         isCallEnding
                             ? "Ending"
-                            : badge.label === "On Call"
+                            : badge.label === "On Call" || liveEvents.length > 0
                                 ? "On Call"
                                 : "Ringing"
                     }
@@ -702,8 +736,8 @@ export function RunSplitPane({
                                 <button
                                     type="button"
                                     onClick={() =>
-                                        setPlaybackMode((m) =>
-                                            m === "both" ? "user" : m === "user" ? "bot" : "both"
+                                        handleTrackModeChange(
+                                            playbackMode === "both" ? "user" : playbackMode === "user" ? "bot" : "both"
                                         )
                                     }
                                     className="shrink-0 px-1.5 py-0.5 rounded border border-border/60 bg-muted/30 hover:bg-muted text-[10px] font-medium text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
@@ -800,7 +834,7 @@ export function RunSplitPane({
                                                         <button
                                                             key={mode}
                                                             type="button"
-                                                            onClick={() => setPlaybackMode(mode)}
+                                                            onClick={() => handleTrackModeChange(mode)}
                                                             className={cn(
                                                                 "px-1.5 py-0.5 rounded font-medium cursor-pointer transition-colors",
                                                                 playbackMode === mode ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"

@@ -350,6 +350,15 @@ class LiveStreamMultiplexer:
         except Exception as exc:
             logger.debug(f"[live-stream] publish_ctrl failed (fail-open): {exc}")
 
+    async def has_active_viewers(self, run_id: int) -> bool:
+        """Check whether at least one SSE viewer is already waiting for this call."""
+        try:
+            redis = await self._get_redis()
+            val = await redis.get(viewers_key(run_id))
+            return int(val or 0) > 0
+        except Exception:
+            return False
+
     async def acquire_viewer_slot(self, run_id: int) -> tuple[bool, int]:
         """Increment viewer count atomically and enforce MAX_VIEWERS_PER_RUN."""
         try:
@@ -425,6 +434,8 @@ class LiveCallPublisher:
 
     async def start(self) -> None:
         await self._mux.register_ctrl(self._run_id, self._on_ctrl)
+        if await self._mux.has_active_viewers(self._run_id):
+            self._on_ctrl({"action": "watch"})
 
     def _on_ctrl(self, msg: dict[str, Any]) -> None:
         if self._closed:

@@ -2071,7 +2071,9 @@ export function RunDetailContent({
                                     phaseLabel={
                                         isCallEnding
                                             ? "Ending"
-                                            : getActiveCallBadge({ mode: workflowRun.mode, gathered_context: workflowRun.gathered_context }).label
+                                            : liveEvents.length > 0
+                                                ? "On Call"
+                                                : getActiveCallBadge({ mode: workflowRun.mode, gathered_context: workflowRun.gathered_context }).label
                                     }
                                     createdAt={workflowRun.created_at}
                                     variant="card"

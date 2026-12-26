@@ -136,36 +136,28 @@ export function LiveCallStatusBanner({
         return (
             <div
                 className={cn(
-                    "flex items-center justify-between gap-2 bg-orange-500/[0.06]",
+                    "flex items-center justify-between gap-2 bg-background",
                     variant === "compact"
                         ? "shrink-0 px-3.5 py-1.5 border-b border-border"
-                        : "rounded-lg border border-orange-500/25 px-3.5 py-2"
+                        : "rounded-lg border border-border px-3.5 py-2"
                 )}
             >
                 <div className="flex items-center gap-2 min-w-0">
                     <span
                         className={cn(
-                            "h-2 w-2 rounded-full shrink-0 animate-pulse",
-                            isOnCall ? "bg-orange-500" : "bg-amber-500"
+                            "h-1.5 w-1.5 rounded-full shrink-0 animate-pulse",
+                            isEnding ? "bg-amber-500" : isOnCall ? "bg-orange-500" : "bg-amber-500"
                         )}
                     />
-                    <span className="text-xs font-medium text-foreground truncate">{statusTitle}</span>
-                    <span className="text-[11px] font-sans tabular-nums text-orange-600 dark:text-orange-400 font-medium shrink-0">
+                    <span className="text-xs font-medium text-foreground truncate">
+                        {isEnding ? "Ending call" : isOnCall ? "Live call" : "Dialing"}
+                    </span>
+                    <span className="text-[11px] font-sans tabular-nums text-muted-foreground shrink-0">
                         {formatElapsed(elapsedSec)}
                     </span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                     {listenButton}
-                    {!isControlled && (
-                        <button
-                            type="button"
-                            onClick={handleToggle}
-                            className="h-6 px-2 rounded-md flex items-center gap-1 text-[11px] font-medium bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 text-white dark:text-white shadow-xs transition-colors cursor-pointer shrink-0"
-                        >
-                            <span>Expand</span>
-                            <ChevronDown className="w-3.5 h-3.5" />
-                        </button>
-                    )}
                 </div>
             </div>
         );
@@ -256,75 +248,33 @@ export function LiveCallStatusBanner({
     }
 
     return (
-        <div
-            className={cn(
-                "bg-gradient-to-r from-orange-500/[0.08] via-orange-500/[0.04] to-transparent space-y-2 shrink-0 px-3.5 py-2.5 border-b border-border"
-            )}
-        >
-            <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                    <div
-                        className={cn(
-                            "relative flex items-center justify-center rounded-full shrink-0",
-                            variant === "compact" ? "h-8 w-8" : "h-9 w-9",
-                            isOnCall
-                                ? "bg-orange-500/15 text-orange-600 dark:text-orange-400"
-                                : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                        )}
-                    >
+        <div className="shrink-0 bg-background border-b border-border px-3.5 py-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2 min-w-0">
+                    <span className="relative flex h-2 w-2 shrink-0">
                         <span
                             className={cn(
-                                "absolute inset-0 rounded-full animate-ping opacity-25",
-                                isOnCall ? "bg-orange-500" : "bg-amber-500"
+                                "animate-ping absolute inline-flex h-full w-full rounded-full opacity-60",
+                                isEnding ? "bg-amber-400" : isOnCall ? "bg-orange-400" : "bg-amber-400"
                             )}
                         />
-                        {isOnCall ? (
-                            <Radio className="w-4 h-4 relative z-10" />
-                        ) : (
-                            <PhoneCall className="w-4 h-4 relative z-10" />
-                        )}
-                    </div>
-
-                    <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                            <span className="text-xs font-semibold text-foreground truncate">
-                                {statusTitle}
-                            </span>
-                            <span
-                                className={cn(
-                                    "inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums",
-                                    isOnCall
-                                        ? "bg-orange-500/15 text-orange-600 dark:text-orange-400"
-                                        : "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                                )}
-                            >
-                                <span
-                                    className={cn(
-                                        "h-1.5 w-1.5 rounded-full animate-pulse",
-                                        isOnCall ? "bg-orange-500" : "bg-amber-500"
-                                    )}
-                                />
-                                {formatElapsed(elapsedSec)}
-                            </span>
-                        </div>
-                        <p className="text-[11px] text-muted-foreground truncate mt-0.5">
-                            {statusSub}
-                        </p>
-                    </div>
+                        <span
+                            className={cn(
+                                "relative inline-flex rounded-full h-2 w-2",
+                                isEnding ? "bg-amber-500" : isOnCall ? "bg-orange-500" : "bg-amber-500"
+                            )}
+                        />
+                    </span>
+                    <span className="text-xs font-medium text-foreground truncate">
+                        {isEnding ? "Ending call..." : isOnCall ? "Live audio" : "Dialing..."}
+                    </span>
+                    <span className="text-[11px] font-sans tabular-nums text-muted-foreground shrink-0">
+                        {formatElapsed(elapsedSec)}
+                    </span>
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
                     {listenButton}
-                    {!isControlled && (
-                        <button
-                            type="button"
-                            onClick={handleToggle}
-                            className="h-6 px-2 rounded-md flex items-center gap-1 text-[11px] font-medium bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 text-white dark:text-white shadow-xs transition-colors cursor-pointer shrink-0"
-                        >
-                            <span>Mini</span>
-                            <ChevronUp className="w-3.5 h-3.5" />
-                        </button>
-                    )}
                 </div>
             </div>
 

@@ -107,6 +107,8 @@ class WorkflowRunClient(BaseDBClient):
                 storage_backend=current_backend.value,
                 call_type=call_type.value,
             )
+            wf_id = workflow.id
+            wf_org_id = workflow.organization_id
             session.add(new_run)
             try:
                 await session.commit()
@@ -114,13 +116,9 @@ class WorkflowRunClient(BaseDBClient):
                 await session.rollback()
                 raise e
             await session.refresh(new_run)
-            if workflow.organization_id:
-                get_org_runs_event_bus().cache_workflow_org(
-                    workflow.id, workflow.organization_id
-                )
-                schedule_org_run_event(
-                    workflow.organization_id, "run_created", new_run.id
-                )
+            if wf_org_id:
+                get_org_runs_event_bus().cache_workflow_org(wf_id, wf_org_id)
+                schedule_org_run_event(wf_org_id, "run_created", new_run.id)
         return new_run
 
     async def get_all_workflow_runs(self) -> list[WorkflowRunModel]:
@@ -500,7 +498,7 @@ class WorkflowRunClient(BaseDBClient):
                 raise e
             await session.refresh(run)
             if notify_type and org_id:
-                schedule_org_run_event(org_id, notify_type, run.id)
+                schedule_org_run_event(org_id, notify_type, run_id)
         return run
 
     async def get_workflow_run_with_context(

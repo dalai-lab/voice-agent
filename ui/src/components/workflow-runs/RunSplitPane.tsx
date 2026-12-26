@@ -253,13 +253,23 @@ export function RunSplitPane({
                     const d = res.data as Record<string, any>;
                     setSwrCache(`run_detail_v1:${run.id}`, d);
                     setDetailData(d);
-                    if (d.is_completed) return;
+                    const hasLogs = Boolean((d.logs as any)?.realtime_feedback_events?.length);
+                    if (d.is_completed && hasLogs) return;
                 }
             } catch {
                 // ignore transient fetch errors
             }
         }
     }, [run.id, run.workflow_id]);
+
+    // If the parent list refreshes run.is_completed=true before detailData has
+    // fetched the completed logs/recordings, fetch final run details immediately.
+    useEffect(() => {
+        if (!run.is_completed) return;
+        const hasDetailLogs = Boolean((detailData?.logs as any)?.realtime_feedback_events?.length);
+        if (detailData?.is_completed && hasDetailLogs) return;
+        void fetchFinalRunWithRetry();
+    }, [run.id, run.is_completed, detailData?.is_completed, detailData?.logs, fetchFinalRunWithRetry]);
 
     const { liveEvents, isCallEnding } = useLiveCallStream({
         workflowId: run.workflow_id,
@@ -538,7 +548,8 @@ export function RunSplitPane({
 
     const rawLogs = (detailData?.logs ?? run.logs ?? null) as WorkflowRunLogs | null;
     const logs = useMemo<WorkflowRunLogs | null>(() => {
-        if (!liveCompleted && !isTextChatRun && liveEvents.length > 0) {
+        const hasPersistedLogs = Boolean(rawLogs?.realtime_feedback_events?.length);
+        if ((!liveCompleted || !hasPersistedLogs) && !isTextChatRun && liveEvents.length > 0) {
             return { realtime_feedback_events: liveEvents };
         }
         return rawLogs;

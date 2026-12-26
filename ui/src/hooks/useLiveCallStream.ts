@@ -29,12 +29,18 @@ export function useLiveCallStream({
     const onCallEndedRef = useRef(onCallEnded);
     onCallEndedRef.current = onCallEnded;
 
+    const prevRunKeyRef = useRef<string>("");
+
     useEffect(() => {
-        setFinalEvents([]);
-        setInterimUserEvent(null);
-        interimUserRef.current = null;
-        setInterimBotEvent(null);
-        setIsCallEnding(false);
+        const runKey = `${workflowId ?? ""}:${runId ?? ""}`;
+        if (prevRunKeyRef.current !== runKey) {
+            prevRunKeyRef.current = runKey;
+            setFinalEvents([]);
+            setInterimUserEvent(null);
+            interimUserRef.current = null;
+            setInterimBotEvent(null);
+            setIsCallEnding(false);
+        }
 
         if (!enabled || !workflowId || !runId) return;
 

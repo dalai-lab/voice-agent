@@ -1398,7 +1398,8 @@ export function RunDetailContent({
                                 ...(prev ?? {}),
                                 ...(res.data as any),
                             }));
-                            if (res.data.is_completed) return;
+                            const hasLogs = Boolean((res.data.logs as any)?.realtime_feedback_events?.length);
+                            if (res.data.is_completed && hasLogs) return;
                         }
                     } catch {
                         // ignore transient retry errors
@@ -1408,7 +1409,13 @@ export function RunDetailContent({
         },
     });
     const activeLogsForTranscript = useMemo<WorkflowRunLogs | null>(() => {
-        if (workflowRun && !workflowRun.is_completed && !isTextChatRun && liveEvents.length > 0) {
+        const hasPersistedLogs = Boolean(workflowRun?.logs?.realtime_feedback_events?.length);
+        if (
+            workflowRun &&
+            (!workflowRun.is_completed || !hasPersistedLogs) &&
+            !isTextChatRun &&
+            liveEvents.length > 0
+        ) {
             return { realtime_feedback_events: liveEvents };
         }
         return workflowRun?.logs ?? null;

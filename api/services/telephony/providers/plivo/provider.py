@@ -73,6 +73,8 @@ class PlivoProvider(TelephonyProvider):
             "answer_method": "POST",
         }
 
+        skip_carrier_amd = bool(kwargs.pop("skip_carrier_amd", False))
+
         if workflow_run_id:
             backend_endpoint, _ = await get_backend_endpoints()
             data.update(
@@ -83,11 +85,12 @@ class PlivoProvider(TelephonyProvider):
                     "ring_method": "POST",
                 }
             )
-            data = self.apply_answering_machine_detection_call_params(
-                data,
-                workflow_run_id=workflow_run_id,
-                backend_endpoint=backend_endpoint,
-            )
+            if not skip_carrier_amd:
+                data = self.apply_answering_machine_detection_call_params(
+                    data,
+                    workflow_run_id=workflow_run_id,
+                    backend_endpoint=backend_endpoint,
+                )
 
         data.update(kwargs)
 

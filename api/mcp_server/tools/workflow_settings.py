@@ -280,16 +280,25 @@ async def update_workflow_settings(
                 return _error_result("validation_error", "call_outcome_prompt must be a string <= 2000 characters")
         updated_fields.append("general")
 
-    # 3. Validate voicemail audio recording if supplied
-    if voicemail_detection is not None and voicemail_detection.get("audio_recording_id"):
-        rec_id = voicemail_detection["audio_recording_id"]
-        recordings = await db_client.get_recordings(organization_id=org_id)
-        existing_rec_ids = {r.recording_id for r in recordings}
-        if rec_id not in existing_rec_ids:
-            return _error_result(
-                "recording_not_found",
-                f"Audio recording '{rec_id}' not found in organization recordings library",
-            )
+    # 3. Validate voicemail settings & audio recording if supplied
+    if voicemail_detection is not None:
+        if voicemail_detection.get("audio_recording_id"):
+            rec_id = voicemail_detection["audio_recording_id"]
+            recordings = await db_client.get_recordings(organization_id=org_id)
+            existing_rec_ids = {r.recording_id for r in recordings}
+            if rec_id not in existing_rec_ids:
+                return _error_result(
+                    "recording_not_found",
+                    f"Audio recording '{rec_id}' not found in organization recordings library",
+                )
+        if "voicemail_message" in voicemail_detection:
+            vm_msg = voicemail_detection["voicemail_message"]
+            if vm_msg is not None and not isinstance(vm_msg, str):
+                return _error_result("validation_error", "voicemail_message must be a string or null")
+        if "voicemail_message_max_wait_secs" in voicemail_detection:
+            vm_wait = voicemail_detection["voicemail_message_max_wait_secs"]
+            if vm_wait is not None and (not isinstance(vm_wait, (int, float)) or isinstance(vm_wait, bool) or vm_wait < 3.0 or vm_wait > 25.0):
+                return _error_result("validation_error", "voicemail_message_max_wait_secs must be between 3.0 and 25.0")
         updated_fields.append("voicemail_detection")
 
     if model_overrides is not None:

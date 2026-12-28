@@ -345,6 +345,9 @@ export default function CampaignAdvancedSettings({
                                     </button>
                                 ))}
                             </div>
+                            <p className="text-[11px] text-muted-foreground">
+                                Note: If the agent leaves a custom voicemail message, that contact will not be retried as a voicemail.
+                            </p>
                         </div>
                     </div>
                 )}

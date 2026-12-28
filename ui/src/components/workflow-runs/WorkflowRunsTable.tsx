@@ -3,10 +3,11 @@
 import { useMemo } from "react";
 import {
     ArrowDown,
+    ArrowDownLeft,
     ArrowRight,
     ArrowUp,
     ArrowUpDown,
-    Calendar,
+    ArrowUpRight,
     ChevronDown,
     ChevronLeft,
     ChevronRight,
@@ -926,7 +927,7 @@ export function WorkflowRunsTable({
                                     <Table>
                                         <TableHeader>
                                             <TableRow className="bg-muted/20 border-b border-border hover:bg-transparent">
-                                                <TableHead className={splitView ? "w-7 py-2.5 px-1 text-center" : "w-8 py-2.5 px-2 text-center"}></TableHead>
+                                                {!splitView && <TableHead className="w-8 py-2.5 px-2 text-center"></TableHead>}
                                                 <TableHead className={`font-medium text-xs text-muted-foreground py-2.5 whitespace-nowrap ${splitView ? "px-2" : "px-3"}`}>Contact</TableHead>
                                                 {!workflowId && (
                                                     <TableHead className={`font-medium text-xs text-muted-foreground py-2.5 ${splitView ? "px-2" : "px-3"}`}>
@@ -1038,37 +1039,56 @@ export function WorkflowRunsTable({
                                                                             toggleRowExpand(e, run.id);
                                                                         }}
                                                                     >
-                                                                        {/* Expand Chevron Toggle */}
-                                                                        <TableCell
-                                                                            className={splitView ? "w-7 py-2 px-1 text-center" : "w-8 py-2 px-2 text-center"}
-                                                                            onClick={(e) => {
-                                                                                if (hasRunPci) {
-                                                                                    toggleRowExpand(e, run.id);
-                                                                                }
-                                                                            }}
-                                                                        >
-                                                                            {run.is_completed && hasRunPci ? (
-                                                                                <button
-                                                                                    type="button"
-                                                                                    className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                                                                                    title={isExpanded ? "Collapse summary" : "Expand quick summary"}
-                                                                                >
-                                                                                    {isExpanded ? (
-                                                                                        <ChevronDown className="h-3.5 w-3.5 text-foreground" />
-                                                                                    ) : (
-                                                                                        <ChevronRight className="h-3.5 w-3.5" />
-                                                                                    )}
-                                                                                </button>
-                                                                            ) : (
-                                                                                <span className="w-3.5 h-3.5 inline-block opacity-0" />
-                                                                            )}
-                                                                        </TableCell>
+                                                                        {/* Expand Chevron Toggle (hidden in split view) */}
+                                                                        {!splitView && (
+                                                                            <TableCell
+                                                                                className="w-8 py-2 px-2 text-center"
+                                                                                onClick={(e) => {
+                                                                                    if (hasRunPci) {
+                                                                                        toggleRowExpand(e, run.id);
+                                                                                    }
+                                                                                }}
+                                                                            >
+                                                                                {run.is_completed && hasRunPci ? (
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                                                                                        title={isExpanded ? "Collapse summary" : "Expand quick summary"}
+                                                                                    >
+                                                                                        {isExpanded ? (
+                                                                                            <ChevronDown className="h-3.5 w-3.5 text-foreground" />
+                                                                                        ) : (
+                                                                                            <ChevronRight className="h-3.5 w-3.5" />
+                                                                                        )}
+                                                                                    </button>
+                                                                                ) : (
+                                                                                    <span className="w-3.5 h-3.5 inline-block opacity-0" />
+                                                                                )}
+                                                                            </TableCell>
+                                                                        )}
 
-                                                                        {/* Contact: Customer number + Direction · #ID (inline single-row) */}
+                                                                        {/* Contact: Direction badge + Customer number + Direction · #ID (inline single-row) */}
                                                                         <TableCell className={`py-2 whitespace-nowrap ${splitView ? "px-2" : "px-3"}`}>
-                                                                            <div className="flex items-baseline gap-1.5">
+                                                                            <div className="flex items-center gap-2">
+                                                                                {isWebMode ? (
+                                                                                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-sky-500/12 text-sky-600 dark:text-sky-400 shrink-0">
+                                                                                        <Globe className="h-3 w-3 stroke-[2.25]" />
+                                                                                    </span>
+                                                                                ) : run.call_type === "inbound" ? (
+                                                                                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 shrink-0" title="Inbound call">
+                                                                                        <ArrowDownLeft className="h-3 w-3 stroke-[2.5]" />
+                                                                                    </span>
+                                                                                ) : (
+                                                                                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-orange-500/12 text-orange-600 dark:text-orange-400 shrink-0" title="Outbound call">
+                                                                                        <ArrowUpRight className="h-3 w-3 stroke-[2.5]" />
+                                                                                    </span>
+                                                                                )}
                                                                                 <span className="text-[12.5px] 2xl:text-[13px] font-medium text-foreground tabular-nums select-all">
-                                                                                    {isWebMode ? "Web User" : (calledNumber || callerNumber || "—")}
+                                                                                    {isWebMode
+                                                                                        ? "Web User"
+                                                                                        : run.call_type === "inbound"
+                                                                                            ? (callerNumber || calledNumber || "—")
+                                                                                            : (calledNumber || callerNumber || "—")}
                                                                                 </span>
                                                                                 <span className="text-[10.5px] 2xl:text-[11px] text-muted-foreground tabular-nums">
                                                                                     {isWebMode ? "Web" : run.call_type === "inbound" ? (splitView ? "In" : "Inbound") : (splitView ? "Out" : "Outbound")} · #{run.id}
@@ -1179,7 +1199,7 @@ export function WorkflowRunsTable({
 
                                                                     {/* Expandable Quick-Look Row Drawer */ }
                                                             {
-                                                                isExpanded && (
+                                                                !splitView && isExpanded && (
                                                                     <TableRow className="hover:bg-transparent bg-muted/10 border-b border-border/60">
                                                                         <TableCell colSpan={40} className="p-0">
                                                                             <PciRowDrawer run={run} schema={postCallSchema} onOpenRun={setInspectedRun} />

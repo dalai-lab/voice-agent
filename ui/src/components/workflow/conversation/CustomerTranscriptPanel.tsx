@@ -22,6 +22,7 @@ interface CustomerTranscriptPanelProps {
     transitionToolNames?: Set<string>;
     flowTools?: Array<{ name?: string; icon?: string; icon_color?: string; category?: string }>;
     compact?: boolean;
+    flush?: boolean;
     isLive?: boolean;
     livePhase?: "Ringing" | "On Call";
     minSeekableTimeSec?: number;
@@ -51,6 +52,7 @@ export function CustomerTranscriptPanel({
     transitionToolNames,
     flowTools,
     compact = false,
+    flush = false,
     isLive = false,
     livePhase,
     minSeekableTimeSec,
@@ -229,23 +231,23 @@ export function CustomerTranscriptPanel({
     return (
         <div
             className={
-                compact
+                compact || flush
                     ? "flex h-full min-h-0 flex-col overflow-hidden bg-transparent"
-                    : "flex h-full min-h-0 flex-col rounded-lg border border-border bg-card overflow-hidden"
+                    : "flex h-full min-h-0 flex-col rounded-2xl border border-border/80 bg-card shadow-2xs overflow-hidden"
             }
         >
             {/* Header */}
             {compact ? (
                 messages.length > 0 && (
-                    <div className="border-b border-border/70 px-3 py-2 flex items-center gap-1.5 shrink-0 bg-muted/10">
+                    <div className="px-3 py-2 flex items-center gap-1.5 shrink-0 border-b border-border/50">
                         <div className="relative flex-1">
-                            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/70" />
+                            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/60" />
                             <input
                                 type="text"
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 placeholder="Search transcript..."
-                                className="h-7 w-full rounded-md border border-border bg-background pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                                className="h-7 w-full rounded-lg border border-border/50 bg-muted/40 pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground/75 focus:border-border focus:bg-background focus:outline-none transition-colors"
                             />
                             {searchQuery && (
                                 <button
@@ -264,7 +266,7 @@ export function CustomerTranscriptPanel({
                                 onClick={onDownloadTranscript}
                                 title="Download transcript"
                                 aria-label="Download transcript"
-                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
                             >
                                 <Download className="h-3.5 w-3.5" />
                             </button>
@@ -274,7 +276,7 @@ export function CustomerTranscriptPanel({
                             onClick={handleCopy}
                             title={copied ? "Copied" : "Copy transcript"}
                             aria-label="Copy transcript"
-                            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
                         >
                             {copied ? (
                                 <Check className="h-3.5 w-3.5 text-emerald-500" />
@@ -285,38 +287,38 @@ export function CustomerTranscriptPanel({
                     </div>
                 )
             ) : (
-                <div className="border-b border-border px-4 py-3 space-y-2.5 shrink-0 bg-card">
+                <div className="border-b border-border/70 px-4 py-3 space-y-2.5 shrink-0 bg-card">
                     <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                            <h2 className="text-xs font-semibold text-foreground shrink-0">Call Transcript</h2>
-                            <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums shrink-0">
+                            <h2 className="text-xs font-semibold text-foreground shrink-0">Transcript</h2>
+                            <span className="rounded-full bg-muted/70 px-2 py-0.5 text-[10.5px] font-medium text-muted-foreground tabular-nums shrink-0">
                                 {messages.length}
                             </span>
                             {activeNode?.name && (
                                 <span
-                                    className="inline-flex items-center gap-1 rounded-full bg-orange-500/10 border border-orange-500/25 px-2 py-0.5 text-[10px] font-medium text-orange-500 truncate"
+                                    className="inline-flex items-center gap-1 rounded-full bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-600 dark:text-orange-400 truncate"
                                     title={`Current stage: ${activeNode.name}`}
                                 >
-                                    <GitBranch className="h-2.5 w-2.5 shrink-0" />
+                                    <span className="h-1.5 w-1.5 rounded-full bg-orange-500 shrink-0" />
                                     <span className="truncate">{activeNode.name}</span>
                                 </span>
                             )}
                             {isAudioLoading && (
-                                <span className="inline-flex items-center gap-1 rounded-md bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-500 shrink-0">
+                                <span className="inline-flex items-center gap-1 rounded-full bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-500 shrink-0">
                                     <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                                    Loading audio...
+                                    Loading...
                                 </span>
                             )}
                         </div>
                         {messages.length > 0 && (
-                            <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex items-center gap-1 shrink-0">
                                 {onDownloadTranscript && (
                                     <button
                                         type="button"
                                         onClick={onDownloadTranscript}
                                         title="Download transcript"
                                         aria-label="Download transcript"
-                                        className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
                                     >
                                         <Download className="h-3.5 w-3.5" />
                                     </button>
@@ -326,7 +328,7 @@ export function CustomerTranscriptPanel({
                                     onClick={handleCopy}
                                     title={copied ? "Copied" : "Copy transcript"}
                                     aria-label="Copy transcript"
-                                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors cursor-pointer"
                                 >
                                     {copied ? (
                                         <Check className="h-3.5 w-3.5 text-emerald-500" />
@@ -340,13 +342,13 @@ export function CustomerTranscriptPanel({
 
                     {messages.length > 0 && (
                         <div className="relative">
-                            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/70" />
+                            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/60" />
                             <input
                                 type="text"
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 placeholder="Search messages..."
-                                className="h-8 w-full rounded-md border border-border bg-background pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                                className="h-8 w-full rounded-lg border border-border/50 bg-muted/40 pl-8 pr-7 text-xs text-foreground placeholder:text-muted-foreground/75 focus:border-border focus:bg-background focus:outline-none transition-colors"
                             />
                             {searchQuery && (
                                 <button
@@ -424,8 +426,8 @@ export function CustomerTranscriptPanel({
                     if (activeMessageId) setAutoScrollPaused(true);
                 }}
                 className={cn(
-                    "relative flex-1 overflow-y-auto bg-muted/25 dark:bg-muted/10",
-                    compact ? "px-3 py-3 space-y-2" : "px-4 py-4 space-y-3"
+                    "relative flex-1 overflow-y-auto bg-muted/30 dark:bg-zinc-950/40",
+                    compact ? "px-3.5 py-3 space-y-2" : "px-4 py-4 space-y-2.5"
                 )}
             >
                 {!scrolledNodeSection && autoScrollPaused && activeMessageId && (
@@ -496,19 +498,21 @@ export function CustomerTranscriptPanel({
                                 {showNodeBadge && (
                                     <div
                                         data-node-section={msgNode.name}
-                                        className="flex items-center gap-2 py-1.5"
+                                        className="flex justify-center py-2"
                                     >
-                                        <div className="h-px flex-1 bg-border/60" />
                                         <span
-                                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-medium transition-colors ${activeNode?.name && activeNode.name === msgNode.name
-                                                ? "border-orange-500/40 bg-orange-500/10 text-orange-500"
-                                                : "border-border/70 bg-muted/40 text-muted-foreground"
-                                                }`}
+                                            className={cn(
+                                                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-medium shadow-2xs transition-colors",
+                                                activeNode?.name && activeNode.name === msgNode.name
+                                                    ? "border-orange-500/40 bg-orange-500/12 text-orange-600 dark:text-orange-400"
+                                                    : "border-border/80 bg-card text-foreground/75"
+                                            )}
                                         >
-                                            <GitBranch className="h-2.5 w-2.5" />
+                                            {activeNode?.name && activeNode.name === msgNode.name && (
+                                                <span className="h-1.5 w-1.5 rounded-full bg-orange-500 animate-pulse" />
+                                            )}
                                             {msgNode.name}
                                         </span>
-                                        <div className="h-px flex-1 bg-border/60" />
                                     </div>
                                 )}
                                 <div
@@ -523,9 +527,14 @@ export function CustomerTranscriptPanel({
                                         }`}
                                 >
                                     {showSpeaker && (
-                                        <span className="mb-1 px-1 text-[11px] font-medium text-muted-foreground">
-                                            {isAgent ? "Agent" : "Caller"}
-                                        </span>
+                                        <div className="mb-1 px-1 flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
+                                            <span className="font-medium text-foreground/75">
+                                                {isAgent ? "Agent" : "Caller"}
+                                            </span>
+                                            {timeLabel && (
+                                                <span className="tabular-nums opacity-70">{timeLabel}</span>
+                                            )}
+                                        </div>
                                     )}
                                     <div
                                         onClick={() => {
@@ -549,24 +558,26 @@ export function CustomerTranscriptPanel({
                                                     ? "Spoken before Listen Live started"
                                                     : undefined
                                         }
-                                        className={`max-w-[84%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed transition-all ${isClickable ? "cursor-pointer hover:ring-1 hover:ring-orange-500/40" : ""
-                                            } ${isActive
-                                                ? "ring-2 ring-orange-500/80 bg-orange-500/15 text-foreground shadow-sm"
+                                        className={cn(
+                                            "max-w-[85%] rounded-2xl px-3.5 py-2 text-[13px] leading-relaxed transition-all",
+                                            isClickable && "cursor-pointer hover:ring-1 hover:ring-orange-500/40",
+                                            isActive
+                                                ? "ring-2 ring-orange-500/80 bg-orange-500/18 text-foreground shadow-sm"
                                                 : isAgent
-                                                    ? "rounded-tl-xs bg-card border border-border/80 text-foreground shadow-2xs"
-                                                    : "rounded-tr-xs bg-orange-500/[0.12] border border-orange-500/30 text-foreground shadow-2xs dark:bg-orange-500/15 dark:border-orange-500/30"
-                                            }`}
+                                                    ? "rounded-tl-sm bg-card border border-border/80 text-foreground shadow-2xs"
+                                                    : "rounded-tr-sm bg-orange-500/15 border border-orange-500/30 dark:bg-orange-500/20 dark:border-orange-500/35 text-foreground shadow-2xs"
+                                        )}
                                     >
                                         <p className="break-words">{renderHighlightedText(msg.text, isAgent)}</p>
-                                        {(timeLabel || (pendingSeekMessageId === msg.id && isAudioLoading)) && (
-                                            <div className="mt-1 flex items-center justify-end gap-2 text-[10px] tabular-nums text-muted-foreground">
+                                        {((!showSpeaker && timeLabel) || (pendingSeekMessageId === msg.id && isAudioLoading)) && (
+                                            <div className="mt-1 flex items-center justify-end gap-2 text-[10px] tabular-nums text-muted-foreground/75">
                                                 {pendingSeekMessageId === msg.id && isAudioLoading && (
                                                     <span className="inline-flex items-center gap-1 text-orange-500 font-medium">
                                                         <Loader2 className="h-2.5 w-2.5 animate-spin" />
                                                         Loading audio...
                                                     </span>
                                                 )}
-                                                {timeLabel && <span>{timeLabel}</span>}
+                                                {!showSpeaker && timeLabel && <span>{timeLabel}</span>}
                                             </div>
                                         )}
                                     </div>
@@ -585,7 +596,7 @@ export function CustomerTranscriptPanel({
                                         });
                                     return (
                                         <div key={tc.id} className="flex justify-start py-0.5 max-w-full">
-                                            <div className="inline-flex max-w-full items-center gap-2.5 rounded-xl border border-zinc-300/90 bg-card px-2.5 py-1.5 text-[11px] text-muted-foreground shadow-xs dark:border-zinc-700/80 dark:bg-zinc-900/80">
+                                            <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-[11px] text-muted-foreground">
                                                 <ToolLogoBadge
                                                     name={tc.functionName}
                                                     icon={matchedTool?.icon}
@@ -593,13 +604,13 @@ export function CustomerTranscriptPanel({
                                                     category={matchedTool?.category}
                                                     size="sm"
                                                 />
-                                                <span className="font-medium text-foreground truncate min-w-0">
+                                                <span className="font-medium text-foreground/90 truncate min-w-0">
                                                     {formatToolDisplayName(tc.functionName)}
                                                 </span>
-                                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-500">
-                                                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                                                    {tc.status === "running" ? "Running" : "Completed"}
-                                                </span>
+                                                <span className={cn(
+                                                    "h-1.5 w-1.5 rounded-full shrink-0",
+                                                    tc.status === "running" ? "bg-amber-500 animate-pulse" : "bg-emerald-500"
+                                                )} />
                                                 {tcTime && (
                                                     <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground/70">
                                                         {tcTime}

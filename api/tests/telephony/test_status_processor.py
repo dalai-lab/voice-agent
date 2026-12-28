@@ -203,3 +203,53 @@ async def test_completed_human_call_does_not_publish_retry_needed():
 
         mock_pub.publish_retry_needed.assert_not_called()
 
+
+@pytest.mark.asyncio
+async def test_completed_voicemail_with_message_left_skips_retry_needed():
+    """When a custom voicemail message was already left, retry_needed is NOT published."""
+    workflow_run = SimpleNamespace(
+        id=791,
+        campaign_id=42,
+        queued_run_id=103,
+        state=WorkflowRunState.RUNNING.value,
+        is_completed=False,
+        logs={"telephony_status_callbacks": []},
+        gathered_context={
+            "call_tags": ["voicemail_detected"],
+            "voicemail_type": "mailbox",
+            "voicemail_message_left": True,
+        },
+    )
+    status = StatusCallbackRequest(
+        call_id="call-791",
+        status=TelephonyCallStatus.COMPLETED,
+        duration="25",
+    )
+
+    with (
+        patch("api.services.telephony.status_processor.db_client") as mock_db,
+        patch(
+            "api.services.telephony.status_processor.campaign_call_dispatcher"
+        ) as mock_dispatcher,
+        patch(
+            "api.services.telephony.status_processor.get_campaign_event_publisher"
+        ) as mock_get_pub,
+        patch(
+            "api.services.telephony.status_processor.circuit_breaker"
+        ) as mock_cb,
+        patch(
+            "api.services.telephony.status_processor.call_concurrency"
+        ) as mock_cc,
+    ):
+        mock_db.get_workflow_run_by_id = AsyncMock(return_value=workflow_run)
+        mock_db.update_workflow_run = AsyncMock()
+        mock_dispatcher.release_call_slot = AsyncMock(return_value=True)
+        mock_cc.unregister_active_call = AsyncMock()
+        mock_cb.record_and_evaluate = AsyncMock()
+        mock_pub = AsyncMock()
+        mock_get_pub.return_value = mock_pub
+
+        await _process_status_update(791, status)
+
+        mock_pub.publish_retry_needed.assert_not_called()
+

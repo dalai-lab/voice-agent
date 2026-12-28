@@ -460,6 +460,10 @@ export default function NewCampaignPage() {
                         if (node?.data) scanStrings(node.data, found);
                     }
                 }
+                const vmMsg = wf?.workflow_configurations?.voicemail_detection?.voicemail_message;
+                if (typeof vmMsg === 'string' && vmMsg.trim()) {
+                    scanStrings(vmMsg, found);
+                }
                 setAgentVariables(Array.from(found));
             } catch {
                 if (!cancelled) setAgentVariables([]);

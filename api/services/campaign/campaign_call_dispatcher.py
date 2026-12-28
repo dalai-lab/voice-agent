@@ -617,6 +617,12 @@ class CampaignCallDispatcher:
                 f"&organization_id={campaign.organization_id}"
             )
 
+            vm_cfg = (workflow.workflow_configurations or {}).get("voicemail_detection") or {}
+            skip_carrier_amd = bool(
+                vm_cfg.get("enabled")
+                and (vm_cfg.get("voicemail_message") or "").strip()
+            )
+
             call_result = await provider.initiate_call(
                 to_number=phone_number,
                 webhook_url=webhook_url,
@@ -624,6 +630,7 @@ class CampaignCallDispatcher:
                 from_number=from_number,
                 workflow_id=campaign.workflow_id,
                 organization_id=campaign.organization_id,
+                skip_carrier_amd=skip_carrier_amd,
             )
 
             # Store provider type and metadata in gathered_context

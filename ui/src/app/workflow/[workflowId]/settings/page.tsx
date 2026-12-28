@@ -27,6 +27,7 @@ import {
 import { TalkarStackConfigurator } from "@/components/TalkarStackConfigurator";
 import { FlowEdge, FlowNode } from "@/components/flow/types";
 import { LLMConfigSelector } from "@/components/LLMConfigSelector";
+import { useCarrierAmdEnabled } from "@/app/workflow/[workflowId]/components/VoicemailDetectionDialog";
 import SpinLoader from "@/components/SpinLoader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -389,6 +390,7 @@ function GeneralSection({
         workflowConfigurations.external_pbx_field_mappings,
     );
     const [isSaving, setIsSaving] = useState(false);
+    const carrierAmdEnabled = useCarrierAmdEnabled(true);
     const [isUploadingAudio, setIsUploadingAudio] = useState(false);
     const [audioUploadError, setAudioUploadError] = useState<string | null>(null);
     const ambientFileInputRef = useRef<HTMLInputElement>(null);
@@ -1830,6 +1832,7 @@ function TemplateVariablesSection({
     const [newKey, setNewKey] = useState("");
     const [newValue, setNewValue] = useState("");
     const [isSaving, setIsSaving] = useState(false);
+    const carrierAmdEnabled = useCarrierAmdEnabled(true);
 
     const isDirty = useMemo(() => {
         const pendingVars = newKey && newValue ? { ...contextVars, [newKey]: newValue } : contextVars;
@@ -1960,6 +1963,7 @@ function PostCallIntelligenceSection({
     const [schemaStr, setSchemaStr] = useState(initialStr);
     const [isEnabled, setIsEnabled] = useState(hasSchema);
     const [isSaving, setIsSaving] = useState(false);
+    const carrierAmdEnabled = useCarrierAmdEnabled(true);
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
@@ -2054,6 +2058,7 @@ function DictionarySection({
 }) {
     const [dictionaryValue, setDictionaryValue] = useState(dictionary);
     const [isSaving, setIsSaving] = useState(false);
+    const carrierAmdEnabled = useCarrierAmdEnabled(true);
 
     const isDirty = dictionaryValue !== dictionary;
 
@@ -2127,7 +2132,12 @@ function VoicemailSection({
     const [apiKey, setApiKey] = useState(getConfig().api_key || "");
     const [systemPrompt, setSystemPrompt] = useState(getConfig().system_prompt || DEFAULT_VOICEMAIL_SYSTEM_PROMPT);
     const [longSpeechTimeout, setLongSpeechTimeout] = useState(getConfig().long_speech_timeout);
+    const [voicemailMessage, setVoicemailMessage] = useState(getConfig().voicemail_message || "");
+    const [voicemailMessageMaxWaitSecs, setVoicemailMessageMaxWaitSecs] = useState(
+        getConfig().voicemail_message_max_wait_secs ?? 12.0
+    );
     const [isSaving, setIsSaving] = useState(false);
+    const carrierAmdEnabled = useCarrierAmdEnabled(true);
 
     const isDirty = useMemo(() => {
         const init = {
@@ -2141,9 +2151,22 @@ function VoicemailSection({
             model !== (init.model || "gpt-4.1") ||
             apiKey !== (init.api_key || "") ||
             systemPrompt !== (init.system_prompt || DEFAULT_VOICEMAIL_SYSTEM_PROMPT) ||
-            longSpeechTimeout !== init.long_speech_timeout
+            longSpeechTimeout !== init.long_speech_timeout ||
+            voicemailMessage !== (init.voicemail_message || "") ||
+            voicemailMessageMaxWaitSecs !== (init.voicemail_message_max_wait_secs ?? 12.0)
         );
-    }, [enabled, useWorkflowLlm, provider, model, apiKey, systemPrompt, longSpeechTimeout, workflowConfigurations]);
+    }, [
+        enabled,
+        useWorkflowLlm,
+        provider,
+        model,
+        apiKey,
+        systemPrompt,
+        longSpeechTimeout,
+        voicemailMessage,
+        voicemailMessageMaxWaitSecs,
+        workflowConfigurations,
+    ]);
 
     useUnsavedChanges("voicemail", isDirty);
 
@@ -2159,6 +2182,10 @@ function VoicemailSection({
                 system_prompt:
                     systemPrompt && systemPrompt !== DEFAULT_VOICEMAIL_SYSTEM_PROMPT ? systemPrompt : undefined,
                 long_speech_timeout: longSpeechTimeout,
+                voicemail_message: voicemailMessage.trim() || undefined,
+                voicemail_message_max_wait_secs: voicemailMessage.trim()
+                    ? voicemailMessageMaxWaitSecs
+                    : undefined,
             };
             await onSave(
                 { ...workflowConfigurations, voicemail_detection: voicemailConfig },
@@ -2188,6 +2215,12 @@ function VoicemailSection({
                     <Switch id="voicemail-enabled" checked={enabled} onCheckedChange={setEnabled} />
                     <Label htmlFor="voicemail-enabled">Enable Voicemail Detection</Label>
                 </div>
+
+                {!enabled && carrierAmdEnabled && (
+                    <div className="rounded-md border border-muted-foreground/20 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                        Note: Carrier-level AMD is still enabled on your telephony trunk and will hang up on voicemails automatically.
+                    </div>
+                )}
 
                 {enabled && (
                     <>
@@ -2247,6 +2280,56 @@ function VoicemailSection({
                                     onChange={(e) => setLongSpeechTimeout(parseFloat(e.target.value) || 8.0)}
                                 />
                             </div>
+                        </div>
+
+                        {/* Outbound Mailbox Message */}
+                        <div className="space-y-3 rounded-md border bg-muted/10 p-3">
+                            <div className="space-y-1">
+                                <Label htmlFor="settings-voicemail-message" className="font-medium">
+                                    Voicemail Message (Outbound Only, Optional)
+                                </Label>
+                                <p className="text-xs text-muted-foreground">
+                                    Leave blank to hang up immediately on voicemail. When set, outbound telephony calls distinguish personal mailboxes from carrier messages, wait via VAD for the greeting to finish, speak this message, and hang up. Ignored on inbound and web calls (and disabled on realtime models).
+                                </p>
+                            </div>
+                            <Textarea
+                                id="settings-voicemail-message"
+                                placeholder="Hi {{name | fallback:there}}, this is Talkar calling..."
+                                value={voicemailMessage}
+                                onChange={(e) => setVoicemailMessage(e.target.value)}
+                                className="min-h-[84px] text-xs"
+                            />
+                            {voicemailMessage.trim().length > 0 && (
+                                <div className="space-y-3 pt-1">
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="settings-voicemail-max-wait" className="text-sm">
+                                            Max Wait for Beep (seconds)
+                                        </Label>
+                                        <p className="text-xs text-muted-foreground">
+                                            Maximum time to wait for the mailbox greeting to finish before hanging up (3–25s, default 12s).
+                                        </p>
+                                        <Input
+                                            id="settings-voicemail-max-wait"
+                                            type="number"
+                                            step="1"
+                                            min="3"
+                                            max="25"
+                                            value={voicemailMessageMaxWaitSecs}
+                                            onChange={(e) => {
+                                                const val = parseFloat(e.target.value);
+                                                setVoicemailMessageMaxWaitSecs(
+                                                    Number.isFinite(val) ? Math.min(25, Math.max(3, val)) : 12.0
+                                                );
+                                            }}
+                                        />
+                                    </div>
+                                    {carrierAmdEnabled && (
+                                        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                                            <strong>Carrier AMD Auto-Bypass Active:</strong> Carrier-level Answering Machine Detection is enabled on your telephony trunk. Calls for this agent will automatically bypass Carrier AMD so the AI Voicemail Detector can wait for the beep and leave your custom message. Campaign voicemail retries are also skipped once a message is left.
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     </>
                 )}
@@ -2531,6 +2614,7 @@ function CallOutcomeSection({
         workflowConfigurations.call_outcome_prompt ?? ''
     );
     const [isSaving, setIsSaving] = useState(false);
+    const carrierAmdEnabled = useCarrierAmdEnabled(true);
 
     useEffect(() => {
         setMode(workflowConfigurations.call_outcome_mode ?? 'auto');

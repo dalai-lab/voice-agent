@@ -39,6 +39,7 @@ class UserIdleHandler:
         self._engine = engine
         self._retry_count = 0
         self._disconnecting = False
+        self._disarmed = False
         self._force_end_task: asyncio.Task | None = None
         self._lock = asyncio.Lock()
 
@@ -47,6 +48,10 @@ class UserIdleHandler:
         if self._force_end_task and not self._force_end_task.done():
             self._force_end_task.cancel()
         self._force_end_task = None
+
+    def disarm(self):
+        """Permanently disarm user-idle prompts (e.g. during voicemail beep wait)."""
+        self._disarmed = True
 
     def reset(self):
         """Reset the retry count when user becomes active."""
@@ -102,6 +107,8 @@ class UserIdleHandler:
         reason = EndTaskReason.USER_IDLE_MAX_DURATION_EXCEEDED.value
 
         async with self._lock:
+            if self._disarmed:
+                return
             if self._disconnecting or getattr(self._engine, "_call_disposed", False):
                 logger.debug(
                     "user_idle fired while call is already disconnecting; escalating to force cancel"

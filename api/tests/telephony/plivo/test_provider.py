@@ -211,3 +211,38 @@ async def test_initiate_call_injects_amd_params_when_enabled():
     )
     assert payload["machine_detection_method"] == "POST"
     assert result.call_id == "destination-request-uuid"
+
+
+@pytest.mark.asyncio
+async def test_initiate_call_skips_amd_when_skip_carrier_amd_true():
+    provider = PlivoProvider(
+        {
+            "auth_id": "MA123",
+            "auth_token": "secret",
+            "from_numbers": ["+15551230001"],
+            "amd_enabled": True,
+        }
+    )
+    session = _Session()
+
+    with (
+        patch(
+            "api.services.telephony.providers.plivo.provider.get_backend_endpoints",
+            new=AsyncMock(return_value=("https://backend.test", "wss://backend.test")),
+        ),
+        patch(
+            "api.services.telephony.providers.plivo.provider.aiohttp.ClientSession",
+            return_value=session,
+        ),
+    ):
+        await provider.initiate_call(
+            to_number="+15551239999",
+            webhook_url="https://backend.test/webhook",
+            workflow_run_id=456,
+            skip_carrier_amd=True,
+        )
+
+    payload = session.post_calls[0][1]
+    assert "machine_detection" not in payload
+    assert "machine_detection_url" not in payload
+    assert "skip_carrier_amd" not in payload

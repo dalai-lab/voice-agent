@@ -1,16 +1,29 @@
 'use client';
 
 import {
+    ArrowDownLeft,
+    ArrowRight,
+    ArrowUpRight,
+    Bot,
     Check,
+    CheckCircle2,
     ChevronDown,
     ChevronLeft,
+    ClipboardList,
     Clock,
     Copy,
     Download,
     ExternalLink,
     FileText,
+    Flag,
+    Globe,
+    IndianRupee,
+    Info,
     Loader2,
+    MessageSquare,
+    MinusCircle,
     Pause,
+    Phone,
     Play,
     RotateCcw,
     RotateCw,
@@ -95,11 +108,17 @@ const WAVEFORM_BAR_COUNT = 96;
 type SplitTrackPlaybackMode = 'both' | 'user' | 'bot';
 
 function formatDuration(seconds?: number | null) {
-    if (seconds == null || Number.isNaN(seconds)) return 'N/A';
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    if (mins === 0) return `${secs}s`;
-    return `${mins}m ${secs}s`;
+    if (seconds == null || Number.isNaN(seconds)) return '—';
+    const total = Math.max(0, Math.round(seconds));
+    const hrs = Math.floor(total / 3600);
+    const mins = Math.floor((total % 3600) / 60);
+    const secs = total % 60;
+    if (hrs > 0) {
+        return mins > 0 ? `${hrs} hr ${mins} min` : `${hrs} hr`;
+    }
+    if (mins === 0) return `${secs} sec`;
+    if (secs === 0) return `${mins} min`;
+    return `${mins} min ${secs} sec`;
 }
 
 function getTranscriptMetrics(logs: WorkflowRunLogs | null, gatheredContext: Record<string, string | number | boolean | object> | null) {
@@ -1171,14 +1190,15 @@ export function RunDetailContent({
     const [runCostPaise, setRunCostPaise] = useState<number | null>(cachedRunCost);
     const [costReady, setCostReady] = useState<boolean>(cachedRunCost !== null);
     const [workflowName, setWorkflowName] = useState<string | null>(cachedWorkflowMeta?.name ?? null);
+    const [mobilePane, setMobilePane] = useState<'overview' | 'transcript'>('overview');
     useDocumentTitle(
         buildRunTitle({
             runId: params.runId,
             workflowName,
             phoneNumber:
-                workflowRun?.phone_number ||
-                workflowRun?.caller_number ||
-                workflowRun?.called_number,
+                workflowRun?.call_type === 'inbound'
+                    ? (workflowRun?.caller_number || workflowRun?.phone_number || workflowRun?.called_number)
+                    : (workflowRun?.called_number || workflowRun?.phone_number || workflowRun?.caller_number),
             isLive: workflowRun ? !workflowRun.is_completed : false,
         })
     );
@@ -1835,12 +1855,49 @@ export function RunDetailContent({
         }
 
         returnValue = (
-            <div className={`flex ${RUN_SHELL_HEIGHT_CLASS} min-h-0 w-full overflow-hidden bg-background`}>
-                <div className="min-w-0 flex-1 flex flex-col h-full min-h-0 overflow-hidden">
+            <div className={`flex flex-col lg:flex-row ${RUN_SHELL_HEIGHT_CLASS} min-h-0 w-full overflow-hidden bg-background`}>
+                {/* Mobile / Tablet Pane Switcher (< lg) */}
+                <div className="lg:hidden shrink-0 border-b border-border bg-background/95 backdrop-blur-xs px-4 py-2 flex items-center justify-between gap-3">
+                    <div className="inline-flex w-full rounded-xl bg-muted/60 p-1">
+                        <button
+                            type="button"
+                            onClick={() => setMobilePane('overview')}
+                            className={cn(
+                                "flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition-all cursor-pointer",
+                                mobilePane === 'overview'
+                                    ? "bg-orange-500 dark:bg-orange-500 text-white dark:text-white font-semibold shadow-xs"
+                                    : "text-muted-foreground hover:text-foreground font-medium"
+                            )}
+                        >
+                            <span>Overview</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setMobilePane('transcript')}
+                            className={cn(
+                                "flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition-all cursor-pointer",
+                                mobilePane === 'transcript'
+                                    ? "bg-orange-500 dark:bg-orange-500 text-white dark:text-white font-semibold shadow-xs"
+                                    : "text-muted-foreground hover:text-foreground font-medium"
+                            )}
+                        >
+                            <span>Transcript</span>
+                            {workflowRun && !workflowRun.is_completed && !isTextChatRun && (
+                                <span className="h-1.5 w-1.5 rounded-full bg-orange-500 animate-pulse" />
+                            )}
+                        </button>
+                    </div>
+                </div>
+
+                {/* Main Overview Workspace */}
+                <div className={cn(
+                    "min-w-0 flex-1 flex-col h-full min-h-0 overflow-hidden",
+                    mobilePane === 'overview' ? "flex" : "hidden lg:flex"
+                )}>
                     {/* Fixed Top Navigation & Actions Bar */}
-                    <div className="shrink-0 border-b border-border bg-background">
-                        <div className="mx-auto w-full max-w-4xl px-6 py-4 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between text-left">
-                            <div className="space-y-1.5 min-w-0">
+                    <div className="shrink-0 border-b border-border/80 bg-background/95 backdrop-blur-xs">
+                        <div className="mx-auto w-full max-w-[1400px] px-4 sm:px-6 lg:px-8 py-3.5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between text-left">
+                            <div className="space-y-1 min-w-0">
                                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                                     {onBack ? (
                                         <button
@@ -1860,36 +1917,20 @@ export function RunDetailContent({
                                             Call History
                                         </Link>
                                     )}
-                                    <span className="text-border">/</span>
-                                    <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-mono tabular-nums text-foreground font-medium">#{runId}</span>
-                                    <span className="text-border">·</span>
-                                    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                                    <span className="rounded-md bg-muted/80 px-2 py-0.5 text-[11px] font-mono tabular-nums text-foreground/90 font-medium">
+                                        #{runId}
+                                    </span>
+                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-muted/50 px-2.5 py-0.5 text-[11px] font-medium text-foreground/80">
                                         <span className={`h-1.5 w-1.5 rounded-full ${isTextChatRun ? 'bg-sky-500' : getDispositionBadge(callDisp).dotClass}`} />
                                         {isTextChatRun ? 'Text Chat' : getDispositionBadge(callDisp).label}
                                     </span>
-                                    {!isTextChatRun && terminationReason && (
-                                        <>
-                                            <span className="text-border">·</span>
-                                            <span className="text-xs text-muted-foreground">
-                                                Ended: {formatDispositionLabel(terminationReason)}
-                                            </span>
-                                        </>
-                                    )}
-                                    {runCostPaise != null && runCostPaise > 0 && (
-                                        <>
-                                            <span className="text-border">·</span>
-                                            <span className="text-xs font-medium text-foreground tabular-nums">
-                                                {formatInrFromPaise(runCostPaise)}
-                                            </span>
-                                        </>
-                                    )}
                                 </div>
-                                <h1 className="text-lg font-semibold tracking-tight text-foreground truncate">
+                                <h1 className="text-base sm:text-lg font-semibold tracking-tight text-foreground truncate">
                                     {workflowName || "Voice Agent"}
                                 </h1>
                             </div>
 
-                            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
                                 {headerSlot}
                                 {!isTextChatRun && (workflowRun?.recording_url || userSplitRecordingUrl || botSplitRecordingUrl) && Number.isFinite(Number(params.runId)) && Number.isFinite(Number(params.workflowId)) && (
                                     <RecordingShareMenu
@@ -1920,295 +1961,380 @@ export function RunDetailContent({
                     </div>
 
                     {/* Scrollable Inner Content */}
-                    <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden">
-                        <div className="mx-auto w-full max-w-4xl px-6 py-6 space-y-6 text-left">
-                            {/* Unified Call Metadata & Metrics Strip */}
-                            <div className="rounded-lg border border-border bg-card overflow-hidden divide-y divide-border">
-                                {/* Route & Status Row */}
-                                <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-border">
-                                    <div className="px-4 py-3.5 space-y-1">
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-[11px] font-medium text-muted-foreground">From</span>
-                                            <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-                                                {isTextChatRun ? "Web Chat" : workflowRun?.call_type === "inbound" ? "Inbound" : "Outbound"}
-                                            </span>
-                                        </div>
-                                        <p className="text-sm font-semibold tracking-tight text-foreground tabular-nums select-all">
+                    <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden bg-muted/10">
+                        <div className="mx-auto w-full max-w-[1400px] px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5 sm:space-y-6 text-left">
+                            {/* Hero Call Overview Card */}
+                            <div className="rounded-2xl border border-border/80 bg-card shadow-2xs overflow-hidden">
+                                {/* Route & Status Header */}
+                                <div className="px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 border-b border-border/70">
+                                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                        <span className={cn(
+                                            "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium shrink-0",
+                                            isTextChatRun
+                                                ? "bg-sky-500/12 text-sky-600 dark:text-sky-400"
+                                                : workflowRun?.call_type === "inbound"
+                                                    ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+                                                    : "bg-orange-500/12 text-orange-600 dark:text-orange-400"
+                                        )}>
+                                            {isTextChatRun ? (
+                                                <MessageSquare className="h-3 w-3 fill-current" />
+                                            ) : workflowRun?.call_type === "inbound" ? (
+                                                <ArrowDownLeft className="h-3 w-3 stroke-[2.5]" />
+                                            ) : (
+                                                <ArrowUpRight className="h-3 w-3 stroke-[2.5]" />
+                                            )}
+                                            {isTextChatRun ? "Web Chat" : workflowRun?.call_type === "inbound" ? "Inbound" : "Outbound"}
+                                        </span>
+                                        <span className="text-sm sm:text-[15px] font-semibold tracking-tight text-foreground tabular-nums select-all">
                                             {isTextChatRun ? "Web User" : (callerNumber || "—")}
+                                        </span>
+                                        <ArrowRight className="h-3.5 w-3.5 text-muted-foreground/50 shrink-0" />
+                                        <span className="text-sm sm:text-[15px] font-semibold tracking-tight text-foreground tabular-nums select-all">
+                                            {isTextChatRun ? "Web Agent" : (calledNumber || "—")}
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center gap-3 shrink-0">
+                                        <span className="text-xs tabular-nums text-muted-foreground">
+                                            {workflowRun?.created_at ? formatDateTime(workflowRun.created_at, organizationTimezone) : "—"}
+                                        </span>
+                                        {(() => {
+                                            if (workflowRun && !workflowRun.is_completed && !isTextChatRun) {
+                                                const activeBadge = isCallEnding
+                                                    ? { dotClass: "bg-amber-500 animate-pulse", label: "Ending" }
+                                                    : getActiveCallBadge({ mode: workflowRun.mode, gathered_context: workflowRun.gathered_context });
+                                                return (
+                                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/10 px-2.5 py-0.5 text-xs font-medium text-orange-600 dark:text-orange-400">
+                                                        <span className={cn("h-1.5 w-1.5 rounded-full", activeBadge.dotClass)} />
+                                                        {activeBadge.label}
+                                                    </span>
+                                                );
+                                            }
+                                            return null;
+                                        })()}
+                                    </div>
+                                </div>
+
+                                {/* 4-Up Telemetry Strip */}
+                                <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border/70">
+                                    <div className="px-4 sm:px-5 py-3.5 space-y-1">
+                                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                                            <Clock className="h-3.5 w-3.5 text-muted-foreground/80 shrink-0" />
+                                            Call Duration
+                                        </span>
+                                        <p className="text-sm sm:text-[15px] font-semibold tabular-nums text-foreground">
+                                            {formatDuration(workflowRun?.cost_info?.call_duration_seconds)}
                                         </p>
                                     </div>
-                                    <div className="px-4 py-3.5 space-y-1">
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-[11px] font-medium text-muted-foreground">To</span>
+                                    <div className="px-4 sm:px-5 py-3.5 space-y-1">
+                                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                                            <IndianRupee className="h-3.5 w-3.5 text-muted-foreground/80 shrink-0" />
+                                            Cost
+                                        </span>
+                                        <p className="text-sm sm:text-[15px] font-semibold tabular-nums text-foreground">
+                                            {runCostPaise != null ? (runCostPaise > 0 ? formatInrFromPaise(runCostPaise) : "₹0.00") : "—"}
+                                        </p>
+                                    </div>
+                                    <div className="px-4 sm:px-5 py-3.5 space-y-1">
+                                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                                            {(isTextChatRun || workflowRun?.mode === "web" || workflowRun?.mode === "webrtc" || workflowRun?.mode === "smallwebrtc") ? (
+                                                <Globe className="h-3.5 w-3.5 text-muted-foreground/80 shrink-0" />
+                                            ) : (
+                                                <Phone className="h-3.5 w-3.5 text-muted-foreground/80 shrink-0" />
+                                            )}
+                                            Channel
+                                        </span>
+                                        <p className="text-sm sm:text-[15px] font-medium text-foreground truncate">
+                                            {isTextChatRun
+                                                ? "Web Chat"
+                                                : (workflowRun?.mode === "web" || workflowRun?.mode === "webrtc" || workflowRun?.mode === "smallwebrtc")
+                                                    ? "Web Call"
+                                                    : workflowRun?.call_type === "inbound"
+                                                        ? "Inbound · Phone"
+                                                        : "Outbound · Phone"}
+                                        </p>
+                                    </div>
+                                    <div className="px-4 sm:px-5 py-3.5 space-y-1">
+                                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                                            <Bot className="h-3.5 w-3.5 text-muted-foreground/80 shrink-0" />
+                                            Agent
+                                        </span>
+                                        <p className="text-sm sm:text-[15px] font-medium text-foreground truncate" title={workflowName || "Voice Agent"}>
+                                            {workflowName || "Voice Agent"}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                {/* Outcome & Termination Strip */}
+                                {!isTextChatRun && workflowRun?.is_completed && (callDisp || terminationReason) && (
+                                    <div className="px-4 sm:px-5 py-2.5 border-t border-border/70 bg-muted/25 flex flex-wrap items-center justify-between gap-3 text-xs">
+                                        <div className="flex flex-wrap items-center gap-3">
                                             {(() => {
-                                                if (workflowRun && !workflowRun.is_completed && !isTextChatRun) {
-                                                    const activeBadge = isCallEnding
-                                                        ? { dotClass: "bg-amber-500 animate-pulse", label: "Ending" }
-                                                        : getActiveCallBadge({ mode: workflowRun.mode, gathered_context: workflowRun.gathered_context });
-                                                    return (
-                                                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-foreground">
-                                                            <span className={cn("h-1.5 w-1.5 rounded-full", activeBadge.dotClass)} />
-                                                            {activeBadge.label}
-                                                        </span>
-                                                    );
-                                                }
+                                                const badge = getDispositionBadge(callDisp || "completed");
                                                 return (
-                                                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-foreground">
-                                                        <span className={cn("h-1.5 w-1.5 rounded-full", getDispositionBadge(callDisp).dotClass)} />
-                                                        {callDisp ? formatDetailLabel(callDisp) : "Completed"}
+                                                    <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                                                        <span className={cn("h-2 w-2 rounded-full shrink-0", badge.dotClass)} />
+                                                        {badge.label}
                                                     </span>
                                                 );
                                             })()}
+                                            {typeof goalAchieved === "boolean" && (
+                                                <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                                                    {goalAchieved ? (
+                                                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                                                    ) : (
+                                                        <MinusCircle className="h-3.5 w-3.5 text-muted-foreground/60 shrink-0" />
+                                                    )}
+                                                    {goalAchieved ? "Goal Achieved" : "Goal Not Met"}
+                                                </span>
+                                            )}
                                         </div>
-                                        <p className="text-sm font-semibold tracking-tight text-foreground tabular-nums select-all">
-                                            {isTextChatRun ? "Web Agent" : (calledNumber || "—")}
-                                        </p>
+                                        {terminationReason && (() => {
+                                            const termBadge = getDispositionBadge(terminationReason);
+                                            return (
+                                                <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                                                    <Flag className="h-3.5 w-3.5 text-muted-foreground/70 shrink-0" />
+                                                    <span>{termBadge.label}</span>
+                                                </span>
+                                            );
+                                        })()}
                                     </div>
-                                </div>
+                                )}
+                            </div>
 
-                                {/* Metrics & Timestamp Row */}
-                                <div className={`grid grid-cols-2 ${isAdmin ? 'sm:grid-cols-6' : 'sm:grid-cols-5'} divide-y sm:divide-y-0 sm:divide-x divide-border bg-muted/20`}>
-                                    <div className="px-4 py-3 space-y-0.5 col-span-2 sm:col-span-1">
-                                        <span className="text-[11px] text-muted-foreground">Date &amp; Time</span>
-                                        <p className="text-xs font-medium tabular-nums text-foreground truncate pt-0.5">
-                                            {workflowRun?.created_at ? formatDateTime(workflowRun.created_at, organizationTimezone) : "—"}
-                                        </p>
-                                    </div>
-                                    <div className="px-4 py-3 space-y-0.5">
-                                        <span className="text-[11px] text-muted-foreground">Duration</span>
-                                        <p className="text-base font-semibold tabular-nums text-foreground">{formatDuration(workflowRun?.cost_info?.call_duration_seconds)}</p>
-                                    </div>
-                                    <div className="px-4 py-3 space-y-0.5">
-                                        <span className="text-[11px] text-muted-foreground">Caller messages</span>
-                                        <p className="text-base font-semibold tabular-nums text-foreground">{metrics.userTurns}</p>
-                                    </div>
-                                    <div className="px-4 py-3 space-y-0.5">
-                                        <span className="text-[11px] text-muted-foreground">Agent responses</span>
-                                        <p className="text-base font-semibold tabular-nums text-foreground">{metrics.botTurns}</p>
-                                    </div>
-                                    <div className="px-4 py-3 space-y-0.5">
-                                        <span className="text-[11px] text-muted-foreground">Actions</span>
-                                        <p className="text-base font-semibold tabular-nums text-foreground">{metrics.toolCalls}</p>
-                                    </div>
-                                    {isAdmin && (
-                                        <div className="px-4 py-3 space-y-0.5 col-span-2 sm:col-span-1">
-                                            <span className="text-[11px] text-muted-foreground">Nodes</span>
-                                            <p className="text-base font-semibold tabular-nums text-foreground">{metrics.visitedNodes}</p>
+                            {/* Adaptive Workspace: Spacious single-column up to xl, 2-column bento on 2xl widescreen */}
+                            <div className="grid grid-cols-1 2xl:grid-cols-12 gap-5 sm:gap-6 items-start">
+                                {/* Primary Column: Recording & Captured Details */}
+                                <div className="2xl:col-span-7 space-y-5 sm:space-y-6 min-w-0">
+                                    {/* Live / Dialing Call Banner */}
+                                    {workflowRun && !workflowRun.is_completed && !isTextChatRun && (
+                                        <LiveCallStatusBanner
+                                            phaseLabel={
+                                                isCallEnding
+                                                    ? "Ending"
+                                                    : liveEvents.length > 0
+                                                        ? "On Call"
+                                                        : getActiveCallBadge({ mode: workflowRun.mode, gathered_context: workflowRun.gathered_context }).label
+                                            }
+                                            createdAt={workflowRun.created_at}
+                                            variant="card"
+                                            listening={liveAudio.listening}
+                                            isAudioConnected={liveAudio.isConnected}
+                                            dvrStartSec={liveAudio.dvrStartSec}
+                                            liveEdgeSec={liveAudio.liveEdgeSec}
+                                            callCurrentTimeSec={liveAudio.callCurrentTimeSec}
+                                            isAtLiveEdge={liveAudio.isAtLiveEdge}
+                                            onStartListening={liveAudio.startListening}
+                                            onStopListening={liveAudio.stopListening}
+                                            onSeekToTime={liveAudio.seekToCallTime}
+                                            onJumpToLive={liveAudio.jumpToLive}
+                                        />
+                                    )}
+
+                                    {/* Split Audio Tracks */}
+                                    {!isTextChatRun && hasSplitTracks && (
+                                        <SplitTracksSection
+                                            userRecordingUrl={userSplitRecordingUrl as string}
+                                            botRecordingUrl={botSplitRecordingUrl as string}
+                                            fullRecordingUrl={workflowRun?.recording_url}
+                                            runId={Number(params.runId)}
+                                            workflowId={Number(params.workflowId)}
+                                            outcomeLabel={getDispositionBadge(callDisp).label}
+                                            onTimeUpdate={setAudioCurrentTime}
+                                            seekRequest={seekRequest}
+                                            onLoadingChange={setIsAudioLoading}
+                                            onSegmentsReady={(segments, duration) => {
+                                                setAudioSegments(segments);
+                                                setAudioDuration(duration);
+                                            }}
+                                        />
+                                    )}
+
+                                    {/* Captured Information Card */}
+                                    {totalCapturedCount > 0 && (
+                                        <div className="rounded-2xl border border-border/80 bg-card shadow-2xs overflow-hidden">
+                                            <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-border/70">
+                                                <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
+                                                    <ClipboardList className="h-4 w-4 text-muted-foreground shrink-0" />
+                                                    <span>Captured Details</span>
+                                                </h2>
+                                                <span className="rounded-full bg-muted/60 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                                                    {totalCapturedCount} {totalCapturedCount === 1 ? "field" : "fields"}
+                                                </span>
+                                            </div>
+                                            {postCallEntries.length > 0 && (
+                                                <div>
+                                                    {inCallEntries.length > 0 && (
+                                                        <div className="px-4 sm:px-5 py-2 bg-muted/25 border-b border-border/70 text-[11px] font-medium text-muted-foreground">
+                                                            Post-Call Intelligence
+                                                        </div>
+                                                    )}
+                                                    <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+                                                        {postCallEntries.map(([key, val]) => {
+                                                            const rawStr = typeof val === "object" ? JSON.stringify(val) : String(val);
+                                                            const isMono = /id|ref|phone|number/i.test(key);
+                                                            const isWide = rawStr.length > 56 || /reason|summary/i.test(key);
+                                                            const displayVal =
+                                                                val === true ? "Yes"
+                                                                    : val === false ? "No"
+                                                                        : !isMono && /^[a-z0-9_]+$/.test(rawStr)
+                                                                            ? formatDetailLabel(rawStr)
+                                                                            : rawStr;
+                                                            return (
+                                                                <div
+                                                                    key={`pci-${key}`}
+                                                                    className={cn(
+                                                                        "space-y-1 min-w-0",
+                                                                        isWide && "sm:col-span-2"
+                                                                    )}
+                                                                >
+                                                                    <div className="text-[11px] font-medium text-muted-foreground">
+                                                                        {formatDetailLabel(key)}
+                                                                    </div>
+                                                                    <div className={cn("text-[13px] font-medium text-foreground break-words leading-relaxed", isMono && "font-mono tabular-nums select-all")}>
+                                                                        {displayVal}
+                                                                    </div>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            )}
+                                            {inCallEntries.length > 0 && (
+                                                <div className={postCallEntries.length > 0 ? "border-t border-border/70" : ""}>
+                                                    {postCallEntries.length > 0 && (
+                                                        <div className="px-4 sm:px-5 py-2 bg-muted/25 border-b border-border/70 text-[11px] font-medium text-muted-foreground">
+                                                            In-Call Variables
+                                                        </div>
+                                                    )}
+                                                    <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+                                                        {inCallEntries.map(([key, val]) => {
+                                                            const rawStr = typeof val === "object" ? JSON.stringify(val) : String(val);
+                                                            const isMono = /id|ref|phone|number/i.test(key);
+                                                            const isWide = rawStr.length > 56 || /reason|summary/i.test(key);
+                                                            const displayVal =
+                                                                val === true ? "Yes"
+                                                                    : val === false ? "No"
+                                                                        : !isMono && /^[a-z0-9_]+$/.test(rawStr)
+                                                                            ? formatDetailLabel(rawStr)
+                                                                            : rawStr;
+                                                            return (
+                                                                <div
+                                                                    key={`incall-${key}`}
+                                                                    className={cn(
+                                                                        "space-y-1 min-w-0",
+                                                                        isWide && "sm:col-span-2"
+                                                                    )}
+                                                                >
+                                                                    <div className="text-[11px] font-medium text-muted-foreground">
+                                                                        {formatDetailLabel(key)}
+                                                                    </div>
+                                                                    <div className={cn("text-[13px] font-medium text-foreground break-words leading-relaxed", isMono && "font-mono tabular-nums select-all")}>
+                                                                        {displayVal}
+                                                                    </div>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            )}
                                         </div>
                                     )}
                                 </div>
-                            </div>
 
-                            {/* Call Outcome & Termination Card */}
-                            {!isTextChatRun && workflowRun?.is_completed && (callDisp || terminationReason) && (
-                                <div className="rounded-lg border border-border bg-card overflow-hidden">
-                                    <div className={`grid grid-cols-1 ${terminationReason ? "sm:grid-cols-2" : ""} divide-y sm:divide-y-0 sm:divide-x divide-border`}>
-                                        <div className="px-4 py-3.5 space-y-1.5">
-                                            <span className="text-[11px] font-medium text-muted-foreground">Call Outcome</span>
-                                            <div className="flex flex-wrap items-center gap-2">
-                                                {(() => {
-                                                    const badge = getDispositionBadge(callDisp || "completed");
-                                                    return (
-                                                        <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs", badge.className)}>
-                                                            <span className={cn("h-1.5 w-1.5 rounded-full", badge.dotClass)} />
-                                                            {badge.label}
-                                                        </span>
-                                                    );
-                                                })()}
-                                                {typeof goalAchieved === "boolean" && (
-                                                    <span className={cn(
-                                                        "inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                                                        goalAchieved
-                                                            ? "bg-emerald-50/70 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/70"
-                                                            : "bg-muted text-muted-foreground border-border"
-                                                    )}>
-                                                        {goalAchieved ? "Goal Achieved" : "Goal Not Met"}
-                                                    </span>
+                                {/* Secondary Column: Summary, QA, Context & Admin Diagnostics */}
+                                <div className="2xl:col-span-5 space-y-5 sm:space-y-6 min-w-0">
+                                    {/* Editorial Call Summary */}
+                                    {(summaryText || outcomeReason) ? (
+                                        <div className="rounded-2xl border border-border/80 bg-card shadow-2xs p-4 sm:p-5 space-y-2.5">
+                                            <h2 className="inline-flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+                                                <FileText className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                                                <span>Summary</span>
+                                            </h2>
+                                            <div className="border-l-2 border-orange-500/60 pl-3.5 space-y-1.5">
+                                                {summaryText && (
+                                                    <p className="text-sm text-foreground/90 leading-relaxed">
+                                                        {summaryText}
+                                                    </p>
+                                                )}
+                                                {outcomeReason && outcomeReason !== summaryText && (
+                                                    <p className={summaryText ? "text-xs text-muted-foreground leading-relaxed" : "text-sm text-foreground/90 leading-relaxed"}>
+                                                        {summaryText ? `Outcome: ${outcomeReason}` : outcomeReason}
+                                                    </p>
                                                 )}
                                             </div>
                                         </div>
-                                        {terminationReason && (
-                                            <div className="px-4 py-3.5 space-y-1.5">
-                                                <span className="text-[11px] font-medium text-muted-foreground">Termination</span>
-                                                <div>
-                                                    {(() => {
-                                                        const termBadge = getDispositionBadge(terminationReason);
-                                                        return (
-                                                            <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs", termBadge.className)}>
-                                                                <span className={cn("h-1.5 w-1.5 rounded-full", termBadge.dotClass)} />
-                                                                {termBadge.label}
-                                                            </span>
-                                                        );
-                                                    })()}
-                                                </div>
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Editorial Call Summary */}
-                            {(summaryText || outcomeReason) ? (
-                                <div className="space-y-2">
-                                    <h2 className="text-xs font-semibold text-muted-foreground">Summary</h2>
-                                    <div className="border-l-2 border-border pl-4 space-y-1.5">
-                                        {summaryText && (
-                                            <p className="text-sm text-foreground/90 leading-relaxed">
-                                                {summaryText}
-                                            </p>
-                                        )}
-                                        {outcomeReason && outcomeReason !== summaryText && (
-                                            <p className={summaryText ? "text-xs text-muted-foreground" : "text-sm text-foreground/90 leading-relaxed"}>
-                                                {summaryText ? `Outcome: ${outcomeReason}` : outcomeReason}
-                                            </p>
-                                        )}
-                                    </div>
-                                </div>
-                            ) : analyzingPostCall ? (
-                                <div className="rounded-lg border border-orange-500/25 bg-orange-500/[0.04] px-4 py-3 flex items-center gap-2.5 text-xs text-muted-foreground">
-                                    <Loader2 className="h-4 w-4 animate-spin text-orange-500 shrink-0" />
-                                    <Sparkles className="h-3.5 w-3.5 text-orange-500 shrink-0" />
-                                    <span>Analyzing AI call outcome &amp; post-call summary...</span>
-                                </div>
-                            ) : null}
-
-                            {/* Live / Dialing Call Banner */}
-                            {workflowRun && !workflowRun.is_completed && !isTextChatRun && (
-                                <LiveCallStatusBanner
-                                    phaseLabel={
-                                        isCallEnding
-                                            ? "Ending"
-                                            : liveEvents.length > 0
-                                                ? "On Call"
-                                                : getActiveCallBadge({ mode: workflowRun.mode, gathered_context: workflowRun.gathered_context }).label
-                                    }
-                                    createdAt={workflowRun.created_at}
-                                    variant="card"
-                                    listening={liveAudio.listening}
-                                    isAudioConnected={liveAudio.isConnected}
-                                    dvrStartSec={liveAudio.dvrStartSec}
-                                    liveEdgeSec={liveAudio.liveEdgeSec}
-                                    callCurrentTimeSec={liveAudio.callCurrentTimeSec}
-                                    isAtLiveEdge={liveAudio.isAtLiveEdge}
-                                    onStartListening={liveAudio.startListening}
-                                    onStopListening={liveAudio.stopListening}
-                                    onSeekToTime={liveAudio.seekToCallTime}
-                                    onJumpToLive={liveAudio.jumpToLive}
-                                />
-                            )}
-
-                            {/* Split Audio Tracks */}
-                            {!isTextChatRun && hasSplitTracks && (
-                                <SplitTracksSection
-                                    userRecordingUrl={userSplitRecordingUrl as string}
-                                    botRecordingUrl={botSplitRecordingUrl as string}
-                                    fullRecordingUrl={workflowRun?.recording_url}
-                                    runId={Number(params.runId)}
-                                    workflowId={Number(params.workflowId)}
-                                    outcomeLabel={getDispositionBadge(callDisp).label}
-                                    onTimeUpdate={setAudioCurrentTime}
-                                    seekRequest={seekRequest}
-                                    onLoadingChange={setIsAudioLoading}
-                                    onSegmentsReady={(segments, duration) => {
-                                        setAudioSegments(segments);
-                                        setAudioDuration(duration);
-                                    }}
-                                />
-                            )}
-
-                            {/* Live-Synced Conversation Flow Nodes (hidden per user request; kept intact) */}
-                            {false && flowNodes.length > 0 && (
-                                <CallFlowSyncCard
-                                    nodes={flowNodes}
-                                    edges={flowEdges}
-                                    activeNodeId={activeFlowNode?.id}
-                                    activeNodeName={activeFlowNode?.name}
-                                    visitedNodeIds={visitedNodeIds}
-                                    visitedNodeNames={visitedNodeNames}
-                                    nodeStartTimes={nodeStartTimes}
-                                    calledToolNames={
-                                        new Set(
-                                            (workflowRun?.logs?.realtime_feedback_events ?? [])
-                                                .filter((e) => e.type === "rtf-function-call-end" || e.type === "rtf-function-call-start")
-                                                .map((e) => (e.payload as any)?.function_name)
-                                                .filter((n): n is string => Boolean(n))
-                                        )
-                                    }
-                                    onSeekToNode={(time) =>
-                                        setSeekRequest((prev) => ({ time, seq: (prev?.seq ?? 0) + 1 }))
-                                    }
-                                />
-                            )}
-
-                            {/* Call Cost Card */}
-                            {runCostPaise != null && (
-                                <div className="rounded-lg border border-border bg-card overflow-hidden">
-                                    <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-                                        <h2 className="text-sm font-medium text-foreground">Call Cost</h2>
-                                        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                                            {runCostPaise > 0 ? "Billed from wallet" : "No charge"}
-                                        </span>
-                                    </div>
-                                    <div className="grid grid-cols-3 gap-px bg-border">
-                                        <div className="bg-card px-4 py-3 space-y-1">
-                                            <div className="text-[11px] font-medium text-muted-foreground">Total Billed</div>
-                                            <div className="text-sm font-semibold text-foreground tabular-nums">
-                                                {runCostPaise > 0 ? formatInrFromPaise(runCostPaise) : "₹0.00"}
-                                            </div>
+                                    ) : analyzingPostCall ? (
+                                        <div className="rounded-2xl border border-orange-500/25 bg-orange-500/[0.04] px-4 py-3.5 flex items-center gap-2.5 text-xs text-muted-foreground">
+                                            <Loader2 className="h-4 w-4 animate-spin text-orange-500 shrink-0" />
+                                            <Sparkles className="h-3.5 w-3.5 text-orange-500 shrink-0" />
+                                            <span>Analyzing AI call outcome &amp; post-call summary...</span>
                                         </div>
-                                        <div className="bg-card px-4 py-3 space-y-1">
-                                            <div className="text-[11px] font-medium text-muted-foreground">Duration</div>
-                                            <div className="text-sm font-semibold text-foreground tabular-nums">
-                                                {(() => {
-                                                    const secs = Math.round(workflowRun?.cost_info?.call_duration_seconds ?? 0);
-                                                    if (secs <= 0) return "0s";
-                                                    const m = Math.floor(secs / 60);
-                                                    const s = secs % 60;
-                                                    return m > 0 ? `${m}m ${s}s` : `${s}s`;
-                                                })()}
-                                            </div>
-                                        </div>
-                                        <div className="bg-card px-4 py-3 space-y-1">
-                                            <div className="text-[11px] font-medium text-muted-foreground">Effective Rate</div>
-                                            <div className="text-sm font-semibold text-foreground tabular-nums">
-                                                {(() => {
-                                                    const secs = workflowRun?.cost_info?.call_duration_seconds ?? 0;
-                                                    if (runCostPaise <= 0 || secs <= 0) return "—";
-                                                    const perMinPaise = Math.round((runCostPaise / secs) * 60);
-                                                    return `${formatInrFromPaise(perMinPaise)}/min`;
-                                                })()}
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            )}
+                                    ) : null}
 
-                            {/* Captured Information Property Grid */}
-                            {totalCapturedCount > 0 && (
-                                <div className="rounded-lg border border-border bg-card overflow-hidden">
-                                    <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-                                        <h2 className="text-sm font-medium text-foreground">Captured Details</h2>
-                                        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
-                                            {totalCapturedCount} {totalCapturedCount === 1 ? "field" : "fields"}
-                                        </span>
-                                    </div>
-                                    {postCallEntries.length > 0 && (
-                                        <div>
-                                            {inCallEntries.length > 0 && (
-                                                <div className="px-4 py-2 bg-muted/30 border-b border-border text-[11px] font-medium text-muted-foreground">
-                                                    Post-Call Intelligence
-                                                </div>
-                                            )}
-                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-border">
-                                                {postCallEntries.map(([key, val]) => {
-                                                    const displayVal = typeof val === "object" ? JSON.stringify(val) : String(val);
+                                    {/* Live-Synced Conversation Flow Nodes (hidden per user request; kept intact) */}
+                                    {false && flowNodes.length > 0 && (
+                                        <CallFlowSyncCard
+                                            nodes={flowNodes}
+                                            edges={flowEdges}
+                                            activeNodeId={activeFlowNode?.id}
+                                            activeNodeName={activeFlowNode?.name}
+                                            visitedNodeIds={visitedNodeIds}
+                                            visitedNodeNames={visitedNodeNames}
+                                            nodeStartTimes={nodeStartTimes}
+                                            calledToolNames={
+                                                new Set(
+                                                    (workflowRun?.logs?.realtime_feedback_events ?? [])
+                                                        .filter((e) => e.type === "rtf-function-call-end" || e.type === "rtf-function-call-start")
+                                                        .map((e) => (e.payload as any)?.function_name)
+                                                        .filter((n): n is string => Boolean(n))
+                                                )
+                                            }
+                                            onSeekToNode={(time) =>
+                                                setSeekRequest((prev) => ({ time, seq: (prev?.seq ?? 0) + 1 }))
+                                            }
+                                        />
+                                    )}
+
+                                    {/* QA Scorecard (if present) */}
+                                    {workflowRun?.annotations && Object.keys(workflowRun.annotations).length > 0 && (
+                                        <QaScorecardSection annotations={workflowRun.annotations} />
+                                    )}
+
+                                    {/* Initial Context Card (filtered for customers, full for admins) */}
+                                    {initialContextEntries.length > 0 && (
+                                        <div className="rounded-2xl border border-border/80 bg-card shadow-2xs overflow-hidden">
+                                            <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-border/70">
+                                                <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
+                                                    <Info className="h-4 w-4 text-muted-foreground shrink-0" />
+                                                    <span>{isAdmin ? "Initial Context" : "Lead & Call Context"}</span>
+                                                </h2>
+                                                <span className="rounded-full bg-muted/60 px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
+                                                    {initialContextEntries.length} {initialContextEntries.length === 1 ? "field" : "fields"}
+                                                </span>
+                                            </div>
+                                            <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+                                                {initialContextEntries.map(([key, val]) => {
+                                                    const rawStr = typeof val === "object" ? JSON.stringify(val) : String(val);
                                                     const isMono = /id|ref|phone|number/i.test(key);
+                                                    const isWide = rawStr.length > 56;
+                                                    const displayVal =
+                                                        val === true ? "Yes"
+                                                            : val === false ? "No"
+                                                                : !isMono && /^[a-z0-9_]+$/.test(rawStr)
+                                                                    ? formatDetailLabel(rawStr)
+                                                                    : rawStr;
                                                     return (
-                                                        <div key={`pci-${key}`} className="bg-card px-4 py-3 space-y-1">
+                                                        <div
+                                                            key={key}
+                                                            className={cn(
+                                                                "space-y-1 min-w-0",
+                                                                isWide && "sm:col-span-2"
+                                                            )}
+                                                        >
                                                             <div className="text-[11px] font-medium text-muted-foreground">
                                                                 {formatDetailLabel(key)}
                                                             </div>
-                                                            <div className={cn("text-xs font-medium text-foreground break-words", isMono && "font-mono tabular-nums")}>
+                                                            <div className={cn("text-[13px] font-medium text-foreground break-words leading-relaxed", isMono && "font-mono tabular-nums select-all")}>
                                                                 {displayVal}
                                                             </div>
                                                         </div>
@@ -2217,128 +2343,74 @@ export function RunDetailContent({
                                             </div>
                                         </div>
                                     )}
-                                    {inCallEntries.length > 0 && (
-                                        <div className={postCallEntries.length > 0 ? "border-t border-border" : ""}>
-                                            {postCallEntries.length > 0 && (
-                                                <div className="px-4 py-2 bg-muted/30 border-b border-border text-[11px] font-medium text-muted-foreground">
-                                                    In-Call Variables
-                                                </div>
-                                            )}
-                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-border">
-                                                {inCallEntries.map(([key, val]) => {
-                                                    const displayVal = typeof val === "object" ? JSON.stringify(val) : String(val);
-                                                    const isMono = /id|ref|phone|number/i.test(key);
-                                                    return (
-                                                        <div key={`incall-${key}`} className="bg-card px-4 py-3 space-y-1">
-                                                            <div className="text-[11px] font-medium text-muted-foreground">
-                                                                {formatDetailLabel(key)}
-                                                            </div>
-                                                            <div className={cn("text-xs font-medium text-foreground break-words", isMono && "font-mono tabular-nums")}>
-                                                                {displayVal}
-                                                            </div>
-                                                        </div>
-                                                    );
-                                                })}
+
+                                    {/* Admin-only internal traversal & raw JSON */}
+                                    {isAdmin && workflowRun?.gathered_context && Object.keys(workflowRun.gathered_context).length > 0 && (
+                                        <NodeJourneySection gatheredContext={workflowRun.gathered_context} />
+                                    )}
+
+                                    {isAdmin && workflowRun && (
+                                        <details className="rounded-2xl border border-border/80 bg-card shadow-2xs">
+                                            <summary className="cursor-pointer select-none px-4 sm:px-5 py-3.5 text-xs font-semibold text-muted-foreground hover:text-foreground">
+                                                Raw Run JSON (Admin Only)
+                                            </summary>
+                                            <div className="border-t border-border/70 p-4">
+                                                <pre className="max-h-96 overflow-auto rounded-xl bg-muted/40 p-3.5 text-[11px] font-mono text-foreground/90">
+                                                    {JSON.stringify(
+                                                        {
+                                                            id: runId,
+                                                            workflow_id: workflowId,
+                                                            call_type: workflowRun.call_type,
+                                                            mode: workflowRun.mode,
+                                                            is_completed: workflowRun.is_completed,
+                                                            initial_context: workflowRun.initial_context,
+                                                            gathered_context: workflowRun.gathered_context,
+                                                            extracted_data: workflowRun.extracted_data,
+                                                            annotations: workflowRun.annotations,
+                                                            cost_info: workflowRun.cost_info,
+                                                        },
+                                                        null,
+                                                        2
+                                                    )}
+                                                </pre>
                                             </div>
-                                        </div>
+                                        </details>
                                     )}
                                 </div>
-                            )}
-
-                            {/* QA Scorecard (if present) */}
-                            {workflowRun?.annotations && Object.keys(workflowRun.annotations).length > 0 && (
-                                <QaScorecardSection annotations={workflowRun.annotations} />
-                            )}
-
-                            {/* Initial Context Property Grid (filtered for customers, full for admins) */}
-                            {initialContextEntries.length > 0 && (
-                                <div className="rounded-lg border border-border bg-card overflow-hidden">
-                                    <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-                                        <h2 className="text-sm font-medium text-foreground">
-                                            {isAdmin ? "Initial Context" : "Lead & Call Context"}
-                                        </h2>
-                                        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
-                                            {initialContextEntries.length} {initialContextEntries.length === 1 ? "field" : "fields"}
-                                        </span>
-                                    </div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-border">
-                                        {initialContextEntries.map(([key, val]) => {
-                                            const displayVal = typeof val === "object" ? JSON.stringify(val) : String(val);
-                                            const isMono = /id|ref|phone|number/i.test(key);
-                                            return (
-                                                <div key={key} className="bg-card px-4 py-3 space-y-1">
-                                                    <div className="text-[11px] font-medium text-muted-foreground">
-                                                        {formatDetailLabel(key)}
-                                                    </div>
-                                                    <div className={cn("text-xs font-medium text-foreground break-words", isMono && "font-mono tabular-nums")}>
-                                                        {displayVal}
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            )}
-
-                            {/* Admin-only internal traversal & raw JSON */}
-                            {isAdmin && workflowRun?.gathered_context && Object.keys(workflowRun.gathered_context).length > 0 && (
-                                <NodeJourneySection gatheredContext={workflowRun.gathered_context} />
-                            )}
-
-                            {isAdmin && workflowRun && (
-                                <details className="rounded-lg border border-border bg-card">
-                                    <summary className="cursor-pointer select-none px-4 py-3 text-xs font-semibold text-muted-foreground hover:text-foreground">
-                                        Raw Run JSON (Admin Only)
-                                    </summary>
-                                    <div className="border-t border-border p-4">
-                                        <pre className="max-h-96 overflow-auto rounded-md bg-muted/40 p-3 text-[11px] font-mono text-foreground/90">
-                                            {JSON.stringify(
-                                                {
-                                                    id: runId,
-                                                    workflow_id: workflowId,
-                                                    call_type: workflowRun.call_type,
-                                                    mode: workflowRun.mode,
-                                                    is_completed: workflowRun.is_completed,
-                                                    initial_context: workflowRun.initial_context,
-                                                    gathered_context: workflowRun.gathered_context,
-                                                    extracted_data: workflowRun.extracted_data,
-                                                    annotations: workflowRun.annotations,
-                                                    cost_info: workflowRun.cost_info,
-                                                },
-                                                null,
-                                                2
-                                            )}
-                                        </pre>
-                                    </div>
-                                </details>
-                            )}
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                <div className="h-full min-h-0 w-[300px] lg:w-[340px] xl:w-[400px] shrink-0 border-l border-border bg-background p-4 xl:p-5 flex flex-col gap-2.5">
+                {/* Transcript Rail: full-width on mobile when selected, side rail on lg+ */}
+                <div className={cn(
+                    "h-full min-h-0 w-full lg:w-[360px] xl:w-[400px] 2xl:w-[430px] shrink-0 lg:border-l border-border bg-background flex-col",
+                    mobilePane === 'transcript' ? "flex flex-1 lg:flex-none" : "hidden lg:flex"
+                )}>
                     {isAdmin && (
-                        <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5 self-start shrink-0">
-                            <button
-                                type="button"
-                                onClick={() => setAdminTranscriptView('customer')}
-                                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${adminTranscriptView === 'customer'
-                                    ? 'bg-background text-foreground shadow-2xs'
-                                    : 'text-muted-foreground hover:text-foreground'
-                                    }`}
-                            >
-                                Customer
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setAdminTranscriptView('default')}
-                                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${adminTranscriptView === 'default'
-                                    ? 'bg-background text-foreground shadow-2xs'
-                                    : 'text-muted-foreground hover:text-foreground'
-                                    }`}
-                            >
-                                Default
-                            </button>
+                        <div className="px-3.5 pt-2.5 pb-1 shrink-0">
+                            <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5">
+                                <button
+                                    type="button"
+                                    onClick={() => setAdminTranscriptView('customer')}
+                                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${adminTranscriptView === 'customer'
+                                        ? 'bg-background text-foreground shadow-2xs'
+                                        : 'text-muted-foreground hover:text-foreground'
+                                        }`}
+                                >
+                                    Customer
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setAdminTranscriptView('default')}
+                                    className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${adminTranscriptView === 'default'
+                                        ? 'bg-background text-foreground shadow-2xs'
+                                        : 'text-muted-foreground hover:text-foreground'
+                                        }`}
+                                >
+                                    Default
+                                </button>
+                            </div>
                         </div>
                     )}
                     <div className="flex-1 min-h-0">
@@ -2348,6 +2420,7 @@ export function RunDetailContent({
                             </ConversationRailFrame>
                         ) : (
                             <CustomerTranscriptPanel
+                                flush
                                 logs={activeLogsForTranscript}
                                 agentName={workflowName ?? undefined}
                                 currentTime={liveAudio.listening ? liveAudio.callCurrentTimeSec : audioCurrentTime}

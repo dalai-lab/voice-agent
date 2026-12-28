@@ -449,7 +449,7 @@ class CampaignClient(BaseDBClient):
         tag_clauses = []
         if include_voicemail:
             tag_clauses.append(
-                "(lr.gathered_context IS NOT NULL AND ((lr.gathered_context::jsonb -> 'call_tags') @> '[\"voicemail_detected\"]'::jsonb OR lr.gathered_context::jsonb ->> 'answered_by' LIKE 'machine_%'))"
+                "(lr.gathered_context IS NOT NULL AND ((lr.gathered_context::jsonb -> 'call_tags') @> '[\"voicemail_detected\"]'::jsonb OR lr.gathered_context::jsonb ->> 'answered_by' LIKE 'machine_%') AND COALESCE((lr.gathered_context::jsonb ->> 'voicemail_message_left')::boolean, false) = false)"
             )
         if include_no_answer:
             tag_clauses.append(

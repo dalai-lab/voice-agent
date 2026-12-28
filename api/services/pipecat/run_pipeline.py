@@ -108,11 +108,13 @@ from api.services.workflow.workflow_graph import WorkflowGraph
 from fastapi import HTTPException
 from loguru import logger
 
+from api.utils.template_renderer import render_template
 from pipecat.audio.turn.smart_turn.base_smart_turn import SmartTurnParams
 from pipecat.audio.turn.smart_turn.local_smart_turn_v3 import LocalSmartTurnAnalyzerV3
 from pipecat.audio.vad.silero import SileroVADAnalyzer
 from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.extensions.voicemail.voicemail_detector import VoicemailDetector
+from pipecat.frames.frames import InterruptionFrame, TTSSpeakFrame
 from pipecat.processors.aggregators.llm_response_universal import (
     LLMAssistantAggregatorParams,
     LLMContextAggregatorPair,
@@ -1391,6 +1393,7 @@ async def _run_pipeline_impl(
         logger.debug(f"[DEBUG-TRACE: TURN] User turn STOPPED (strategy={strat_name}) -> passing context to LLM")
 
     voicemail_detector = None
+    voicemail_mailbox_task: asyncio.Task | None = None
     recording_router = None
 
     # Create recording audio fetcher (used by recording router, audio greetings,
@@ -1404,6 +1407,16 @@ async def _run_pipeline_impl(
     voicemail_config = (workflow.workflow_configurations or {}).get(
         "voicemail_detection", {}
     )
+    is_outbound_telephony = (
+        workflow_run.mode != WorkflowRunMode.SMALLWEBRTC.value
+        and merged_call_context_vars.get("direction") != "inbound"
+    )
+    raw_vm_message = (voicemail_config.get("voicemail_message") or "").strip()
+    mailbox_message_mode = bool(raw_vm_message) and is_outbound_telephony
+    vm_max_wait_secs = float(
+        voicemail_config.get("voicemail_message_max_wait_secs", 12.0)
+    )
+
     if is_realtime and voicemail_config.get("enabled", False):
         logger.info(
             f"Disabling voicemail detection for realtime workflow run {workflow_run_id}"
@@ -1433,9 +1446,10 @@ async def _run_pipeline_impl(
             llm=voicemail_llm,
             long_speech_timeout=long_speech_timeout,
             custom_system_prompt=custom_system_prompt,
+            mailbox_message_mode=mailbox_message_mode,
         )
 
-        # Register event handler to end task when voicemail is detected
+        # Register event handler to end task when voicemail is detected (standard mode)
         @voicemail_detector.event_handler("on_voicemail_detected")
         async def _on_voicemail_detected(_processor):
             logger.info(f"Voicemail detected for workflow run {workflow_run_id}")
@@ -1443,6 +1457,97 @@ async def _run_pipeline_impl(
                 reason=EndTaskReason.VOICEMAIL_DETECTED.value,
                 abort_immediately=True,
             )
+
+        @voicemail_detector.event_handler("on_voicemail_carrier_detected")
+        async def _on_voicemail_carrier_detected(_processor):
+            logger.info(
+                f"Carrier voicemail detected for workflow run {workflow_run_id}; hanging up immediately"
+            )
+            user_idle_handler.disarm()
+            engine._gathered_context["voicemail_type"] = "carrier"
+            engine._gathered_context["voicemail_message_left"] = False
+            await engine.end_call_with_reason(
+                reason=EndTaskReason.VOICEMAIL_DETECTED.value,
+                abort_immediately=True,
+            )
+
+        @voicemail_detector.event_handler("on_voicemail_mailbox_detected")
+        async def _on_voicemail_mailbox_detected(_processor):
+            nonlocal voicemail_mailbox_task
+            if engine._call_disposed or (
+                voicemail_mailbox_task and not voicemail_mailbox_task.done()
+            ):
+                return
+
+            logger.info(
+                f"Personal mailbox detected for workflow run {workflow_run_id}; "
+                f"waiting up to {vm_max_wait_secs}s for beep/silence before leaving message"
+            )
+            # Suppress StartCall greeting / idle timers while waiting for mailbox beep
+            engine._mute_pipeline = True
+            user_idle_handler.disarm()
+            if engine.task:
+                await engine.task.queue_frames([InterruptionFrame()])
+
+            async def _leave_voicemail_message():
+                try:
+                    settled = await voicemail_detector.wait_for_mailbox_silence(
+                        tail_secs=1.0,
+                        max_wait_secs=vm_max_wait_secs,
+                    )
+                    if engine._call_disposed:
+                        return
+                    if not settled:
+                        logger.info(
+                            f"Mailbox greeting did not settle within {vm_max_wait_secs}s "
+                            f"for workflow run {workflow_run_id}; hanging up"
+                        )
+                        engine._gathered_context["voicemail_type"] = "mailbox"
+                        engine._gathered_context["voicemail_message_left"] = False
+                        await engine.end_call_with_reason(
+                            reason=EndTaskReason.VOICEMAIL_DETECTED.value,
+                            abort_immediately=True,
+                        )
+                        return
+
+                    rendered_message = raw_vm_message
+                    try:
+                        rendered = render_template(
+                            raw_vm_message,
+                            engine._build_render_context(),
+                        )
+                        if isinstance(rendered, str):
+                            rendered_message = rendered.strip()
+                    except Exception as exc:
+                        logger.warning(
+                            f"Failed to render voicemail_message template for run {workflow_run_id}: {exc}"
+                        )
+
+                    engine._gathered_context["voicemail_type"] = "mailbox"
+                    if not rendered_message:
+                        engine._gathered_context["voicemail_message_left"] = False
+                        await engine.end_call_with_reason(
+                            reason=EndTaskReason.VOICEMAIL_DETECTED.value,
+                            abort_immediately=True,
+                        )
+                        return
+
+                    engine._mute_pipeline = False
+                    engine._gathered_context["voicemail_message_left"] = True
+                    if engine.task:
+                        await engine.task.queue_frames(
+                            [TTSSpeakFrame(rendered_message)]
+                        )
+                    await engine.end_call_with_reason(
+                        reason=EndTaskReason.VOICEMAIL_DETECTED.value,
+                        abort_immediately=False,
+                    )
+                except asyncio.CancelledError:
+                    logger.debug(
+                        f"Mailbox voicemail wait cancelled for workflow run {workflow_run_id}"
+                    )
+
+            voicemail_mailbox_task = asyncio.create_task(_leave_voicemail_message())
 
     # Recording router is only meaningful in non-realtime mode (it routes between
     # pre-recorded audio playback and dynamic TTS; realtime LLMs produce audio
@@ -1718,6 +1823,10 @@ async def _run_pipeline_impl(
     finally:
         await live_publisher.close(emit_call_ended=True)
         await live_audio_publisher.close(emit_call_ended=True)
+        if voicemail_mailbox_task and not voicemail_mailbox_task.done():
+            voicemail_mailbox_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await voicemail_mailbox_task
         if dtmf_listener_task:
             dtmf_listener_task.cancel()
         if _llm_warmup_task and not _llm_warmup_task.done():

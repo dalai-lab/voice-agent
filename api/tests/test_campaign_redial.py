@@ -102,6 +102,18 @@ async def test_get_redial_candidates_sql_generation():
     assert "latest_queued_state = 'failed'" in sql_text
     assert "latest_queued_per_root" in sql_text
 
+    # Verify include_voicemail excludes runs where voicemail_message_left=true
+    await client.get_redial_candidates(
+        campaign_id=99,
+        include_voicemail=True,
+        include_no_answer=False,
+        include_busy=False,
+        include_failed=False,
+    )
+    vm_sql_text = str(session_mock.execute.call_args[0][0])
+    assert "voicemail_detected" in vm_sql_text
+    assert "voicemail_message_left" in vm_sql_text
+
 
 @pytest.mark.asyncio
 async def test_get_redial_candidates_empty_when_all_false():

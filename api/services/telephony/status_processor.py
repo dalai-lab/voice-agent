@@ -200,7 +200,7 @@ async def _process_status_update(workflow_run_id: int, status: StatusCallbackReq
                     campaign_id=latest_run.campaign_id,
                     queued_run_id=latest_run.queued_run_id,
                 )
-            elif is_voicemail:
+            elif is_voicemail and not latest_context.get("voicemail_message_left"):
                 publisher = await get_campaign_event_publisher()
                 await publisher.publish_retry_needed(
                     workflow_run_id=workflow_run_id,

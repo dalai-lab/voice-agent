@@ -272,12 +272,18 @@ async def initiate_call(
             "organization_id": user.selected_organization_id,
         }
 
+        vm_cfg = (workflow.workflow_configurations or {}).get("voicemail_detection") or {}
+        skip_carrier_amd = bool(
+            vm_cfg.get("enabled") and (vm_cfg.get("voicemail_message") or "").strip()
+        )
+
         # Initiate call via provider
         result = await provider.initiate_call(
             to_number=phone_number,
             webhook_url=webhook_url,
             workflow_run_id=workflow_run_id,
             from_number=from_number,
+            skip_carrier_amd=skip_carrier_amd,
             **keywords,
         )
     except Exception as e:

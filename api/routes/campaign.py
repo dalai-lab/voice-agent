@@ -484,7 +484,10 @@ async def create_campaign(
     # Validate template variables against source data columns
     if workflow:
         from api.services.workflow.dto import ReactFlowDTO
-        from api.services.workflow.workflow_graph import WorkflowGraph
+        from api.services.workflow.workflow_graph import (
+            WorkflowGraph,
+            extract_template_variables,
+        )
 
         workflow_def = workflow.released_definition.workflow_json
         if workflow_def:
@@ -492,6 +495,14 @@ async def create_campaign(
                 dto = ReactFlowDTO(**workflow_def)
                 graph = WorkflowGraph(dto, skip_instance_constraints_for={"trigger"})
                 required_vars = graph.get_required_template_variables()
+                vm_cfg = (
+                    (workflow.released_definition.workflow_configurations or {}).get(
+                        "voicemail_detection"
+                    )
+                    or {}
+                )
+                if vm_cfg.get("enabled") and isinstance(vm_cfg.get("voicemail_message"), str) and vm_cfg["voicemail_message"].strip():
+                    required_vars |= extract_template_variables(vm_cfg["voicemail_message"])
 
                 if (
                     required_vars

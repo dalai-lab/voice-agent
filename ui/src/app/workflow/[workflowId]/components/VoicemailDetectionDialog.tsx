@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
 
+import {
+    getTelephonyConfigurationByIdApiV1OrganizationsTelephonyConfigsConfigIdGet,
+    listTelephonyConfigurationsApiV1OrganizationsTelephonyConfigsGet,
+} from "@/client/sdk.gen";
 import { LLMConfigSelector } from "@/components/LLMConfigSelector";
 import { Button } from "@/components/ui/button";
 import {
@@ -53,6 +57,36 @@ interface VoicemailDetectionDialogProps {
     onSave: (configurations: WorkflowConfigurations) => void;
 }
 
+export function useCarrierAmdEnabled(active: boolean = true): boolean {
+    const [carrierAmdEnabled, setCarrierAmdEnabled] = useState(false);
+
+    useEffect(() => {
+        if (!active) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const listRes = await listTelephonyConfigurationsApiV1OrganizationsTelephonyConfigsGet({});
+                const configs = listRes.data?.configurations ?? [];
+                const target = configs.find((c) => c.is_default_outbound) ?? configs[0];
+                if (!target || cancelled) return;
+                const detailRes = await getTelephonyConfigurationByIdApiV1OrganizationsTelephonyConfigsConfigIdGet({
+                    path: { config_id: target.id },
+                });
+                if (!cancelled) {
+                    setCarrierAmdEnabled(Boolean((detailRes.data as { amd_enabled?: boolean } | undefined)?.amd_enabled));
+                }
+            } catch {
+                // Non-fatal: leave false if telephony config is unavailable
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [active]);
+
+    return carrierAmdEnabled;
+}
+
 export const VoicemailDetectionDialog = ({
     open,
     onOpenChange,
@@ -71,6 +105,11 @@ export const VoicemailDetectionDialog = ({
     const [apiKey, setApiKey] = useState(getConfig().api_key || "");
     const [systemPrompt, setSystemPrompt] = useState(getConfig().system_prompt || DEFAULT_VOICEMAIL_SYSTEM_PROMPT);
     const [longSpeechTimeout, setLongSpeechTimeout] = useState(getConfig().long_speech_timeout);
+    const [voicemailMessage, setVoicemailMessage] = useState(getConfig().voicemail_message || "");
+    const [voicemailMessageMaxWaitSecs, setVoicemailMessageMaxWaitSecs] = useState(
+        getConfig().voicemail_message_max_wait_secs ?? 12.0
+    );
+    const carrierAmdEnabled = useCarrierAmdEnabled(open);
 
     // Sync state from props whenever the dialog opens
     useEffect(() => {
@@ -86,6 +125,8 @@ export const VoicemailDetectionDialog = ({
             setApiKey(config.api_key || "");
             setSystemPrompt(config.system_prompt || DEFAULT_VOICEMAIL_SYSTEM_PROMPT);
             setLongSpeechTimeout(config.long_speech_timeout);
+            setVoicemailMessage(config.voicemail_message || "");
+            setVoicemailMessageMaxWaitSecs(config.voicemail_message_max_wait_secs ?? 12.0);
         }
     }, [open, workflowConfigurations]);
 
@@ -102,6 +143,10 @@ export const VoicemailDetectionDialog = ({
             api_key: useWorkflowLlm ? undefined : apiKey,
             system_prompt: systemPrompt && systemPrompt !== DEFAULT_VOICEMAIL_SYSTEM_PROMPT ? systemPrompt : undefined,
             long_speech_timeout: longSpeechTimeout,
+            voicemail_message: voicemailMessage.trim() || undefined,
+            voicemail_message_max_wait_secs: voicemailMessage.trim()
+                ? voicemailMessageMaxWaitSecs
+                : undefined,
         };
 
         onSave({
@@ -131,6 +176,12 @@ export const VoicemailDetectionDialog = ({
                         />
                         <Label htmlFor="voicemail-enabled">Enable Voicemail Detection</Label>
                     </div>
+
+                    {!enabled && carrierAmdEnabled && (
+                        <div className="rounded-md border border-muted-foreground/20 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                            Note: Carrier-level AMD is still enabled on your telephony trunk and will hang up on voicemails automatically.
+                        </div>
+                    )}
 
                     {enabled && (
                         <>
@@ -191,6 +242,55 @@ export const VoicemailDetectionDialog = ({
                                         onChange={(e) => setLongSpeechTimeout(parseFloat(e.target.value) || 8.0)}
                                     />
                                 </div>
+                            </div>
+
+                            {/* Outbound Mailbox Message */}
+                            <div className="grid gap-2 p-3 border rounded-md bg-muted/10">
+                                <Label htmlFor="voicemail-message" className="font-medium">
+                                    Voicemail Message (Outbound Only, Optional)
+                                </Label>
+                                <Label className="text-xs text-muted-foreground">
+                                    Leave blank to hang up immediately on voicemail. When set, outbound telephony calls distinguish personal mailboxes from carrier messages, wait via VAD for the greeting to finish, speak this message, and hang up. Ignored on inbound and web calls (and disabled on realtime models).
+                                </Label>
+                                <Textarea
+                                    id="voicemail-message"
+                                    placeholder="Hi {{name | fallback:there}}, this is Talkar calling..."
+                                    value={voicemailMessage}
+                                    onChange={(e) => setVoicemailMessage(e.target.value)}
+                                    className="min-h-[84px] text-xs"
+                                />
+
+                                {voicemailMessage.trim().length > 0 && (
+                                    <div className="space-y-3 pt-1">
+                                        <div className="space-y-1.5">
+                                            <Label htmlFor="voicemail-max-wait" className="text-sm">
+                                                Max Wait for Beep (seconds)
+                                            </Label>
+                                            <Label className="text-xs text-muted-foreground">
+                                                Maximum time to wait for the mailbox greeting to finish before hanging up (3–25s, default 12s).
+                                            </Label>
+                                            <Input
+                                                id="voicemail-max-wait"
+                                                type="number"
+                                                step="1"
+                                                min="3"
+                                                max="25"
+                                                value={voicemailMessageMaxWaitSecs}
+                                                onChange={(e) => {
+                                                    const val = parseFloat(e.target.value);
+                                                    setVoicemailMessageMaxWaitSecs(
+                                                        Number.isFinite(val) ? Math.min(25, Math.max(3, val)) : 12.0
+                                                    );
+                                                }}
+                                            />
+                                        </div>
+                                        {carrierAmdEnabled && (
+                                            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                                                <strong>Carrier AMD Auto-Bypass Active:</strong> Carrier-level Answering Machine Detection is enabled on your telephony trunk. Calls for this agent will automatically bypass Carrier AMD so the AI Voicemail Detector can wait for the beep and leave your custom message. Campaign voicemail retries are also skipped once a message is left.
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
                             </div>
                         </>
                     )}

@@ -432,3 +432,131 @@ class TestVoicemailDetectorWithUserAggregator:
         assert voicemail_llm.get_current_step() == 0
         assert voicemail_detector._context.messages == []
 
+
+@pytest.mark.asyncio
+async def test_mailbox_message_mode_fires_mailbox_event():
+    """In mailbox_message_mode, VOICEMAIL_MAILBOX triggers on_voicemail_mailbox_detected."""
+    voicemail_llm = MockLLMService(
+        mock_steps=[MockLLMService.create_text_chunks("VOICEMAIL_MAILBOX")],
+        chunk_delay=0.001,
+    )
+    detector = VoicemailDetector(llm=voicemail_llm, mailbox_message_mode=True)
+
+    mailbox_detected = False
+    carrier_detected = False
+    generic_detected = False
+    done_event = asyncio.Event()
+
+    @detector.event_handler("on_voicemail_mailbox_detected")
+    async def _on_mailbox(_proc):
+        nonlocal mailbox_detected
+        mailbox_detected = True
+        done_event.set()
+
+    @detector.event_handler("on_voicemail_carrier_detected")
+    async def _on_carrier(_proc):
+        nonlocal carrier_detected
+        carrier_detected = True
+        done_event.set()
+
+    @detector.event_handler("on_voicemail_detected")
+    async def _on_generic(_proc):
+        nonlocal generic_detected
+        generic_detected = True
+        done_event.set()
+
+    injector = FrameInjector()
+    pipeline = Pipeline([injector, detector.detector()])
+    task = PipelineWorker(pipeline, params=PipelineParams(), enable_rtvi=False)
+
+    async def _run():
+        await asyncio.sleep(0.05)
+        await injector.inject_frame(UserStartedSpeakingFrame())
+        await injector.inject_frame(
+            TranscriptionFrame(
+                text="Hi you reached John, leave a message",
+                user_id="u1",
+                timestamp=time_now_iso8601(),
+            )
+        )
+        await injector.inject_frame(UserStoppedSpeakingFrame())
+        await asyncio.wait_for(done_event.wait(), timeout=2.0)
+        await task.queue_frame(CancelFrame())
+
+    await asyncio.gather(run_pipeline_worker(task), _run())
+
+    assert mailbox_detected is True
+    assert carrier_detected is False
+    assert generic_detected is False
+
+
+@pytest.mark.asyncio
+async def test_mailbox_message_mode_fires_carrier_event():
+    """In mailbox_message_mode, VOICEMAIL_CARRIER triggers on_voicemail_carrier_detected."""
+    voicemail_llm = MockLLMService(
+        mock_steps=[MockLLMService.create_text_chunks("VOICEMAIL_CARRIER")],
+        chunk_delay=0.001,
+    )
+    detector = VoicemailDetector(llm=voicemail_llm, mailbox_message_mode=True)
+
+    mailbox_detected = False
+    carrier_detected = False
+    done_event = asyncio.Event()
+
+    @detector.event_handler("on_voicemail_mailbox_detected")
+    async def _on_mailbox(_proc):
+        nonlocal mailbox_detected
+        mailbox_detected = True
+        done_event.set()
+
+    @detector.event_handler("on_voicemail_carrier_detected")
+    async def _on_carrier(_proc):
+        nonlocal carrier_detected
+        carrier_detected = True
+        done_event.set()
+
+    injector = FrameInjector()
+    pipeline = Pipeline([injector, detector.detector()])
+    task = PipelineWorker(pipeline, params=PipelineParams(), enable_rtvi=False)
+
+    async def _run():
+        await asyncio.sleep(0.05)
+        await injector.inject_frame(UserStartedSpeakingFrame())
+        await injector.inject_frame(
+            TranscriptionFrame(
+                text="The person you are calling is not available",
+                user_id="u1",
+                timestamp=time_now_iso8601(),
+            )
+        )
+        await injector.inject_frame(UserStoppedSpeakingFrame())
+        await asyncio.wait_for(done_event.wait(), timeout=2.0)
+        await task.queue_frame(CancelFrame())
+
+    await asyncio.gather(run_pipeline_worker(task), _run())
+
+    assert carrier_detected is True
+    assert mailbox_detected is False
+
+
+@pytest.mark.asyncio
+async def test_wait_for_mailbox_silence_debounces_and_times_out():
+    """wait_for_mailbox_silence returns True after quiet tail and False if still speaking at max_wait."""
+    voicemail_llm = MockLLMService(
+        mock_steps=[MockLLMService.create_text_chunks("CONVERSATION")]
+    )
+    detector = VoicemailDetector(llm=voicemail_llm, mailbox_message_mode=True)
+    gate = detector._conversation_gate
+
+    # Case 1: Silence settles after tail_secs
+    gate._vad_speaking = False
+    settled = await detector.wait_for_mailbox_silence(tail_secs=0.05, max_wait_secs=0.5)
+    assert settled is True
+
+    # Case 2: User stays speaking past max_wait_secs -> returns False
+    gate._vad_speaking = True
+    settled_timeout = await detector.wait_for_mailbox_silence(
+        tail_secs=0.05, max_wait_secs=0.1
+    )
+    assert settled_timeout is False
+

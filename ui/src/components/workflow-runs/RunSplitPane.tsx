@@ -1,11 +1,13 @@
 "use client";
 
 import {
+    ArrowDownLeft,
     ArrowUpRight,
     Check,
     ChevronDown,
     ChevronUp,
     Copy,
+    Globe,
     Loader2,
     Pause,
     Play,
@@ -32,6 +34,7 @@ import { useLiveCallStream } from "@/hooks/useLiveCallStream";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { formatDateTime } from "@/lib/dateTime";
 import { getActiveCallBadge, getDispositionBadge, resolveCanonicalOutcome } from "@/lib/dispositionLabels";
+import { buildRunTitle, useDocumentTitle } from "@/lib/pageTitle";
 import { downloadFile, getSignedUrl } from "@/lib/files";
 import { isPostCallAnalyzing } from "@/lib/postCallStatus";
 import { getSwrCache, setAudioHandoff, setSwrCache } from "@/lib/swrCache";
@@ -419,7 +422,7 @@ export function RunSplitPane({
                         Number.isFinite(userEl.duration) ? userEl.duration : syncTime
                     );
                 }
-                if (isPlaying && userEl.paused) void userEl.play().catch(() => {});
+                if (isPlaying && userEl.paused) void userEl.play().catch(() => { });
             }
         }
         if (botEl) {
@@ -432,7 +435,7 @@ export function RunSplitPane({
                         Number.isFinite(botEl.duration) ? botEl.duration : syncTime
                     );
                 }
-                if (isPlaying && botEl.paused) void botEl.play().catch(() => {});
+                if (isPlaying && botEl.paused) void botEl.play().catch(() => { });
             }
         }
     };
@@ -476,7 +479,12 @@ export function RunSplitPane({
     const gc = (detailData?.gathered_context ?? run.gathered_context ?? {}) as Record<string, any>;
     const extracted = (detailData?.extracted_data ?? run.extracted_data ?? gc) as Record<string, any>;
     const ic = (detailData?.initial_context ?? run.initial_context ?? {}) as Record<string, any>;
-    const phone = String(ic.phone_number ?? ic.called_number ?? ic.to_number ?? "Web User");
+    const isInbound = run.call_type === "inbound";
+    const phone = String(
+        isInbound
+            ? (ic.caller_number ?? ic.from_number ?? gc.caller_number ?? ic.phone_number ?? ic.called_number ?? ic.to_number ?? "Web User")
+            : (ic.phone_number ?? ic.called_number ?? ic.to_number ?? gc.called_number ?? ic.caller_number ?? "Web User")
+    );
     const contactName = String(ic.first_name ?? ic.name ?? ic.full_name ?? "").trim();
 
     const disp = resolveCanonicalOutcome(gc, detailData?.disposition ?? (run as Record<string, any>).disposition);
@@ -533,18 +541,122 @@ export function RunSplitPane({
         };
     }, [analyzingOutcome, run.id, run.workflow_id]);
 
-    const meaningfulEntries = useMemo(() => {
-        return Object.entries(extracted).filter(([key, val]) => {
-            const cleanKey = key.toLowerCase().replace(/[^a-z0-9]/g, "");
-            if (INTERNAL_GC_KEYS.has(key.toLowerCase())) return false;
-            if (cleanKey.includes("node") || cleanKey.includes("visited")) return false;
-            if (val && typeof val === "object" && !Array.isArray(val)) {
-                const childKeys = Object.keys(val);
-                if (childKeys.length > 0 && childKeys.some((ck) => ck in extracted)) return false;
+    const {
+        postCallEntries,
+        inCallEntries,
+        initialContextEntries,
+        totalCapturedCount,
+        detailSummaryText,
+    } = useMemo(() => {
+        const formatLabel = (raw: string) =>
+            raw
+                .replace(/[_-]+/g, " ")
+                .replace(/([a-z])([A-Z])/g, "$1 $2")
+                .replace(/\b\w/g, (c) => c.toUpperCase());
+        void formatLabel;
+
+        const isSummaryKey = (k: string) => {
+            const clean = k.toLowerCase().replace(/[\s_-]/g, "");
+            return clean === "callsummary" || clean === "summary" || clean === "conversationsummary";
+        };
+
+        const isPostCallConfigured = Boolean(schema && Array.isArray(schema) && schema.length > 0);
+        const rawPostCall = (detailData?.post_call_data ?? (run as Record<string, any>).post_call_data) as Record<string, unknown> | null | undefined;
+        const rawExtracted = (detailData?.extracted_data ?? run.extracted_data) as Record<string, unknown> | null | undefined;
+
+        const postCallData: Record<string, unknown> | null = (() => {
+            if (!isPostCallConfigured && !rawPostCall) return null;
+            if (rawPostCall && Object.keys(rawPostCall).length > 0) return rawPostCall;
+            if (isPostCallConfigured && rawExtracted) {
+                const schemaNames = new Set(schema!.map((s) => s.name.toLowerCase().replace(/[^a-z0-9]/g, "")));
+                const result: Record<string, unknown> = {};
+                for (const [k, v] of Object.entries(rawExtracted)) {
+                    const clean = k.toLowerCase().replace(/[^a-z0-9]/g, "");
+                    if (schemaNames.has(clean)) result[k] = v;
+                }
+                return Object.keys(result).length > 0 ? result : null;
             }
-            return isMeaningfulValue(val);
+            return null;
+        })();
+
+        const hasPci = Boolean(postCallData && Object.keys(postCallData).length > 0);
+
+        const inCallVars: Record<string, unknown> = {};
+        if (gc && typeof gc === "object") {
+            const nested = (gc.extracted_variables || gc["extracted variables"]) as Record<string, unknown> | undefined;
+            if (nested && typeof nested === "object") {
+                Object.assign(inCallVars, nested);
+            }
+            for (const [k, v] of Object.entries(gc)) {
+                const clean = k.toLowerCase().replace(/[^a-z0-9]/g, "");
+                if (
+                    clean.includes("nodesvisited") ||
+                    clean.includes("calldisposition") ||
+                    clean.includes("mappedcalldisposition") ||
+                    clean.includes("calltags") ||
+                    clean.includes("traceurl") ||
+                    clean === "extractedvariables" ||
+                    clean === "extracteddata" ||
+                    clean === "callphase" ||
+                    clean === "provider" ||
+                    clean === "callid" ||
+                    clean === "isretrycall" ||
+                    clean === "retryreason"
+                ) {
+                    continue;
+                }
+                if (postCallData && Object.keys(postCallData).some((pk) => pk.toLowerCase().replace(/[^a-z0-9]/g, "") === clean)) {
+                    continue;
+                }
+                if (v && typeof v === "object" && !Array.isArray(v)) continue;
+                inCallVars[k] = v;
+            }
+        }
+        if (Object.keys(inCallVars).length === 0 && rawExtracted && !hasPci) {
+            for (const [k, v] of Object.entries(rawExtracted)) {
+                const clean = k.toLowerCase().replace(/[^a-z0-9]/g, "");
+                if (
+                    clean.includes("node") ||
+                    clean.includes("visited") ||
+                    clean === "extractedvariables" ||
+                    clean === "extracteddata" ||
+                    clean === "callphase" ||
+                    clean === "provider" ||
+                    clean === "callid"
+                ) {
+                    continue;
+                }
+                inCallVars[k] = v;
+            }
+        }
+
+        const summarySource = (hasPci ? postCallData : null) || (Object.keys(inCallVars).length > 0 ? inCallVars : null) || rawExtracted;
+        const summaryKey = summarySource ? Object.keys(summarySource).find(isSummaryKey) : undefined;
+        const summaryText = summaryKey && typeof summarySource?.[summaryKey] === "string" ? String(summarySource[summaryKey]) : null;
+
+        const filterEntries = (obj: Record<string, unknown> | null) =>
+            obj
+                ? Object.entries(obj).filter(([k, v]) => v !== null && v !== undefined && v !== "" && !isSummaryKey(k))
+                : [];
+
+        const pciEntries = filterEntries(postCallData);
+        const icVarsEntries = filterEntries(Object.keys(inCallVars).length > 0 ? inCallVars : null);
+
+        const INTERNAL_CTX_RE = /^(uuid|call_uuid|request_uuid|plivo|provider|runtime_configuration|trigger_mode|telephony_|agent_identifier|workflow_uuid|call_sid|stream_sid|account_sid|workflow_run_id|workflow_id|organization_id|trace_url|token|auth|api_key|caller_number|called_number|is_outbound|campaign_id)/i;
+        const initEntries = Object.entries(ic).filter(([k, v]) => {
+            if (v === null || v === undefined || v === "") return false;
+            if (INTERNAL_CTX_RE.test(k)) return false;
+            return true;
         });
-    }, [extracted]);
+
+        return {
+            postCallEntries: pciEntries,
+            inCallEntries: icVarsEntries,
+            initialContextEntries: initEntries,
+            totalCapturedCount: pciEntries.length + icVarsEntries.length,
+            detailSummaryText: summaryText,
+        };
+    }, [schema, detailData, run, gc, ic]);
 
     const rawLogs = (detailData?.logs ?? run.logs ?? null) as WorkflowRunLogs | null;
     const logs = useMemo<WorkflowRunLogs | null>(() => {
@@ -556,96 +668,84 @@ export function RunSplitPane({
     }, [liveCompleted, isTextChatRun, liveEvents, rawLogs]);
     const transcriptUrl = (detailData?.transcript_url ?? run.transcript_url) as string | null | undefined;
     const agentName = ((run as Record<string, any>).workflow_name as string | undefined) || "Agent";
+    useDocumentTitle(buildRunTitle({ runId: run.id, workflowName: agentName, phoneNumber: phone, isLive: !liveCompleted && !isTextChatRun }));
 
     const progress = duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0;
     const barsUser = splitPeaks.user ?? FALLBACK_PEAKS;
     const barsBot = splitPeaks.bot ?? FALLBACK_PEAKS;
 
     return (
-        <aside className="flex w-full h-[calc(100vh-90px)] rounded-xl border border-border bg-card flex-col overflow-hidden shadow-xs">
-            {/* Clean 2-Row Header: Title + Actions on Row 1, Single-Line Status + Timestamp on Row 2 */}
-            <div className="shrink-0 px-3.5 py-2.5 border-b border-border bg-muted/15 space-y-1.5">
+        <aside className="flex w-full h-[calc(100vh-90px)] rounded-2xl border border-border/80 bg-card flex-col overflow-hidden shadow-sm">
+            {/* Clean Breathable Header */}
+            <div className="shrink-0 px-4 pt-3.5 pb-2.5 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0 flex items-center gap-2">
-                        <span className="text-sm font-semibold text-foreground tabular-nums truncate">
+                        {isTextChatRun || phone === "Web User" ? (
+                            <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-sky-500/12 text-sky-600 dark:text-sky-400 shrink-0">
+                                <Globe className="h-3 w-3 stroke-[2.25]" />
+                            </span>
+                        ) : isInbound ? (
+                            <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 shrink-0" title="Inbound call">
+                                <ArrowDownLeft className="h-3 w-3 stroke-[2.5]" />
+                            </span>
+                        ) : (
+                            <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-orange-500/12 text-orange-600 dark:text-orange-400 shrink-0" title="Outbound call">
+                                <ArrowUpRight className="h-3 w-3 stroke-[2.5]" />
+                            </span>
+                        )}
+                        <span className="text-sm font-semibold tracking-tight text-foreground tabular-nums truncate">
                             {phone}
                         </span>
-                        <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
+                        <span className="shrink-0 rounded-md bg-muted/70 px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
                             #{run.id}
                         </span>
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
-                        {onStep && (
-                            <div className="inline-flex items-center rounded-md border border-border/70 bg-background p-0.5">
-                                <Button
-                                    size="icon"
-                                    variant="ghost"
-                                    className="h-6 w-6 text-muted-foreground hover:text-foreground cursor-pointer"
-                                    disabled={!canPrev}
-                                    onClick={() => onStep(-1)}
-                                    title="Previous call (↑)"
-                                >
-                                    <ChevronUp className="h-3.5 w-3.5" />
-                                </Button>
-                                <Button
-                                    size="icon"
-                                    variant="ghost"
-                                    className="h-6 w-6 text-muted-foreground hover:text-foreground cursor-pointer"
-                                    disabled={!canNext}
-                                    onClick={() => onStep(1)}
-                                    title="Next call (↓)"
-                                >
-                                    <ChevronDown className="h-3.5 w-3.5" />
-                                </Button>
-                            </div>
+                        {hasAnyRecording && (
+                            <RecordingShareMenu
+                                runId={run.id}
+                                workflowId={run.workflow_id}
+                                fullAudioUrl={resolvedRecordingUrl || singleSignedUrl}
+                                userAudioUrl={splitSignedUrls.user || resolvedUserUrl}
+                                botAudioUrl={splitSignedUrls.bot || resolvedBotUrl}
+                                playbackMode={playbackMode}
+                                contactLabel={contactName ? `${contactName} (${phone})` : phone}
+                                outcomeLabel={badge.label}
+                            />
                         )}
-                        <div className="inline-flex items-center gap-1">
-                            {hasAnyRecording && (
-                                <RecordingShareMenu
-                                    runId={run.id}
-                                    workflowId={run.workflow_id}
-                                    fullAudioUrl={resolvedRecordingUrl || singleSignedUrl}
-                                    userAudioUrl={splitSignedUrls.user || resolvedUserUrl}
-                                    botAudioUrl={splitSignedUrls.bot || resolvedBotUrl}
-                                    playbackMode={playbackMode}
-                                    contactLabel={contactName ? `${contactName} (${phone})` : phone}
-                                    outcomeLabel={badge.label}
-                                />
-                            )}
-                            <Button
-                                size="sm"
-                                variant="ghost"
-                                className="h-7 px-2 rounded-md bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 text-white dark:text-white hover:text-white text-[11px] font-medium gap-1 shadow-xs cursor-pointer"
-                                title="Open full call view"
-                                onClick={() => {
-                                    if (isPlaying || currentTime > 0) {
-                                        setAudioHandoff({ runId: run.id, currentTime, isPlaying, ts: Date.now() });
-                                        pauseAll();
-                                    }
-                                    onOpenFull(run);
-                                }}
-                            >
-                                <span>Open</span>
-                                <ArrowUpRight className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                                size="icon"
-                                variant="outline"
-                                className="h-7 w-7 rounded-md border-border/70 bg-background text-muted-foreground hover:text-foreground cursor-pointer"
-                                title="Close split view"
-                                onClick={() => {
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2.5 rounded-lg bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 text-white dark:text-white hover:text-white text-[11px] font-medium gap-1 shadow-xs cursor-pointer"
+                            title="Open full call view"
+                            onClick={() => {
+                                if (isPlaying || currentTime > 0) {
+                                    setAudioHandoff({ runId: run.id, currentTime, isPlaying, ts: Date.now() });
                                     pauseAll();
-                                    onClose();
-                                }}
-                            >
-                                <X className="h-3.5 w-3.5" />
-                            </Button>
-                        </div>
+                                }
+                                onOpenFull(run);
+                            }}
+                        >
+                            <span>Open</span>
+                            <ArrowUpRight className="h-3 w-3" />
+                        </Button>
+                        <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-7 w-7 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70 cursor-pointer"
+                            title="Close split view"
+                            onClick={() => {
+                                pauseAll();
+                                onClose();
+                            }}
+                        >
+                            <X className="h-3.5 w-3.5" />
+                        </Button>
                     </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground whitespace-nowrap overflow-hidden">
+                <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground whitespace-nowrap overflow-hidden pl-0.5">
                     <span className="inline-flex items-center gap-1.5 text-foreground/90 font-medium shrink-0">
                         <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${badge.dotClass}`} />
                         {badge.label}
@@ -665,34 +765,36 @@ export function RunSplitPane({
 
             {/* Live / Dialing Call Banner when call is ongoing */}
             {!liveCompleted && !isTextChatRun && (
-                <LiveCallStatusBanner
-                    phaseLabel={
-                        isCallEnding
-                            ? "Ending"
-                            : badge.label === "On Call" || liveEvents.length > 0
-                                ? "On Call"
-                                : "Ringing"
-                    }
-                    createdAt={run.created_at}
-                    variant="compact"
-                    collapsed={playerCollapsed}
-                    onToggleCollapse={togglePlayerCollapsed}
-                    listening={liveAudio.listening}
-                    isAudioConnected={liveAudio.isConnected}
-                    dvrStartSec={liveAudio.dvrStartSec}
-                    liveEdgeSec={liveAudio.liveEdgeSec}
-                    callCurrentTimeSec={liveAudio.callCurrentTimeSec}
-                    isAtLiveEdge={liveAudio.isAtLiveEdge}
-                    onStartListening={liveAudio.startListening}
-                    onStopListening={liveAudio.stopListening}
-                    onSeekToTime={liveAudio.seekToCallTime}
-                    onJumpToLive={liveAudio.jumpToLive}
-                />
+                <div className="mx-3 mb-2">
+                    <LiveCallStatusBanner
+                        phaseLabel={
+                            isCallEnding
+                                ? "Ending"
+                                : badge.label === "On Call" || liveEvents.length > 0
+                                    ? "On Call"
+                                    : "Ringing"
+                        }
+                        createdAt={run.created_at}
+                        variant="compact"
+                        collapsed={playerCollapsed}
+                        onToggleCollapse={togglePlayerCollapsed}
+                        listening={liveAudio.listening}
+                        isAudioConnected={liveAudio.isConnected}
+                        dvrStartSec={liveAudio.dvrStartSec}
+                        liveEdgeSec={liveAudio.liveEdgeSec}
+                        callCurrentTimeSec={liveAudio.callCurrentTimeSec}
+                        isAtLiveEdge={liveAudio.isAtLiveEdge}
+                        onStartListening={liveAudio.startListening}
+                        onStopListening={liveAudio.stopListening}
+                        onSeekToTime={liveAudio.seekToCallTime}
+                        onJumpToLive={liveAudio.jumpToLive}
+                    />
+                </div>
             )}
 
-            {/* Unified Modern Audio Player (Collapsible to Mini Player) */}
+            {/* Floating Inset Audio Card */}
             {hasAnyRecording && (
-                <div className={cn("shrink-0 border-b border-border bg-background transition-all", playerCollapsed ? "px-3.5 py-1.5" : "px-3.5 py-2.5 space-y-2")}>
+                <div className={cn("shrink-0 mx-3 mb-2 rounded-xl border border-border/60 bg-muted/35 transition-all", playerCollapsed ? "px-2.5 py-1.5" : "px-3 py-2.5 space-y-2")}>
                     {hasSplitTracks ? (
                         <>
                             <audio ref={userAudioRef} src={splitSignedUrls.user || undefined} preload="metadata" onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d) && d > duration) setDuration(d); }} />
@@ -723,7 +825,7 @@ export function RunSplitPane({
                                 )}
                                 title="Seek audio"
                             >
-                                <div className="w-full h-1.5 rounded-full bg-muted/60 overflow-hidden">
+                                <div className="w-full h-1.5 rounded-full bg-muted/80 overflow-hidden">
                                     <div
                                         className="h-full bg-orange-500 rounded-full transition-[width] duration-75"
                                         style={{ width: `${progress * 100}%` }}
@@ -751,7 +853,7 @@ export function RunSplitPane({
                                             playbackMode === "both" ? "user" : playbackMode === "user" ? "bot" : "both"
                                         )
                                     }
-                                    className="shrink-0 px-1.5 py-0.5 rounded border border-border/60 bg-muted/30 hover:bg-muted text-[10px] font-medium text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+                                    className="shrink-0 px-1.5 py-0.5 rounded-md bg-background/80 border border-border/60 hover:bg-background text-[10px] font-medium text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
                                     title="Switch audio track"
                                 >
                                     {playbackMode === "both" ? "Both" : playbackMode === "user" ? "Caller" : "Agent"}
@@ -760,13 +862,13 @@ export function RunSplitPane({
                         </div>
                     ) : (
                         <>
-                            {/* Row 1: Play + Waveform + Timestamp */}
+                            {/* Row 1: Play + Waveform */}
                             <div className="flex items-center gap-2.5">
                                 <button
                                     type="button"
                                     onClick={togglePlayback}
                                     disabled={!canPlay}
-                                    className="h-8 w-8 shrink-0 rounded-full flex items-center justify-center bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 text-white dark:text-white disabled:opacity-40 transition-colors cursor-pointer"
+                                    className="h-8 w-8 shrink-0 rounded-full flex items-center justify-center bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 text-white dark:text-white shadow-xs disabled:opacity-40 transition-colors cursor-pointer"
                                     title={isPlaying ? "Pause" : "Play"}
                                 >
                                     {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
@@ -776,12 +878,12 @@ export function RunSplitPane({
                                     ref={timelineRef}
                                     onClick={handleSeekTimeline}
                                     className={cn(
-                                        "relative flex-1 min-w-0 overflow-hidden rounded-lg bg-muted/35 select-none transition-colors",
+                                        "relative flex-1 min-w-0 overflow-hidden rounded-lg bg-background/60 select-none transition-colors",
                                         hasSplitTracks ? "h-10" : "h-8",
-                                        canPlay ? "cursor-pointer hover:bg-muted/50" : "opacity-60 cursor-not-allowed"
+                                        canPlay ? "cursor-pointer hover:bg-background/80" : "opacity-60 cursor-not-allowed"
                                     )}
                                 >
-                                    <div className="absolute left-2 right-2 top-1/2 h-px bg-border/50" />
+                                    <div className="absolute left-2 right-2 top-1/2 h-px bg-border/40" />
                                     {hasSplitTracks ? (
                                         <>
                                             <div className={cn("absolute left-2 right-2 top-1 h-3.5 flex items-end gap-[2px]", playbackMode === "bot" && "opacity-25")}>
@@ -804,7 +906,7 @@ export function RunSplitPane({
                                     )}
                                     {canPlay && (
                                         <div className="pointer-events-none absolute inset-x-2 inset-y-1 z-10">
-                                            <div className="absolute top-0 bottom-0 w-0.5 bg-orange-500" style={{ left: `${progress * 100}%` }} />
+                                            <div className="absolute top-0 bottom-0 w-0.5 bg-orange-500 rounded-full" style={{ left: `${progress * 100}%` }} />
                                         </div>
                                     )}
                                     {isAudioLoading && (
@@ -818,183 +920,287 @@ export function RunSplitPane({
                             {/* Row 2: Skip + Track Switcher + Timer */}
                             <div className="flex items-center justify-between gap-2">
                                 <div className="flex items-center gap-1.5">
-                                    <div className="inline-flex items-center rounded-md border border-border/60 bg-muted/25 p-0.5">
+                                    <div className="inline-flex items-center rounded-lg bg-background/70 p-0.5">
                                         <button
                                             type="button"
                                             onClick={() => handleSeek(currentTime - 10)}
-                                                    disabled={!canPlay}
-                                                    className="h-5 w-5 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background disabled:opacity-40 cursor-pointer"
-                                                    title="Rewind 10s"
-                                                >
-                                                    <RotateCcw className="h-3 w-3" />
-                                                </button>
+                                            disabled={!canPlay}
+                                            className="h-5 w-5 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 disabled:opacity-40 cursor-pointer"
+                                            title="Rewind 10s"
+                                        >
+                                            <RotateCcw className="h-3 w-3" />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleSeek(currentTime + 10)}
+                                            disabled={!canPlay}
+                                            className="h-5 w-5 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 disabled:opacity-40 cursor-pointer"
+                                            title="Forward 10s"
+                                        >
+                                            <RotateCw className="h-3 w-3" />
+                                        </button>
+                                    </div>
+
+                                    {hasSplitTracks && (
+                                        <div className="inline-flex items-center rounded-lg bg-background/70 p-0.5 text-[10px]">
+                                            {(["both", "user", "bot"] as TrackMode[]).map((mode) => (
                                                 <button
+                                                    key={mode}
                                                     type="button"
-                                                    onClick={() => handleSeek(currentTime + 10)}
-                                                    disabled={!canPlay}
-                                                    className="h-5 w-5 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background disabled:opacity-40 cursor-pointer"
-                                                    title="Forward 10s"
+                                                    onClick={() => handleTrackModeChange(mode)}
+                                                    className={cn(
+                                                        "px-2 py-0.5 rounded-md font-medium cursor-pointer transition-colors",
+                                                        playbackMode === mode
+                                                            ? "bg-card text-foreground font-semibold ring-1 ring-border/80 shadow-xs"
+                                                            : "text-muted-foreground hover:text-foreground"
+                                                    )}
                                                 >
-                                                    <RotateCw className="h-3 w-3" />
+                                                    {mode === "both" ? "Both" : mode === "user" ? "Caller" : "Agent"}
                                                 </button>
-                                            </div>
-
-                                            {hasSplitTracks && (
-                                                <div className="inline-flex items-center rounded-md border border-border/60 bg-muted/25 p-0.5 text-[10px]">
-                                                    {(["both", "user", "bot"] as TrackMode[]).map((mode) => (
-                                                        <button
-                                                            key={mode}
-                                                            type="button"
-                                                            onClick={() => handleTrackModeChange(mode)}
-                                                            className={cn(
-                                                                "px-1.5 py-0.5 rounded font-medium cursor-pointer transition-colors",
-                                                                playbackMode === mode ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
-                                                            )}
-                                                        >
-                                                            {mode === "both" ? "Both" : mode === "user" ? "Caller" : "Agent"}
-                                                        </button>
-                                                    ))}
-                                                </div>
-                                            )}
-                                        </div>
-
-                                        <span className="shrink-0 text-[11px] font-sans tabular-nums text-muted-foreground whitespace-nowrap">
-                                            <span className="text-foreground font-medium">{formatPlayerTime(currentTime)}</span>
-                                            <span className="mx-0.5 opacity-60">/</span>
-                                            {formatPlayerTime(duration)}
-                                        </span>
-                                    </div>
-                                </>
-                    )}
-                            </div>
-            )}
-
-                            {/* Compact Outcome Strip (hidden when collapsed) */}
-                            {!playerCollapsed && (
-                                outcomeSummary ? (
-                                    <div className="shrink-0 px-4 py-2 border-b border-border bg-muted/15 flex items-start justify-between gap-2">
-                                        <p className="text-xs text-foreground/90 leading-snug line-clamp-2">{outcomeSummary}</p>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                void copyTextToClipboard(outcomeSummary);
-                                                setCopiedOutcome(true);
-                                                setTimeout(() => setCopiedOutcome(false), 1600);
-                                            }}
-                                            className="shrink-0 mt-0.5 text-muted-foreground hover:text-foreground cursor-pointer"
-                                            title="Copy outcome"
-                                        >
-                                            {copiedOutcome ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
-                                        </button>
-                                    </div>
-                                ) : analyzingOutcome ? (
-                                    <div className="shrink-0 px-4 py-2 border-b border-border bg-orange-500/[0.04] flex items-center gap-2 text-xs text-muted-foreground">
-                                        <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-500 shrink-0" />
-                                        <Sparkles className="h-3 w-3 text-orange-500 shrink-0" />
-                                        <span className="truncate">Analyzing AI call outcome &amp; summary...</span>
-                                    </div>
-                                ) : null
-                            )}
-
-                            {/* Tabs: Transcript (CustomerTranscriptPanel) | Details */}
-                            <div className="shrink-0 px-4 border-b border-border flex items-center justify-between gap-3">
-                                <div className="flex items-center gap-5">
-                                    {(
-                                        [
-                                            { id: "transcript", label: "Transcript" },
-                                            { id: "details", label: `Details (${meaningfulEntries.length})` },
-                                        ] as const
-                                    ).map((t) => (
-                                        <button
-                                            key={t.id}
-                                            type="button"
-                                            onClick={() => setTab(t.id)}
-                                            className={cn(
-                                                "py-2 text-xs font-medium border-b-2 -mb-px transition-colors cursor-pointer",
-                                                tab === t.id ? "border-orange-500 text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
-                                            )}
-                                        >
-                                            {t.label}
-                                        </button>
-                                    ))}
-                                </div>
-                                {(hasAnyRecording || outcomeSummary || analyzingOutcome || (!liveCompleted && !isTextChatRun)) && (
-                                    <button
-                                        type="button"
-                                        onClick={togglePlayerCollapsed}
-                                        className="h-6 px-2 rounded-md flex items-center gap-1 text-[11px] font-medium bg-orange-500 dark:bg-orange-500 hover:bg-orange-600 dark:hover:bg-orange-600 text-white dark:text-white shadow-xs transition-colors cursor-pointer"
-                                        title={playerCollapsed ? "Expand" : "Collapse to mini"}
-                                        aria-label={playerCollapsed ? "Expand" : "Collapse to mini"}
-                                    >
-                                        {playerCollapsed ? (
-                                            <>
-                                                <span>Expand</span>
-                                                <ChevronDown className="w-3.5 h-3.5" />
-                                            </>
-                                        ) : (
-                                            <>
-                                                <span>Mini</span>
-                                                <ChevronUp className="w-3.5 h-3.5" />
-                                            </>
-                                        )}
-                                    </button>
-                                )}
-                            </div>
-
-                            {/* Body */}
-                            {loading ? (
-                                <div className="flex-1 p-4 space-y-3 overflow-hidden">
-                                    <Skeleton className="h-12 w-3/4 rounded-xl" />
-                                    <Skeleton className="h-10 w-2/3 rounded-xl ml-auto" />
-                                    <Skeleton className="h-16 w-4/5 rounded-xl" />
-                                </div>
-                            ) : tab === "transcript" ? (
-                                <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                                    <CustomerTranscriptPanel
-                                        logs={logs}
-                                        agentName={agentName}
-                                        currentTime={liveAudio.listening ? liveAudio.callCurrentTimeSec : currentTime}
-                                        isAudioLoading={isAudioLoading}
-                                        audioSegments={audioSegments}
-                                        audioDuration={liveAudio.listening ? liveAudio.liveEdgeSec : duration}
-                                        isLive={!liveCompleted && !isTextChatRun}
-                                        livePhase={badge.label === "On Call" ? "On Call" : "Ringing"}
-                                        minSeekableTimeSec={liveAudio.listening ? liveAudio.dvrStartSec : undefined}
-                                        onDownloadTranscript={transcriptUrl ? () => downloadFile(transcriptUrl) : undefined}
-                                        onSeekToTime={(time) => {
-                                            if (liveAudio.listening) {
-                                                liveAudio.seekToCallTime(time);
-                                                return;
-                                            }
-                                            handleSeek(time, true);
-                                        }}
-                                        compact
-                                    />
-                                </div>
-                            ) : (
-                                <div className="flex-1 overflow-y-auto p-4">
-                                    {meaningfulEntries.length === 0 ? (
-                                        <p className="text-xs text-muted-foreground text-center py-8">No extracted details for this call.</p>
-                                    ) : (
-                                        <div className="grid grid-cols-2 gap-2">
-                                            {meaningfulEntries.map(([key, val]) => {
-                                                const fieldDef = schema?.find((s) => s.name === key);
-                                                const isLong = typeof val === "string" && val.length > 45;
-                                                return (
-                                                    <div key={key} className={cn("px-2.5 py-2 rounded-lg border border-border/50 bg-muted/20 space-y-0.5", isLong && "col-span-2")}>
-                                                        <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground block truncate">
-                                                            {key.replace(/_/g, " ")}
-                                                        </span>
-                                                        <div className="text-xs leading-relaxed">
-                                                            <UniversalPciCell fieldKey={key} value={val} fieldType={fieldDef?.type} />
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
+                                            ))}
                                         </div>
                                     )}
                                 </div>
+
+                                <span className="shrink-0 text-[11px] font-sans tabular-nums text-muted-foreground whitespace-nowrap">
+                                    <span className="text-foreground font-medium">{formatPlayerTime(currentTime)}</span>
+                                    <span className="mx-0.5 opacity-60">/</span>
+                                    {formatPlayerTime(duration)}
+                                </span>
+                            </div>
+                        </>
+                    )}
+                </div>
+            )}
+
+            {/* Subtle Summary Callout (hidden when collapsed) */}
+            {!playerCollapsed && (
+                outcomeSummary ? (
+                    <div className="group shrink-0 mx-3 mb-2 px-3 py-2 rounded-xl bg-muted/25 border border-border/40 flex items-start justify-between gap-2">
+                        <p className="text-[11.5px] text-foreground/85 leading-relaxed line-clamp-2">{outcomeSummary}</p>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                void copyTextToClipboard(outcomeSummary);
+                                setCopiedOutcome(true);
+                                setTimeout(() => setCopiedOutcome(false), 1600);
+                            }}
+                            className="shrink-0 mt-0.5 text-muted-foreground/70 hover:text-foreground opacity-70 group-hover:opacity-100 transition-opacity cursor-pointer"
+                            title="Copy outcome"
+                        >
+                            {copiedOutcome ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                        </button>
+                    </div>
+                ) : analyzingOutcome ? (
+                    <div className="shrink-0 mx-3 mb-2 px-3 py-2 rounded-xl border border-orange-500/20 bg-orange-500/[0.04] flex items-center gap-2 text-xs text-muted-foreground">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-orange-500 shrink-0" />
+                        <Sparkles className="h-3 w-3 text-orange-500 shrink-0" />
+                        <span className="truncate">Analyzing AI call outcome &amp; summary...</span>
+                    </div>
+                ) : null
+            )}
+
+            {/* Segmented Pill Tab Switcher */}
+            <div className="shrink-0 px-3 pb-2 border-b border-border/70 flex items-center justify-between gap-2">
+                <div className="inline-flex items-center rounded-lg bg-muted/60 p-0.5">
+                    {(
+                        [
+                            { id: "transcript", label: "Transcript" },
+                            { id: "details", label: `Details (${totalCapturedCount})` },
+                        ] as const
+                    ).map((t) => (
+                        <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setTab(t.id)}
+                            className={cn(
+                                "px-3 py-1 rounded-md text-xs transition-all cursor-pointer",
+                                tab === t.id
+                                    ? "bg-orange-500 dark:bg-orange-500 text-white dark:text-white font-semibold shadow-xs"
+                                    : "text-muted-foreground hover:text-foreground font-medium"
                             )}
-                        </aside>
-                    );
+                        >
+                            {t.label}
+                        </button>
+                    ))}
+                </div>
+                {(hasAnyRecording || outcomeSummary || analyzingOutcome || (!liveCompleted && !isTextChatRun)) && (
+                    <button
+                        type="button"
+                        onClick={togglePlayerCollapsed}
+                        className="h-7 w-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors cursor-pointer"
+                        title={playerCollapsed ? "Expand" : "Collapse to mini"}
+                        aria-label={playerCollapsed ? "Expand" : "Collapse to mini"}
+                    >
+                        {playerCollapsed ? (
+                            <ChevronDown className="w-4 h-4" />
+                        ) : (
+                            <ChevronUp className="w-4 h-4" />
+                        )}
+                    </button>
+                )}
+            </div>
+
+            {/* Body */}
+            {loading ? (
+                <div className="flex-1 p-4 space-y-3 overflow-hidden">
+                    <Skeleton className="h-12 w-3/4 rounded-xl" />
+                    <Skeleton className="h-10 w-2/3 rounded-xl ml-auto" />
+                    <Skeleton className="h-16 w-4/5 rounded-xl" />
+                </div>
+            ) : tab === "transcript" ? (
+                <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                    <CustomerTranscriptPanel
+                        logs={logs}
+                        agentName={agentName}
+                        currentTime={liveAudio.listening ? liveAudio.callCurrentTimeSec : currentTime}
+                        isAudioLoading={isAudioLoading}
+                        audioSegments={audioSegments}
+                        audioDuration={liveAudio.listening ? liveAudio.liveEdgeSec : duration}
+                        isLive={!liveCompleted && !isTextChatRun}
+                        livePhase={badge.label === "On Call" ? "On Call" : "Ringing"}
+                        minSeekableTimeSec={liveAudio.listening ? liveAudio.dvrStartSec : undefined}
+                        onDownloadTranscript={transcriptUrl ? () => downloadFile(transcriptUrl) : undefined}
+                        onSeekToTime={(time) => {
+                            if (liveAudio.listening) {
+                                liveAudio.seekToCallTime(time);
+                                return;
+                            }
+                            handleSeek(time, true);
+                        }}
+                        compact
+                    />
+                </div>
+            ) : (
+                <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+                    {/* Summary */}
+                    {(detailSummaryText || outcomeSummary) && (
+                        <div className="rounded-xl border border-border/60 bg-muted/20 p-3 space-y-1.5">
+                            <span className="text-[11px] font-semibold text-muted-foreground block">Summary</span>
+                            <div className="border-l-2 border-orange-500/60 pl-2.5 space-y-1">
+                                {detailSummaryText && (
+                                    <p className="text-xs text-foreground/90 leading-relaxed">{detailSummaryText}</p>
+                                )}
+                                {outcomeSummary && outcomeSummary !== detailSummaryText && (
+                                    <p className={detailSummaryText ? "text-[11px] text-muted-foreground leading-relaxed" : "text-xs text-foreground/90 leading-relaxed"}>
+                                        {detailSummaryText ? `Outcome: ${outcomeSummary}` : outcomeSummary}
+                                    </p>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Captured Details */}
+                    {totalCapturedCount > 0 ? (
+                        <div className="rounded-xl border border-border/60 bg-muted/15 overflow-hidden">
+                            <div className="flex items-center justify-between px-3 py-2 border-b border-border/50">
+                                <span className="text-xs font-semibold text-foreground">Captured Details</span>
+                                <span className="text-[10.5px] font-medium text-muted-foreground tabular-nums">
+                                    {totalCapturedCount} {totalCapturedCount === 1 ? "field" : "fields"}
+                                </span>
+                            </div>
+                            {postCallEntries.length > 0 && (
+                                <div>
+                                    {inCallEntries.length > 0 && (
+                                        <div className="px-3 py-1 bg-muted/30 border-b border-border/50 text-[10px] font-medium text-muted-foreground">
+                                            Post-Call Intelligence
+                                        </div>
+                                    )}
+                                    <div className="p-3 grid grid-cols-2 gap-x-3 gap-y-2.5">
+                                        {postCallEntries.map(([key, val]) => {
+                                            const rawStr = typeof val === "object" ? JSON.stringify(val) : String(val);
+                                            const isMono = /id|ref|phone|number/i.test(key);
+                                            const isWide = rawStr.length > 36 || /reason|summary/i.test(key);
+                                            const label = key.replace(/[_-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/\b\w/g, (c) => c.toUpperCase());
+                                            const displayVal =
+                                                val === true ? "Yes"
+                                                    : val === false ? "No"
+                                                        : !isMono && /^[a-z0-9_]+$/.test(rawStr)
+                                                            ? rawStr.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+                                                            : rawStr;
+                                            return (
+                                                <div key={`sp-pci-${key}`} className={cn("space-y-0.5 min-w-0", isWide && "col-span-2")}>
+                                                    <span className="text-[10.5px] font-medium text-muted-foreground block truncate">{label}</span>
+                                                    <div className={cn("text-xs font-medium text-foreground break-words leading-snug", isMono && "font-mono tabular-nums select-all")}>
+                                                        {displayVal}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+                            {inCallEntries.length > 0 && (
+                                <div className={postCallEntries.length > 0 ? "border-t border-border/50" : ""}>
+                                    {postCallEntries.length > 0 && (
+                                        <div className="px-3 py-1 bg-muted/30 border-b border-border/50 text-[10px] font-medium text-muted-foreground">
+                                            In-Call Variables
+                                        </div>
+                                    )}
+                                    <div className="p-3 grid grid-cols-2 gap-x-3 gap-y-2.5">
+                                        {inCallEntries.map(([key, val]) => {
+                                            const rawStr = typeof val === "object" ? JSON.stringify(val) : String(val);
+                                            const isMono = /id|ref|phone|number/i.test(key);
+                                            const isWide = rawStr.length > 36 || /reason|summary/i.test(key);
+                                            const label = key.replace(/[_-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/\b\w/g, (c) => c.toUpperCase());
+                                            const displayVal =
+                                                val === true ? "Yes"
+                                                    : val === false ? "No"
+                                                        : !isMono && /^[a-z0-9_]+$/.test(rawStr)
+                                                            ? rawStr.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+                                                            : rawStr;
+                                            return (
+                                                <div key={`sp-incall-${key}`} className={cn("space-y-0.5 min-w-0", isWide && "col-span-2")}>
+                                                    <span className="text-[10.5px] font-medium text-muted-foreground block truncate">{label}</span>
+                                                    <div className={cn("text-xs font-medium text-foreground break-words leading-snug", isMono && "font-mono tabular-nums select-all")}>
+                                                        {displayVal}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    ) : !detailSummaryText && !outcomeSummary ? (
+                        <p className="text-xs text-muted-foreground text-center py-8">No extracted details for this call.</p>
+                    ) : null}
+
+                    {/* Lead & Call Context */}
+                    {initialContextEntries.length > 0 && (
+                        <div className="rounded-xl border border-border/60 bg-muted/15 overflow-hidden">
+                            <div className="flex items-center justify-between px-3 py-2 border-b border-border/50">
+                                <span className="text-xs font-semibold text-foreground">Lead &amp; Call Context</span>
+                                <span className="text-[10.5px] font-medium text-muted-foreground tabular-nums">
+                                    {initialContextEntries.length} {initialContextEntries.length === 1 ? "field" : "fields"}
+                                </span>
+                            </div>
+                            <div className="p-3 grid grid-cols-2 gap-x-3 gap-y-2.5">
+                                {initialContextEntries.map(([key, val]) => {
+                                    const rawStr = typeof val === "object" ? JSON.stringify(val) : String(val);
+                                    const isMono = /id|ref|phone|number/i.test(key);
+                                    const isWide = rawStr.length > 36;
+                                    const label = key.replace(/[_-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/\b\w/g, (c) => c.toUpperCase());
+                                    const displayVal =
+                                        val === true ? "Yes"
+                                            : val === false ? "No"
+                                                : !isMono && /^[a-z0-9_]+$/.test(rawStr)
+                                                    ? rawStr.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+                                                    : rawStr;
+                                    return (
+                                        <div key={`sp-ctx-${key}`} className={cn("space-y-0.5 min-w-0", isWide && "col-span-2")}>
+                                            <span className="text-[10.5px] font-medium text-muted-foreground block truncate">{label}</span>
+                                            <div className={cn("text-xs font-medium text-foreground break-words leading-snug", isMono && "font-mono tabular-nums select-all")}>
+                                                {displayVal}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
+        </aside>
+    );
 }

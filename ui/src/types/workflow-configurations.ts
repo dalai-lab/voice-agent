@@ -165,12 +165,16 @@ export interface VoicemailDetectionConfiguration {
     api_key?: string;
     system_prompt?: string;
     long_speech_timeout: number;  // seconds cutoff for long speech detection
+    voicemail_message?: string;  // optional custom message left after personal mailbox beep
+    voicemail_message_max_wait_secs?: number;  // max seconds to wait for mailbox greeting to end (3-25)
 }
 
 export const DEFAULT_VOICEMAIL_DETECTION_CONFIGURATION: VoicemailDetectionConfiguration = {
     enabled: false,
     use_workflow_llm: true,
     long_speech_timeout: 8.0,
+    voicemail_message: '',
+    voicemail_message_max_wait_secs: 12.0,
 };
 
 export interface TranscriptConfiguration {

@@ -619,3 +619,28 @@ async def test_engine_build_render_context_and_speak_and_wait_for_completion():
     )
     assert timed_out is False
 
+
+@pytest.mark.asyncio
+async def test_conversation_gate_allows_tts_speak_frame_after_voicemail():
+    """ConversationGate must pass TTSSpeakFrame downstream even after closing on voicemail."""
+    from unittest.mock import AsyncMock
+
+    from pipecat.frames.frames import TTSSpeakFrame
+    from pipecat.processors.frame_processor import FrameDirection
+
+    voicemail_llm = MockLLMService(
+        mock_steps=[MockLLMService.create_text_chunks("VOICEMAIL_MAILBOX")]
+    )
+    detector = VoicemailDetector(llm=voicemail_llm, mailbox_message_mode=True)
+    gate = detector._conversation_gate
+    gate._gate_opened = False
+
+    pushed = []
+    gate.push_frame = AsyncMock(side_effect=lambda f, d: pushed.append((f, d)))
+
+    speak_frame = TTSSpeakFrame("Call me back")
+    await gate.process_frame(speak_frame, FrameDirection.DOWNSTREAM)
+
+    assert len(pushed) == 1
+    assert pushed[0][0] is speak_frame
+

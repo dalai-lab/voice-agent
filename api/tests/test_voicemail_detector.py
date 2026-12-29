@@ -560,3 +560,62 @@ async def test_wait_for_mailbox_silence_debounces_and_times_out():
     )
     assert settled_timeout is False
 
+
+@pytest.mark.asyncio
+async def test_engine_build_render_context_and_speak_and_wait_for_completion():
+    """PipecatEngine._build_render_context and speak_and_wait_for_completion work for voicemail messages."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from pipecat.frames.frames import BotStoppedSpeakingFrame, TTSSpeakFrame
+
+    from api.services.workflow.pipecat_engine import PipecatEngine
+
+    engine = PipecatEngine.__new__(PipecatEngine)
+    engine._call_context_vars = {"first_name": "Zahoor"}
+    engine._gathered_context = {"company": "Total Ingredients"}
+    engine._cross_node_variable_injection_enabled = True
+    engine._call_disposed = False
+    engine._bot_is_speaking = False
+    engine._bot_stopped_speaking_event = asyncio.Event()
+    engine._queued_speech_mute_state = "idle"
+    engine._current_node = None
+    engine._end_call_awaiting_tts_finish = False
+    engine._end_call_tts_started = False
+    engine._end_call_interrupted = False
+    engine._end_call_returning = False
+    engine._end_call_fallback_timer = None
+    engine._end_call_post_tts_grace_task = None
+    engine._mute_pipeline = False
+
+    ctx = engine._build_render_context()
+    assert ctx["first_name"] == "Zahoor"
+    assert ctx["gathered_context"] == {"company": "Total Ingredients"}
+
+    queued_frames = []
+
+    async def _queue_frames(frames):
+        queued_frames.extend(frames)
+        # Simulate TTS finishing shortly after queueing
+        asyncio.get_running_loop().call_later(
+            0.02,
+            lambda: asyncio.create_task(engine.should_mute_user(BotStoppedSpeakingFrame())),
+        )
+
+    engine.task = MagicMock()
+    engine.task.queue_frames = AsyncMock(side_effect=_queue_frames)
+
+    spoken = await engine.speak_and_wait_for_completion(
+        "Call me back", timeout_secs=1.0, post_speech_drain_secs=0.01
+    )
+    assert spoken is True
+    assert len(queued_frames) == 1
+    assert isinstance(queued_frames[0], TTSSpeakFrame)
+    assert queued_frames[0].text == "Call me back"
+
+    # Timeout case when BotStoppedSpeakingFrame never arrives
+    engine.task.queue_frames = AsyncMock()
+    timed_out = await engine.speak_and_wait_for_completion(
+        "Call me back", timeout_secs=0.05, post_speech_drain_secs=0.0
+    )
+    assert timed_out is False
+

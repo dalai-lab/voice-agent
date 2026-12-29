@@ -11,7 +11,10 @@ from api.services.workflow.qa.conversation import (
     build_conversation_structure,
     format_transcript,
 )
-from api.services.workflow.qa.llm_config import create_qa_llm_service
+from api.services.workflow.qa.llm_config import (
+    create_qa_llm_service,
+    run_llm_inference_with_retry,
+)
 from loguru import logger
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.utils.enums import EndTaskReason
@@ -85,19 +88,20 @@ async def run_post_call_intelligence(
     raw_response = None
     token_usage = None
     try:
-        if hasattr(llm, "run_inference_with_usage"):
-            raw_response, token_usage = await llm.run_inference_with_usage(
-                context, system_instruction=system_prompt
-            )
-        else:
-            res = await llm.run_inference(context, system_instruction=system_prompt)
-            if isinstance(res, tuple):
-                raw_response, token_usage = res
-            else:
-                raw_response = res
+        raw_response, token_usage = await run_llm_inference_with_retry(
+            llm,
+            context,
+            system_instruction=system_prompt,
+            timeout_seconds=30.0,
+            max_attempts=2,
+            retry_delay_seconds=0.5,
+        )
+    except asyncio.CancelledError:
+        raise
     except Exception as e:
-        logger.error(f"PCI LLM call failed for run {workflow_run.id}: {e}")
-        return {"_error": "error", "reason": str(e)}
+        exc_name = type(e).__name__
+        logger.error(f"PCI LLM call failed for run {workflow_run.id} ({exc_name}): {e or repr(e)}")
+        return {"_error": "error", "reason": str(e) or exc_name}
 
     parsed = parse_llm_json(raw_response or "")
     if not isinstance(parsed, dict):
@@ -247,19 +251,21 @@ async def extract_missing_terminal_node_variables(
     )
 
     try:
-        token_usage = None
-        if hasattr(llm, "run_inference_with_usage"):
-            raw_response, token_usage = await asyncio.wait_for(
-                llm.run_inference_with_usage(context, system_instruction=system_prompt),
-                timeout=15.0,
-            )
-        else:
-            raw_response = await asyncio.wait_for(
-                llm.run_inference(context, system_instruction=system_prompt),
-                timeout=15.0,
-            )
+        raw_response, token_usage = await run_llm_inference_with_retry(
+            llm,
+            context,
+            system_instruction=system_prompt,
+            timeout_seconds=20.0,
+            max_attempts=2,
+            retry_delay_seconds=0.5,
+        )
+    except asyncio.CancelledError:
+        raise
     except Exception as exc:
-        logger.warning(f"Terminal node fallback extraction failed for run {workflow_run.id}: {exc}")
+        exc_name = type(exc).__name__
+        logger.warning(
+            f"Terminal node fallback extraction failed for run {workflow_run.id} ({exc_name}): {exc or repr(exc)}"
+        )
         return None
 
     parsed = parse_llm_json(raw_response or "")

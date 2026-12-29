@@ -1534,14 +1534,16 @@ async def _run_pipeline_impl(
 
                     engine._mute_pipeline = False
                     engine._gathered_context["voicemail_message_left"] = True
-                    if engine.task:
-                        await engine.task.queue_frames(
-                            [TTSSpeakFrame(rendered_message)]
+                    spoken = await engine.speak_and_wait_for_completion(rendered_message)
+                    if not spoken:
+                        logger.warning(
+                            f"Timed out waiting for voicemail message TTS completion for run {workflow_run_id}"
                         )
-                    await engine.end_call_with_reason(
-                        reason=EndTaskReason.VOICEMAIL_DETECTED.value,
-                        abort_immediately=False,
-                    )
+                    if not engine._call_disposed:
+                        await engine.end_call_with_reason(
+                            reason=EndTaskReason.VOICEMAIL_DETECTED.value,
+                            abort_immediately=False,
+                        )
                 except asyncio.CancelledError:
                     logger.debug(
                         f"Mailbox voicemail wait cancelled for workflow run {workflow_run_id}"

@@ -158,6 +158,7 @@ class PipecatEngine:
 
         # Tracks whether the bot is currently speaking (for allow_interrupt logic)
         self._bot_is_speaking: bool = False
+        self._bot_stopped_speaking_event: asyncio.Event = asyncio.Event()
 
         # Interruptible EndCall state (active only when endCall.allow_interrupt=True)
         self._pre_end_node_id: str | None = None
@@ -379,14 +380,16 @@ class PipecatEngine:
         when the LLM calls the transition function *out* of a node, which is
         after the node's prompt has already been rendered and used.
         """
+        return render_template(prompt, self._build_render_context())
+
+    def _build_render_context(self) -> dict[str, Any]:
+        """Build the template variable context for prompts and voicemail messages."""
         if self._cross_node_variable_injection_enabled:
-            render_ctx: dict = {
+            return {
                 **self._call_context_vars,
                 "gathered_context": dict(self._gathered_context),
             }
-        else:
-            render_ctx = self._call_context_vars
-        return render_template(prompt, render_ctx)
+        return dict(self._call_context_vars)
 
     async def _create_transition_func(
         self,
@@ -1261,6 +1264,7 @@ class PipecatEngine:
             return
 
         self._call_disposed = True
+        self._bot_stopped_speaking_event.set()
         self._reset_end_call_interrupt_state(clear_pre_end=False)
 
         # Mute the pipeline
@@ -1373,6 +1377,36 @@ class PipecatEngine:
             f"queueing frame {frame_to_push}"
         )
         await self.task.queue_frame(frame_to_push)
+
+    async def speak_and_wait_for_completion(
+        self,
+        text: str,
+        *,
+        timeout_secs: float | None = None,
+        post_speech_drain_secs: float = 0.5,
+    ) -> bool:
+        """Queue a TTSSpeakFrame and wait for BotStoppedSpeakingFrame + brief RTP drain."""
+        if not self.task or self._call_disposed or not text:
+            return False
+
+        self._bot_stopped_speaking_event.clear()
+        await self.task.queue_frames([TTSSpeakFrame(text)])
+
+        effective_timeout = (
+            timeout_secs
+            if timeout_secs is not None
+            else max(6.0, min(20.0, len(text) * 0.12 + 4.0))
+        )
+        try:
+            await asyncio.wait_for(
+                self._bot_stopped_speaking_event.wait(),
+                timeout=effective_timeout,
+            )
+            if post_speech_drain_secs > 0 and not self._call_disposed:
+                await asyncio.sleep(post_speech_drain_secs)
+            return True
+        except asyncio.TimeoutError:
+            return False
 
     _MAX_END_CALL_INTERRUPTS = 2
     _END_CALL_POST_TTS_GRACE_SECONDS = 0.8
@@ -1496,6 +1530,7 @@ class PipecatEngine:
                 self._end_call_interrupted = False
         elif isinstance(frame, BotStoppedSpeakingFrame):
             self._bot_is_speaking = False
+            self._bot_stopped_speaking_event.set()
             was_queued_speech = self._queued_speech_mute_state != "idle"
             self._queued_speech_mute_state = "idle"
             if (

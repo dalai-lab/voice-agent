@@ -225,17 +225,7 @@ class DynamicNoiseFloorTracker:
         if not self.config.asymmetric_enabled:
             return base_volume, base_start_secs, base_confidence
 
-        if self.config.enabled:
-            noise_confidence_scaling = max(0.0, min(0.10, (self._noise_floor - 0.15) * 0.40))
-        else:
-            noise_confidence_scaling = 0.0
-        ambient_confidence = base_confidence + noise_confidence_scaling
-
-        now = time.monotonic()
-        is_interruption_zone = (
-            (not vad_state_speaking)
-            and (self._bot_speaking or (now < self._bot_tail_until))
-        )
+        is_interruption_zone = (not vad_state_speaking) and self._bot_speaking
 
         if is_interruption_zone:
             volume_upper_cap = max(self.config.max_bound, base_volume)
@@ -245,19 +235,15 @@ class DynamicNoiseFloorTracker:
             )
             effective_start_secs = max(base_start_secs, self.config.speaking_start_secs)
 
-            raw_confidence = ambient_confidence + self.config.speaking_confidence_boost
+            raw_confidence = base_confidence + self.config.speaking_confidence_boost
+            confidence_upper_cap = max(self.config.max_confidence_clamp, base_confidence)
             effective_confidence = min(
-                self.config.max_confidence_clamp,
+                confidence_upper_cap,
                 max(base_confidence, raw_confidence),
             )
             return effective_volume, effective_start_secs, effective_confidence
 
-        silent_upper_cap = max(0.75, base_confidence)
-        effective_confidence = max(
-            self.config.min_confidence_clamp,
-            min(silent_upper_cap, ambient_confidence),
-        )
-        return base_volume, base_start_secs, effective_confidence
+        return base_volume, base_start_secs, base_confidence
 
     def _calculate_clamped_threshold(self) -> float:
         """Calculates floating threshold with dynamic margin compression and hard clamps."""

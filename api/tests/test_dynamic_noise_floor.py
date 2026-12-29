@@ -373,18 +373,19 @@ def test_asymmetric_vad_silent_vs_speaking_and_clamps():
     assert start_mid == pytest.approx(0.20)
     assert conf_mid == pytest.approx(0.65, 0.01)
 
-    # 4. Unconfirmed onset during tail hold (vad_state_speaking=False) stays elevated
+    # 4. Immediately on set_bot_speaking(False), asymmetric boosts drop back to silent parameters
+    #    while update_and_get_threshold() still freezes noise-floor adaptation during _bot_tail_until.
     vol_tail, start_tail, conf_tail = tracker.get_effective_parameters(
         smoothed_volume=0.22,
         confidence=0.68,
         vad_state_quiet=True,
         vad_state_speaking=False,
     )
-    assert vol_tail == pytest.approx(0.40, 0.01)
-    assert start_tail == pytest.approx(0.28)
-    assert conf_tail == pytest.approx(0.77, 0.01)
+    assert vol_tail == pytest.approx(0.25, 0.01)
+    assert start_tail == pytest.approx(0.20)
+    assert conf_tail == pytest.approx(0.65, 0.01)
 
-    # 5. Past tail hold -> returns to silent parameters
+    # 5. Past tail hold -> still silent parameters and noise floor resumes adapting
     tracker._bot_tail_until = time.monotonic() - 1.0
     tracker._last_frame_time = time.monotonic() - 0.02
     vol_post, start_post, conf_post = tracker.get_effective_parameters(
@@ -394,7 +395,7 @@ def test_asymmetric_vad_silent_vs_speaking_and_clamps():
         vad_state_speaking=False,
     )
     assert start_post == pytest.approx(0.20)
-    assert conf_post <= 0.75
+    assert conf_post == pytest.approx(0.65, 0.01)
 
 
 def test_asymmetric_vad_manual_high_thresholds_preserved():
@@ -472,5 +473,39 @@ def test_vad_analyzer_asymmetric_and_legacy_fallback():
     legacy_vad = StubVAD(VADParams(min_volume=0.20, confidence=0.65, start_secs=0.20), dynamic_tracker=LegacyTracker(), conf=0.80)
     legacy_vad._get_smoothed_volume = lambda _audio: 0.50
     assert legacy_vad._run_analyzer(chunk) == VADState.STARTING
+
+
+def test_asymmetric_vad_silent_mode_no_confidence_inflation():
+    """Silent mode must return exact configured base_confidence even with high _noise_floor."""
+    config = DynamicNoiseFloorConfig(
+        enabled=True,
+        static_threshold=0.35,
+        static_confidence=0.70,
+        normal_start_secs=0.10,
+        asymmetric_enabled=True,
+        speaking_volume_boost=0.15,
+        speaking_start_secs=0.28,
+        speaking_confidence_boost=0.12,
+        min_confidence_clamp=0.55,
+        max_confidence_clamp=0.90,
+    )
+    tracker = DynamicNoiseFloorTracker(config)
+    tracker._noise_floor = 0.35  # High background noise floor
+
+    # Bot silent -> exact base_confidence (0.70), never inflated to 0.75
+    _, start_s, conf_s = tracker.get_effective_parameters(0.20, 0.50, True, False)
+    assert start_s == pytest.approx(0.10)
+    assert conf_s == pytest.approx(0.70)
+
+    # Low configured confidence (0.45) is also preserved in silent mode (not clamped up to 0.55)
+    tracker.config.static_confidence = 0.45
+    _, _, conf_low = tracker.get_effective_parameters(0.20, 0.50, True, False)
+    assert conf_low == pytest.approx(0.45)
+
+    # Very high configured confidence (0.95) is not downgraded to 0.90 while bot speaks
+    tracker.config.static_confidence = 0.95
+    tracker.set_bot_speaking(True)
+    _, _, conf_high = tracker.get_effective_parameters(0.20, 0.50, True, False)
+    assert conf_high == pytest.approx(0.95)
 
 

@@ -1,6 +1,10 @@
 """QA LLM service creation and token usage accumulation."""
 
+import asyncio
 from typing import Any
+
+import httpx
+from pipecat.processors.aggregators.llm_context import LLMContext
 
 from api.db.models import WorkflowRunModel
 from api.services.configuration.ai_model_configuration import (
@@ -122,3 +126,68 @@ def accumulate_token_usage(total: dict, usage_or_response: Any) -> None:
     total["cache_read_input_tokens"] = total.get("cache_read_input_tokens", 0) + cr_tok
     if cc_tok:
         total["cache_creation_input_tokens"] = total.get("cache_creation_input_tokens", 0) + cc_tok
+
+
+_TRANSIENT_LLM_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+_TRANSIENT_LLM_ERROR_NAMES = frozenset(
+    {
+        "APITimeoutError",
+        "APIConnectionError",
+        "RateLimitError",
+        "InternalServerError",
+        "ServiceUnavailableError",
+    }
+)
+
+
+def is_transient_llm_error(exc: Exception) -> bool:
+    """Return True if an LLM call failure is likely transient and safe to retry once."""
+    if isinstance(
+        exc,
+        (
+            asyncio.TimeoutError,
+            TimeoutError,
+            ConnectionError,
+            OSError,
+            httpx.TimeoutException,
+            httpx.ConnectError,
+            httpx.RemoteProtocolError,
+        ),
+    ):
+        return True
+    if getattr(exc, "status_code", None) in _TRANSIENT_LLM_STATUS_CODES:
+        return True
+    return type(exc).__name__ in _TRANSIENT_LLM_ERROR_NAMES
+
+
+async def run_llm_inference_with_retry(
+    llm: Any,
+    context: LLMContext,
+    *,
+    system_instruction: str,
+    timeout_seconds: float = 20.0,
+    max_attempts: int = 2,
+    retry_delay_seconds: float = 0.5,
+) -> tuple[str | None, Any]:
+    """Run out-of-band LLM inference with a per-attempt timeout and one transient retry."""
+    for attempt in range(1, max_attempts + 1):
+        try:
+            if hasattr(llm, "run_inference_with_usage"):
+                return await asyncio.wait_for(
+                    llm.run_inference_with_usage(context, system_instruction=system_instruction),
+                    timeout=timeout_seconds,
+                )
+            res = await asyncio.wait_for(
+                llm.run_inference(context, system_instruction=system_instruction),
+                timeout=timeout_seconds,
+            )
+            if isinstance(res, tuple):
+                return res
+            return res, None
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if attempt >= max_attempts or not is_transient_llm_error(exc):
+                raise
+            await asyncio.sleep(retry_delay_seconds)
+    return None, None

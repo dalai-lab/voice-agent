@@ -10,6 +10,17 @@ from api.db.models import WorkflowRunModel
 
 VALID_CALL_OUTCOMES = frozenset({"completed", "partial", "failed"})
 
+COMPLETED_TERMINATION_REASONS = frozenset({"agent_ended", "user_qualified"})
+INCOMPLETE_TERMINATION_REASONS = frozenset(
+    {
+        "customer_hung_up",
+        "user_hangup",
+        "inactivity_timeout",
+        "max_duration",
+        "network_error",
+    }
+)
+
 PROTECTED_DISPOSITIONS = frozenset(
     {
         "xfer",
@@ -153,8 +164,49 @@ def _build_workflow_goal_summary(workflow_definition: dict[str, Any] | None) -> 
     return "\n".join(parts)
 
 
-def _fallback_outcome(termination_reason: str, reason_msg: str) -> dict[str, Any]:
-    if termination_reason == "agent_ended":
+def _did_reach_end_node(
+    workflow_definition: dict[str, Any] | None,
+    nodes_visited: Any,
+) -> bool:
+    """Return True when the last visited node in workflow_definition is an endCall node."""
+    if not isinstance(workflow_definition, dict) or not isinstance(nodes_visited, (list, tuple)) or not nodes_visited:
+        return False
+    last_node_name = str(nodes_visited[-1]).strip()
+    if not last_node_name:
+        return False
+    nodes = workflow_definition.get("nodes")
+    if not isinstance(nodes, list):
+        return False
+    return any(
+        isinstance(node, dict)
+        and node.get("type") == "endCall"
+        and str((node.get("data") or {}).get("name") or "").strip() == last_node_name
+        for node in nodes
+    )
+
+
+def _fallback_outcome(
+    termination_reason: str,
+    reason_msg: str,
+    *,
+    reached_end_node: bool = False,
+) -> dict[str, Any]:
+    norm_reason = str(termination_reason or "").strip().lower()
+    if norm_reason in COMPLETED_TERMINATION_REASONS:
+        return {
+            "call_outcome": "completed",
+            "goal_achieved": True,
+            "outcome_reason": f"Agent completed call flow ({reason_msg})",
+            "_fallback": True,
+        }
+    if norm_reason in INCOMPLETE_TERMINATION_REASONS:
+        return {
+            "call_outcome": "partial",
+            "goal_achieved": False,
+            "outcome_reason": f"Caller disconnected before completion ({reason_msg})",
+            "_fallback": True,
+        }
+    if not norm_reason and reached_end_node:
         return {
             "call_outcome": "completed",
             "goal_achieved": True,
@@ -204,6 +256,7 @@ async def evaluate_call_outcome(
         build_conversation_structure,
         format_transcript,
     )
+    from api.services.workflow.qa.llm_config import run_llm_inference_with_retry
     qa_llm_loader = create_qa_llm_service
     if qa_llm_loader is None:
         from api.services.workflow.qa.llm_config import create_qa_llm_service as _loader
@@ -273,6 +326,7 @@ async def evaluate_call_outcome(
         )
 
     nodes_visited = gathered.get("nodes_visited") or []
+    reached_end_node = _did_reach_end_node(workflow_definition, nodes_visited)
     system_prompt = (
         "You are an objective voice-call outcome evaluator. "
         "Read the workflow goals, nodes visited, termination reason, and full transcript, "
@@ -295,34 +349,39 @@ async def evaluate_call_outcome(
     try:
         resolved_llm = await qa_llm_loader(None, workflow_run)
         if not resolved_llm:
-            return _fallback_outcome(termination_reason, "no_api_key")
+            return _fallback_outcome(
+                termination_reason, "no_api_key", reached_end_node=reached_end_node
+            )
 
         llm, model = resolved_llm
         context = LLMContext()
         context.set_messages([{"role": "user", "content": user_content}])
 
-        token_usage = None
-        if hasattr(llm, "run_inference_with_usage"):
-            raw_response, token_usage = await asyncio.wait_for(
-                llm.run_inference_with_usage(context, system_instruction=system_prompt),
-                timeout=15.0,
-            )
-        else:
-            raw_response = await asyncio.wait_for(
-                llm.run_inference(context, system_instruction=system_prompt),
-                timeout=15.0,
-            )
+        raw_response, token_usage = await run_llm_inference_with_retry(
+            llm,
+            context,
+            system_instruction=system_prompt,
+            timeout_seconds=20.0,
+            max_attempts=2,
+            retry_delay_seconds=0.5,
+        )
 
         if not raw_response:
-            return _fallback_outcome(termination_reason, "empty_response")
+            return _fallback_outcome(
+                termination_reason, "empty_response", reached_end_node=reached_end_node
+            )
 
         parsed = parse_llm_json(raw_response)
         if not isinstance(parsed, dict):
-            return _fallback_outcome(termination_reason, "invalid_json")
+            return _fallback_outcome(
+                termination_reason, "invalid_json", reached_end_node=reached_end_node
+            )
 
         outcome = str(parsed.get("call_outcome") or "").strip().lower()
         if outcome not in VALID_CALL_OUTCOMES:
-            return _fallback_outcome(termination_reason, "invalid_enum")
+            return _fallback_outcome(
+                termination_reason, "invalid_enum", reached_end_node=reached_end_node
+            )
 
         serialized_usage = None
         if token_usage is not None:
@@ -352,5 +411,10 @@ async def evaluate_call_outcome(
     except asyncio.CancelledError:
         raise
     except Exception as exc:
-        logger.warning(f"Call outcome evaluation failed for run {workflow_run.id}: {exc}")
-        return _fallback_outcome(termination_reason, "fallback")
+        exc_name = type(exc).__name__
+        logger.warning(
+            f"Call outcome evaluation failed for run {workflow_run.id} ({exc_name}): {exc or repr(exc)}"
+        )
+        return _fallback_outcome(
+            termination_reason, exc_name, reached_end_node=reached_end_node
+        )

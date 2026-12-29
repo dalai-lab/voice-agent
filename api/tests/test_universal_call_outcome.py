@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -288,3 +289,151 @@ async def test_extract_missing_terminal_node_variables_extracts_when_missing():
     assert res is not None
     assert res["extracted"] == {"city": "Rourkela", "track": "non_it"}
     assert res["_token_usage"]["total_tokens"] == 15
+
+
+@pytest.mark.asyncio
+async def test_evaluate_call_outcome_user_qualified_timeout_falls_back_completed():
+    fake_llm = MagicMock()
+    fake_llm.run_inference_with_usage = AsyncMock(side_effect=asyncio.TimeoutError())
+
+    run = _make_run(
+        gathered_context={
+            "mapped_call_disposition": "user_qualified",
+            "termination_reason": "user_qualified",
+        },
+        rtf_events=[_rtf("assistant", "Thank you for your time."), _rtf("user", "Okay, thank you.")],
+    )
+    with (
+        patch(
+            "api.services.workflow.call_outcome.create_qa_llm_service",
+            AsyncMock(return_value=(fake_llm, "gpt-4.1-mini")),
+        ),
+        patch("api.services.workflow.qa.llm_config.asyncio.sleep", AsyncMock()),
+    ):
+        res = await evaluate_call_outcome(run, {})
+
+    assert res["call_outcome"] == "completed"
+    assert res["goal_achieved"] is True
+    assert "TimeoutError" in res["outcome_reason"]
+    assert fake_llm.run_inference_with_usage.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_evaluate_call_outcome_agent_ended_falls_back_completed():
+    fake_llm = MagicMock()
+    fake_llm.run_inference_with_usage = AsyncMock(side_effect=RuntimeError("boom"))
+
+    run = _make_run(
+        gathered_context={"termination_reason": "agent_ended"},
+        rtf_events=[_rtf("assistant", "Goodbye."), _rtf("user", "Bye.")],
+    )
+    with patch(
+        "api.services.workflow.call_outcome.create_qa_llm_service",
+        AsyncMock(return_value=(fake_llm, "gpt-4.1-mini")),
+    ):
+        res = await evaluate_call_outcome(run, {})
+
+    assert res["call_outcome"] == "completed"
+    assert res["goal_achieved"] is True
+    assert "RuntimeError" in res["outcome_reason"]
+    assert fake_llm.run_inference_with_usage.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_evaluate_call_outcome_incomplete_reason_overrides_end_node():
+    wf_def = {
+        "nodes": [
+            {"id": "6", "type": "endCall", "data": {"name": "End Call - Completed"}},
+        ]
+    }
+    fake_llm = MagicMock()
+    fake_llm.run_inference_with_usage = AsyncMock(side_effect=RuntimeError("boom"))
+
+    for reason in ("customer_hung_up", "user_hangup"):
+        run = _make_run(
+            gathered_context={
+                "termination_reason": reason,
+                "nodes_visited": ["Start", "End Call - Completed"],
+            },
+            rtf_events=[_rtf("assistant", "Hi"), _rtf("user", "Hello")],
+        )
+        with patch(
+            "api.services.workflow.call_outcome.create_qa_llm_service",
+            AsyncMock(return_value=(fake_llm, "gpt-4.1-mini")),
+        ):
+            res = await evaluate_call_outcome(run, wf_def)
+        assert res["call_outcome"] == "partial"
+        assert res["goal_achieved"] is False
+
+
+@pytest.mark.asyncio
+async def test_evaluate_call_outcome_unknown_reason_uses_reached_end_node():
+    wf_def = {
+        "nodes": [
+            {"id": "6", "type": "endCall", "data": {"name": "End Call - Completed"}},
+        ]
+    }
+    fake_llm = MagicMock()
+    fake_llm.run_inference_with_usage = AsyncMock(side_effect=RuntimeError("boom"))
+
+    run = _make_run(
+        gathered_context={"nodes_visited": ["Start", "End Call - Completed"]},
+        rtf_events=[_rtf("assistant", "Bye"), _rtf("user", "Thanks")],
+    )
+    with patch(
+        "api.services.workflow.call_outcome.create_qa_llm_service",
+        AsyncMock(return_value=(fake_llm, "gpt-4.1-mini")),
+    ):
+        res = await evaluate_call_outcome(run, wf_def)
+
+    assert res["call_outcome"] == "completed"
+    assert res["goal_achieved"] is True
+
+
+@pytest.mark.asyncio
+async def test_evaluate_call_outcome_retries_transient_timeout_and_succeeds():
+    fake_llm = MagicMock()
+    fake_llm.run_inference_with_usage = AsyncMock(
+        side_effect=[
+            asyncio.TimeoutError(),
+            (
+                '{"call_outcome": "completed", "goal_achieved": true, "outcome_reason": "Finished."}',
+                {"prompt_tokens": 50, "completion_tokens": 10},
+            ),
+        ]
+    )
+
+    run = _make_run(
+        gathered_context={"termination_reason": "user_qualified"},
+        rtf_events=[_rtf("assistant", "Thanks"), _rtf("user", "Bye")],
+    )
+    with (
+        patch(
+            "api.services.workflow.call_outcome.create_qa_llm_service",
+            AsyncMock(return_value=(fake_llm, "gpt-4.1-mini")),
+        ),
+        patch("api.services.workflow.qa.llm_config.asyncio.sleep", AsyncMock()),
+    ):
+        res = await evaluate_call_outcome(run, {})
+
+    assert res["call_outcome"] == "completed"
+    assert res["goal_achieved"] is True
+    assert res["outcome_reason"] == "Finished."
+    assert fake_llm.run_inference_with_usage.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_evaluate_call_outcome_propagates_cancelled_error():
+    fake_llm = MagicMock()
+    fake_llm.run_inference_with_usage = AsyncMock(side_effect=asyncio.CancelledError())
+
+    run = _make_run(
+        gathered_context={"termination_reason": "user_qualified"},
+        rtf_events=[_rtf("assistant", "Thanks"), _rtf("user", "Bye")],
+    )
+    with patch(
+        "api.services.workflow.call_outcome.create_qa_llm_service",
+        AsyncMock(return_value=(fake_llm, "gpt-4.1-mini")),
+    ):
+        with pytest.raises(asyncio.CancelledError):
+            await evaluate_call_outcome(run, {})

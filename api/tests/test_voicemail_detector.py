@@ -644,3 +644,75 @@ async def test_conversation_gate_allows_tts_speak_frame_after_voicemail():
     assert len(pushed) == 1
     assert pushed[0][0] is speak_frame
 
+
+@pytest.mark.asyncio
+async def test_mailbox_mode_disambiguates_plain_voicemail_via_subclassifier_and_fallback():
+    """Plain VOICEMAIL in mailbox_message_mode runs sub-classifier and falls back to transcript cues."""
+    from unittest.mock import AsyncMock
+
+    # 1. Sub-classifier returns VOICEMAIL_MAILBOX -> fires on_voicemail_mailbox_detected
+    llm = MockLLMService(mock_steps=[MockLLMService.create_text_chunks("VOICEMAIL")])
+    llm.run_inference = AsyncMock(return_value="VOICEMAIL_MAILBOX")
+    detector = VoicemailDetector(llm=llm, mailbox_message_mode=True)
+    detector._context.set_messages(
+        [{"role": "user", "content": "Your call has been forwarded to voicemail. Please record your message."}]
+    )
+    detector._classification_processor.broadcast_interruption = AsyncMock()
+
+    mailbox_called = False
+    carrier_called = False
+
+    @detector._classification_processor.event_handler("on_voicemail_mailbox_detected")
+    async def _on_mailbox(_p):
+        nonlocal mailbox_called
+        mailbox_called = True
+
+    @detector._classification_processor.event_handler("on_voicemail_carrier_detected")
+    async def _on_carrier(_p):
+        nonlocal carrier_called
+        carrier_called = True
+
+    await detector._classification_processor._process_classification("VOICEMAIL")
+    await asyncio.sleep(0.01)
+    assert mailbox_called is True
+    assert carrier_called is False
+    llm.run_inference.assert_awaited_once()
+
+    # 2. Sub-classifier returns VOICEMAIL_CARRIER -> fires on_voicemail_carrier_detected
+    llm2 = MockLLMService(mock_steps=[MockLLMService.create_text_chunks("VOICEMAIL")])
+    llm2.run_inference = AsyncMock(return_value="VOICEMAIL_CARRIER")
+    detector2 = VoicemailDetector(llm=llm2, mailbox_message_mode=True)
+    detector2._context.set_messages(
+        [{"role": "user", "content": "The number you have dialed is switched off."}]
+    )
+    detector2._classification_processor.broadcast_interruption = AsyncMock()
+    carrier_called_2 = False
+
+    @detector2._classification_processor.event_handler("on_voicemail_carrier_detected")
+    async def _on_carrier2(_p):
+        nonlocal carrier_called_2
+        carrier_called_2 = True
+
+    await detector2._classification_processor._process_classification("VOICEMAIL")
+    await asyncio.sleep(0.01)
+    assert carrier_called_2 is True
+
+    # 3. Sub-classifier times out -> deterministic cue fallback handles mailbox vs carrier
+    llm3 = MockLLMService(mock_steps=[MockLLMService.create_text_chunks("VOICEMAIL")])
+    llm3.run_inference = AsyncMock(side_effect=asyncio.TimeoutError())
+    detector3 = VoicemailDetector(llm=llm3, mailbox_message_mode=True)
+    detector3._context.set_messages(
+        [{"role": "user", "content": "Not available at the tone. Please record your message."}]
+    )
+    detector3._classification_processor.broadcast_interruption = AsyncMock()
+    mailbox_called_3 = False
+
+    @detector3._classification_processor.event_handler("on_voicemail_mailbox_detected")
+    async def _on_mailbox3(_p):
+        nonlocal mailbox_called_3
+        mailbox_called_3 = True
+
+    await detector3._classification_processor._process_classification("VOICEMAIL")
+    await asyncio.sleep(0.01)
+    assert mailbox_called_3 is True
+

@@ -850,6 +850,33 @@ def _maybe_rotate_slot(
     slot_provider = _normalize_provider_name(str(slot.get("provider") or ""))
     current_key = slot.get("api_key")
     has_provider_match = slot_provider == provider
+    if isinstance(current_key, list):
+        non_empty_keys = [k for k in current_key if isinstance(k, str) and k.strip()]
+        inherited_match = (
+            allow_inherited_provider
+            and not slot_provider
+            and bool(old_api_key)
+            and old_api_key in non_empty_keys
+        )
+        if not has_provider_match and not inherited_match:
+            return False, False
+        if not non_empty_keys:
+            return False, False
+        if replace_all_for_provider:
+            if non_empty_keys == [new_api_key]:
+                return False, False
+            slot["api_key"] = [new_api_key]
+            return True, False
+        if not old_api_key or old_api_key not in non_empty_keys:
+            return False, non_empty_keys != [new_api_key]
+        updated_list = list(
+            dict.fromkeys(new_api_key if k == old_api_key else k for k in non_empty_keys)
+        )
+        if updated_list == non_empty_keys:
+            return False, False
+        slot["api_key"] = updated_list
+        return True, False
+
     inherited_match = (
         allow_inherited_provider
         and not slot_provider

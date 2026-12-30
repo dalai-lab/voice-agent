@@ -177,3 +177,65 @@ async def test_rotate_provider_key_dry_run_and_smallest_alias_and_masked_rejecti
     # Dry run does not mutate or commit
     assert org_row.value["byok"]["pipeline"]["tts"]["api_key"] == "sm-old"
     session.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_rotate_provider_key_handles_list_api_keys():
+    org_row = SimpleNamespace(
+        value={
+            "byok": {
+                "pipeline": {
+                    "llm": {"provider": "openai", "model": "gpt-4.1-mini", "api_key": ["sk-old-1", "sk-keep-2"]},
+                    "extraction_llm": {"provider": "openai", "model": "gpt-4.1-mini", "api_key": ["sk-old-1"]},
+                }
+            }
+        }
+    )
+    session = _make_session([org_row], [], [])
+
+    @asynccontextmanager
+    async def _ctx():
+        yield session
+
+    with (
+        patch("api.routes.internal.db_client.async_session", _ctx),
+        patch("api.routes.internal.flag_modified"),
+    ):
+        res = await rotate_provider_key(
+            RotateProviderKeyRequest(
+                provider="openai",
+                new_api_key="sk-new-999",
+                old_api_key="sk-old-1",
+                replace_all_for_provider=False,
+                dry_run=False,
+            )
+        )
+
+    assert res["orgs_updated"] == 1
+    assert res["slots_updated"] == 2
+    assert org_row.value["byok"]["pipeline"]["llm"]["api_key"] == ["sk-new-999", "sk-keep-2"]
+    assert org_row.value["byok"]["pipeline"]["extraction_llm"]["api_key"] == ["sk-new-999"]
+
+    # Now replace_all_for_provider=True collapses list to [new_api_key]
+    session2 = _make_session([org_row], [], [])
+
+    @asynccontextmanager
+    async def _ctx2():
+        yield session2
+
+    with (
+        patch("api.routes.internal.db_client.async_session", _ctx2),
+        patch("api.routes.internal.flag_modified"),
+    ):
+        res2 = await rotate_provider_key(
+            RotateProviderKeyRequest(
+                provider="openai",
+                new_api_key="sk-final",
+                replace_all_for_provider=True,
+                dry_run=False,
+            )
+        )
+
+    assert res2["slots_updated"] == 2
+    assert org_row.value["byok"]["pipeline"]["llm"]["api_key"] == ["sk-final"]
+    assert org_row.value["byok"]["pipeline"]["extraction_llm"]["api_key"] == ["sk-final"]

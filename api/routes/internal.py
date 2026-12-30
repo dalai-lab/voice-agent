@@ -1,3 +1,4 @@
+import copy
 import json
 import os
 import secrets
@@ -9,15 +10,18 @@ from loguru import logger
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import joinedload
+from sqlalchemy.orm.attributes import flag_modified
 
 from api.constants import DOGRAH_DEVOPS_SECRET, TALKAR_BILLING_API_TOKEN
 from api.db import db_client
 from api.db.models import (
     APIKeyModel,
+    OrganizationConfigurationModel,
     OrganizationModel,
     TelephonyConfigurationModel,
     TelephonyPhoneNumberModel,
     UserModel,
+    WorkflowDefinitionModel,
     WorkflowModel,
     WorkflowRunModel,
     organization_users_association,
@@ -807,5 +811,351 @@ async def resume_campaigns_after_platform_safety(
         "status": "success",
         "resumed_count": len(resumed_ids),
         "resumed_campaign_ids": resumed_ids,
+    }
+
+
+_PROVIDER_ALIASES = {
+    "smallest_ai": "smallest",
+}
+
+_PIPELINE_SECTIONS = ("llm", "extraction_llm", "tts", "stt", "embeddings")
+
+
+def _normalize_provider_name(provider: str) -> str:
+    norm = (provider or "").strip().lower()
+    return _PROVIDER_ALIASES.get(norm, norm)
+
+
+def _is_masked_secret(value: str) -> bool:
+    s = (value or "").strip()
+    return not s or "•" in s or "****" in s or "..." in s
+
+
+def _maybe_rotate_slot(
+    slot: Any,
+    *,
+    provider: str,
+    new_api_key: str,
+    old_api_key: str | None,
+    replace_all_for_provider: bool,
+    allow_inherited_provider: bool = False,
+) -> tuple[bool, bool]:
+    """Rotate api_key on a single config slot if it matches.
+
+    Returns (updated, skipped_other_key).
+    """
+    if not isinstance(slot, dict):
+        return False, False
+
+    slot_provider = _normalize_provider_name(str(slot.get("provider") or ""))
+    current_key = slot.get("api_key")
+    has_provider_match = slot_provider == provider
+    inherited_match = (
+        allow_inherited_provider
+        and not slot_provider
+        and bool(old_api_key)
+        and isinstance(current_key, str)
+        and current_key == old_api_key
+    )
+    if not has_provider_match and not inherited_match:
+        return False, False
+
+    if not isinstance(current_key, str) or not current_key.strip():
+        return False, False
+    if not replace_all_for_provider:
+        if not old_api_key or current_key != old_api_key:
+            return False, current_key != new_api_key
+
+    if current_key == new_api_key:
+        return False, False
+
+    slot["api_key"] = new_api_key
+    return True, False
+
+
+def _rotate_v2_config_dict(
+    cfg: dict[str, Any],
+    *,
+    provider: str,
+    new_api_key: str,
+    old_api_key: str | None,
+    replace_all_for_provider: bool,
+) -> tuple[int, int]:
+    """Mutate a MODEL_CONFIGURATION_V2 / V2-override dict in place. Returns (updated_slots, skipped)."""
+    updated = 0
+    skipped = 0
+    byok = cfg.get("byok")
+    if not isinstance(byok, dict):
+        return 0, 0
+
+    pipeline = byok.get("pipeline")
+    if isinstance(pipeline, dict):
+        for section in _PIPELINE_SECTIONS:
+            u, sk = _maybe_rotate_slot(
+                pipeline.get(section),
+                provider=provider,
+                new_api_key=new_api_key,
+                old_api_key=old_api_key,
+                replace_all_for_provider=replace_all_for_provider,
+            )
+            updated += int(u)
+            skipped += int(sk)
+
+    u, sk = _maybe_rotate_slot(
+        byok.get("realtime"),
+        provider=provider,
+        new_api_key=new_api_key,
+        old_api_key=old_api_key,
+        replace_all_for_provider=replace_all_for_provider,
+    )
+    updated += int(u)
+    skipped += int(sk)
+    return updated, skipped
+
+
+def _rotate_workflow_configs_dict(
+    wf_configs: dict[str, Any],
+    *,
+    provider: str,
+    new_api_key: str,
+    old_api_key: str | None,
+    replace_all_for_provider: bool,
+) -> tuple[int, int]:
+    """Mutate workflow_configurations in place across V1 overrides, V2 overrides, and voicemail_detection."""
+    updated = 0
+    skipped = 0
+
+    model_overrides = wf_configs.get("model_overrides")
+    if isinstance(model_overrides, dict):
+        for section in (*_PIPELINE_SECTIONS, "realtime"):
+            u, sk = _maybe_rotate_slot(
+                model_overrides.get(section),
+                provider=provider,
+                new_api_key=new_api_key,
+                old_api_key=old_api_key,
+                replace_all_for_provider=replace_all_for_provider,
+                allow_inherited_provider=True,
+            )
+            updated += int(u)
+            skipped += int(sk)
+
+    v2_override = wf_configs.get("model_configuration_v2_override")
+    if isinstance(v2_override, dict):
+        u, sk = _rotate_v2_config_dict(
+            v2_override,
+            provider=provider,
+            new_api_key=new_api_key,
+            old_api_key=old_api_key,
+            replace_all_for_provider=replace_all_for_provider,
+        )
+        updated += u
+        skipped += sk
+
+    vm_cfg = wf_configs.get("voicemail_detection")
+    if isinstance(vm_cfg, dict) and vm_cfg.get("api_key"):
+        u, sk = _maybe_rotate_slot(
+            vm_cfg,
+            provider=provider,
+            new_api_key=new_api_key,
+            old_api_key=old_api_key,
+            replace_all_for_provider=replace_all_for_provider,
+        )
+        updated += int(u)
+        skipped += int(sk)
+
+    return updated, skipped
+
+
+def _rotate_workflow_qa_nodes(
+    workflow_json: dict[str, Any],
+    *,
+    provider: str,
+    new_api_key: str,
+    old_api_key: str | None,
+    replace_all_for_provider: bool,
+) -> tuple[int, int]:
+    """Mutate qa nodes in workflow_json in place when qa_use_workflow_llm is False."""
+    nodes = workflow_json.get("nodes")
+    if not isinstance(nodes, list):
+        return 0, 0
+
+    updated = 0
+    skipped = 0
+    for node in nodes:
+        if not isinstance(node, dict) or node.get("type") != "qa":
+            continue
+        data = node.get("data")
+        if not isinstance(data, dict) or data.get("qa_use_workflow_llm", True):
+            continue
+        qa_provider = _normalize_provider_name(str(data.get("qa_provider") or ""))
+        if qa_provider != provider:
+            continue
+        current_key = data.get("qa_api_key")
+        if not isinstance(current_key, str) or not current_key.strip():
+            continue
+        if not replace_all_for_provider:
+            if not old_api_key or current_key != old_api_key:
+                if current_key != new_api_key:
+                    skipped += 1
+                continue
+        if current_key != new_api_key:
+            data["qa_api_key"] = new_api_key
+            updated += 1
+    return updated, skipped
+
+
+class RotateProviderKeyRequest(BaseModel):
+    provider: str
+    new_api_key: str
+    old_api_key: str | None = None
+    replace_all_for_provider: bool = False
+    dry_run: bool = True
+
+
+@router.post("/rotate-provider-key")
+async def rotate_provider_key(
+    request: RotateProviderKeyRequest,
+    _: None = Depends(verify_internal_token),
+):
+    """Rotate a provider's API key across org configs, workflows, and definitions without altering models/plans."""
+    provider = _normalize_provider_name(request.provider)
+    if not provider:
+        raise HTTPException(status_code=400, detail="provider is required")
+
+    new_key = (request.new_api_key or "").strip()
+    if _is_masked_secret(new_key):
+        raise HTTPException(status_code=400, detail="new_api_key is missing or looks masked")
+
+    old_key = (request.old_api_key or "").strip() or None
+    if not old_key and not request.replace_all_for_provider:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide old_api_key or set replace_all_for_provider=true",
+        )
+
+    orgs_scanned = 0
+    orgs_updated = 0
+    workflows_updated = 0
+    definitions_updated = 0
+    slots_updated = 0
+    slots_skipped = 0
+
+    async with db_client.async_session() as session:
+        org_rows = (
+            await session.execute(
+                select(OrganizationConfigurationModel).where(
+                    OrganizationConfigurationModel.key == "MODEL_CONFIGURATION_V2"
+                )
+            )
+        ).scalars().all()
+
+        for row in org_rows:
+            orgs_scanned += 1
+            if not isinstance(row.value, dict):
+                continue
+            val = copy.deepcopy(row.value)
+            u, sk = _rotate_v2_config_dict(
+                val,
+                provider=provider,
+                new_api_key=new_key,
+                old_api_key=old_key,
+                replace_all_for_provider=request.replace_all_for_provider,
+            )
+            slots_skipped += sk
+            if u > 0:
+                orgs_updated += 1
+                slots_updated += u
+                if not request.dry_run:
+                    row.value = val
+                    flag_modified(row, "value")
+
+        wf_rows = (await session.execute(select(WorkflowModel))).scalars().all()
+        for wf in wf_rows:
+            wf_changed = False
+            if isinstance(wf.workflow_configurations, dict):
+                cfg = copy.deepcopy(wf.workflow_configurations)
+                u, sk = _rotate_workflow_configs_dict(
+                    cfg,
+                    provider=provider,
+                    new_api_key=new_key,
+                    old_api_key=old_key,
+                    replace_all_for_provider=request.replace_all_for_provider,
+                )
+                slots_skipped += sk
+                if u > 0:
+                    slots_updated += u
+                    wf_changed = True
+                    if not request.dry_run:
+                        wf.workflow_configurations = cfg
+                        flag_modified(wf, "workflow_configurations")
+            if isinstance(wf.workflow_definition, dict):
+                wf_def = copy.deepcopy(wf.workflow_definition)
+                u, sk = _rotate_workflow_qa_nodes(
+                    wf_def,
+                    provider=provider,
+                    new_api_key=new_key,
+                    old_api_key=old_key,
+                    replace_all_for_provider=request.replace_all_for_provider,
+                )
+                slots_skipped += sk
+                if u > 0:
+                    slots_updated += u
+                    wf_changed = True
+                    if not request.dry_run:
+                        wf.workflow_definition = wf_def
+                        flag_modified(wf, "workflow_definition")
+            if wf_changed:
+                workflows_updated += 1
+
+        def_rows = (await session.execute(select(WorkflowDefinitionModel))).scalars().all()
+        for wd in def_rows:
+            wd_changed = False
+            if isinstance(wd.workflow_configurations, dict):
+                cfg = copy.deepcopy(wd.workflow_configurations)
+                u, sk = _rotate_workflow_configs_dict(
+                    cfg,
+                    provider=provider,
+                    new_api_key=new_key,
+                    old_api_key=old_key,
+                    replace_all_for_provider=request.replace_all_for_provider,
+                )
+                slots_skipped += sk
+                if u > 0:
+                    slots_updated += u
+                    wd_changed = True
+                    if not request.dry_run:
+                        wd.workflow_configurations = cfg
+                        flag_modified(wd, "workflow_configurations")
+            if isinstance(wd.workflow_json, dict):
+                wf_json = copy.deepcopy(wd.workflow_json)
+                u, sk = _rotate_workflow_qa_nodes(
+                    wf_json,
+                    provider=provider,
+                    new_api_key=new_key,
+                    old_api_key=old_key,
+                    replace_all_for_provider=request.replace_all_for_provider,
+                )
+                slots_skipped += sk
+                if u > 0:
+                    slots_updated += u
+                    wd_changed = True
+                    if not request.dry_run:
+                        wd.workflow_json = wf_json
+                        flag_modified(wd, "workflow_json")
+            if wd_changed:
+                definitions_updated += 1
+
+        if not request.dry_run and slots_updated > 0:
+            await session.commit()
+
+    return {
+        "provider": provider,
+        "dry_run": request.dry_run,
+        "orgs_scanned": orgs_scanned,
+        "orgs_updated": orgs_updated,
+        "workflows_updated": workflows_updated,
+        "definitions_updated": definitions_updated,
+        "slots_updated": slots_updated,
+        "slots_skipped_other_key": slots_skipped,
     }
 

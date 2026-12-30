@@ -18,6 +18,17 @@ async function proxy(request: NextRequest, method: string, path: string) {
   const search = request.nextUrl.search;
   const targetUrl = `${TALKAR_INTERNAL_URL}/${path}${search}`;
 
+  if (
+    path === "internal" ||
+    path.startsWith("internal/") ||
+    path.includes("/internal/")
+  ) {
+    return NextResponse.json(
+      { detail: "Internal service routes are not accessible via browser proxy." },
+      { status: 403 }
+    );
+  }
+
   const isHealthCheck = path === "health" || path.startsWith("health/");
 
   const user = await getServerUser();
@@ -52,7 +63,13 @@ async function proxy(request: NextRequest, method: string, path: string) {
   if (clientAuth) {
     headers["Authorization"] = clientAuth;
   } else if (userEmail) {
-    const serviceToken = (process.env.TALKAR_BILLING_API_TOKEN || "change-me-in-production-billing-token").trim();
+    const serviceToken = (process.env.TALKAR_BILLING_API_TOKEN || "").trim();
+    if (!serviceToken) {
+      return NextResponse.json(
+        { detail: "Talkar service authentication is not configured." },
+        { status: 500 }
+      );
+    }
     headers["Authorization"] = `Bearer ${serviceToken}`;
   }
 
